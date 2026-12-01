@@ -17,5 +17,5 @@
     "build:iwa:test": "node scripts/build-iwa.mjs --test",
     "bundle": "node scripts/build-iwa.mjs --sign"
   },
-  "version": "0.1.0"
+  "version": "0.1.1"
 }

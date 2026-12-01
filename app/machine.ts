@@ -92,11 +92,55 @@ export class MachineLinks {
   #machine: SshMachine | undefined;
   #connecting: Promise<SshMachine> | undefined;
   #alive = false;
+  /** Released while hidden: links wait for `resume` instead of connecting. */
+  #paused: { promise: Promise<void>; resolve: () => void } | undefined;
   changed: HostKeyChangedError | undefined;
 
   constructor(readonly session: Session) {}
 
-  async machine(): Promise<SshMachine> {
+  get paused(): boolean {
+    return this.#paused !== undefined;
+  }
+
+  /**
+   * Lets go of the connection, and every hc link on it, until `resume`: the
+   * window has been hidden long enough that its terminals' output is not
+   * worth the battery. The terminals run on in hc; nothing typed is lost,
+   * as nothing can be typed into a hidden window.
+   */
+  release(): void {
+    if (this.#paused) return;
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => (resolve = r));
+    this.#paused = { promise, resolve };
+    this.#alive = false;
+    this.#machine?.close();
+    this.#machine = undefined;
+  }
+
+  /** Allows links again; Doriterm's own reconnect (on visibilitychange) then asks for them. */
+  resume(): void {
+    const paused = this.#paused;
+    this.#paused = undefined;
+    paused?.resolve();
+  }
+
+  async machine(signal?: AbortSignal): Promise<SshMachine> {
+    // While released, wait for resume, but give up with the caller: Doriterm
+    // retries on its own clock while hidden, and an abandoned attempt must
+    // not open a channel later when the window is shown.
+    while (this.#paused) {
+      const paused = this.#paused.promise;
+      await new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) return reject(signal.reason);
+        const onAbort = () => reject(signal?.reason);
+        signal?.addEventListener("abort", onAbort, { once: true });
+        void paused.then(() => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        });
+      });
+    }
     if (this.#machine && this.#alive) return this.#machine;
     this.#connecting ??= this.#connect().finally(() => (this.#connecting = undefined));
     return this.#connecting;
@@ -140,7 +184,7 @@ export class MachineLinks {
   /** window.doriface.openHcLink: one exec channel running `hc connect`. */
   async openHcLink(signal?: AbortSignal): Promise<SshByteLink> {
     signal?.throwIfAborted();
-    const machine = await this.machine();
+    const machine = await this.machine(signal);
     const link = await SshByteLink.open(machine);
     if (signal?.aborted) {
       link.abort();
