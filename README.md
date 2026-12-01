@@ -4,9 +4,9 @@ An installable ChromeOS client for the terminals and coding agents that
 [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`) runs on several
 machines. The planned client is
 [Doriterm](https://github.com/sisyphuslabs/doriterm)'s web client, packaged as
-an Isolated Web App, with an SSH transport in place of Doriterm's relay; Ovis
-is the alternative, chosen between by tests ([PLAN.md](PLAN.md)). The Chromebook holds the SSH keys and connects to each
-machine directly. The app uses ChromeOS's own browser and runs without Linux
+an Isolated Web App, with an SSH transport in place of Doriterm's relay. Ovis
+is the alternative, and tests decide between them ([PLAN.md](PLAN.md)). The
+Chromebook holds the SSH keys and connects to each machine directly. The app uses ChromeOS's own browser and runs without Linux
 or Android on the Chromebook, which saves battery.
 
 - [Design](DESIGN.md)
