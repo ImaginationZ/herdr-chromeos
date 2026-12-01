@@ -1,0 +1,109 @@
+# Execution plan
+
+How the design in [DESIGN.md](DESIGN.md) is built, in order. Agreed with the
+owner on 2026-11-30. Work happens in `crosbox`, the owner's environment on the
+Dragonfly (fleet: `hosts/crosbox/`). Follow fleet's rules there for anything
+outside this repository: installs, sudo, and `STATE.md` updates.
+
+## What upstream already gives us
+
+Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
+(`docs/architecture.md`).
+
+- **`packages/client` is transport-agnostic.** It implements hc's hello gate,
+  framed upgrade, concurrent calls, attach streams with credit and the event
+  feed over a 4-method `ByteLink`. For a new platform the document says to
+  implement `ByteLink` over the platform socket and reuse `packages/client`
+  unchanged.
+- **The direct shape is already measured.** The document benchmarks the
+  client SDK against `hc connect` over stdio, with no host, relay or
+  encryption. That is this app's shape, with SSH in place of stdio.
+- **`apps/web` is a React 19 PWA** with libghostty-vt in WebAssembly. Its boot
+  is built around pairing and the relay, which this app replaces.
+
+## Decisions (the owner, 2026-11-30)
+
+- **Client.** Doriterm's, with an SSH `ByteLink`, as DESIGN.md says.
+- **SSH implementation.** Try `@microsoft/dev-tunnels-ssh` first; the fallback
+  is Go's `golang.org/x/crypto/ssh` compiled to WASM; Chromium's OpenSSH/WASM
+  third.
+- **Target machines.** The first is `crosbox` itself. The second is `devbox`,
+  which needs only sshd and hc, both already there.
+- **Tools in `crosbox`.** Node 26 is there. Add **bun** from its official
+  script, at its default location, since Doriterm builds with bun. Add
+  **Playwright's Chromium** for automated tests, at Playwright's default
+  location. Ask the owner before each install and record it in fleet's
+  `hosts/crosbox/STATE.md`.
+- **License.** AGPL-3.0, as Doriterm's; credit in README.md.
+
+## Steps
+
+### Setup (`crosbox`)
+- Install bun and Playwright's Chromium.
+- Install `openssh-server` from apt (sudo, with the owner's passkey). Add a
+  dedicated test key to `authorized_keys`. Keep sshd's defaults.
+- Check whether ChromeOS's localhost forwarding reaches port 22 through the
+  port bridge (fleet: `system/crosbox/`, `crosbox-ports-watch`). Discuss
+  another port with the owner only if 22 is not forwarded.
+- Keep the IWA signing key outside this repository, in
+  `~/.config/herdr-chromeos/` (mode 600), separate from SSH keys. The owner
+  keeps a copy in their own 1Password, since `op` is not signed in on
+  `crosbox`.
+
+### M0: skeleton
+- Pin Doriterm as a git submodule at an exact commit.
+- Add the IWA manifest, the build, and signing with `wbn-sign`.
+- Result: a signed `.swbn` that reports Direct Sockets as available.
+- Iterate with IWA developer mode installing from the Vite dev server's URL,
+  which reaches ChromeOS through the port bridge.
+
+### M1: Dragonfly platform check (the owner, in native Chrome)
+- Record the ChromeOS version and turn on IWA developer mode.
+- Install `browser-ssh`'s signed bundle and reach the test SSH endpoint with a
+  disposable key.
+- Install the M0 bundle.
+- **If this fails, stop.** Nothing after it is worth building.
+
+### M1.5: checks before building
+1. **IWA content security policy.** IWAs enforce Trusted Types and allow wasm
+   only through `wasm-unsafe-eval`. Check that `apps/web` and its ghostty wasm
+   run under that policy; add a default Trusted Types policy if needed. This is
+   the largest unknown.
+2. **Several machines.** Whether `packages/client` can hold one `ByteLink` per
+   machine, and how much of Doriterm's mesh-based multi-machine view carries
+   over without its host mesh.
+3. **Entry point.** How much of `apps/web`'s pairing and relay boot an SSH
+   entry point replaces.
+4. **Layout.** Whether Doriterm reads and writes the workspace layout the core
+   keeps (spaces, tabs, splits: the Herdr app's layout document), so the
+   Chromebook shows the same workspace as the laptops' Herdr app, or keeps a
+   layout of its own.
+5. **SSH library.** Under Playwright Chromium with Direct Sockets, connect to
+   `crosbox`'s sshd with an ed25519 key, open an exec channel running
+   `hc connect`, and complete hc's hello.
+
+Report the results to the owner, and ask before building M2.
+
+### M2: one target (`crosbox`)
+- The SSH `ByteLink`, and the host-key rule (confirm once, fail closed on a
+  change). Configure the one machine by hand.
+- Evidence: list terminals, attach one live terminal, type into it, and see
+  agent status in the sidebar.
+
+### M3: two targets and an update
+- **Add `devbox`.** This needs ChromeOS itself to reach the tailnet: Direct
+  Sockets use ChromeOS's network, not `crosbox`'s Tailscale.
+- **Routing.** Bind each stream and request to its machine when it starts.
+- **Recovery.** Recover after lid close, a network change, and a window hidden
+  for an hour, with Energy Saver both on and off. Never replay input whose
+  outcome is unknown.
+- **Hidden window.** Let go of connections after the window has been hidden
+  for a while (start at 10 minutes) and reattach when it is shown.
+- **Update.** Install a newer build with the same identity. Saved machines and
+  keys must survive.
+
+### M4: Pixelbook Go
+As in DESIGN.md.
+
+The key store and unlock UX come after M2, as DESIGN.md says. Until then, M2
+uses one test key held in memory.

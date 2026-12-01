@@ -1,0 +1,137 @@
+# Herdr on ChromeOS design
+
+## Goal
+
+Work with the hc terminals and agents of several machines from one Chromebook
+window, in an interface close to the Herdr app's: spaces, tabs, panes and an
+agents sidebar. Keep SSH private keys on the Chromebook, and let each target
+machine hold only its own authorized public key. Run in native Chrome on
+ChromeOS, without Linux (Crostini) or Android on the Chromebook, to save
+battery. Follow upstream as it evolves.
+
+An Isolated Web App (IWA) is Chrome's signed application package. Its Direct
+Sockets API supplies raw TCP. A target machine is a machine whose terminals the
+app shows. It runs sshd and hc (herdr-core), and nothing else for this app.
+
+Why Doriterm rather than Ovis (the owner, 2026-11-30): the Chromebook is a
+laptop and needs no chat view built for phones, and Doriterm is the closest to
+the Herdr app. Its client speaks hc's own protocol, so a target machine needs
+no web service of its own.
+
+## Architecture
+
+```text
+ChromeOS IWA
+  Doriterm web client (apps/web, packages/client)
+    → ByteLink implementation over SSH
+    → SSH client over Chrome Direct Sockets
+    → sshd on the target machine, an exec channel running `hc connect`
+    → hc on that machine
+```
+
+- **The seam is Doriterm's `ByteLink`.** `packages/client` is a
+  transport-agnostic hc client (`HcConnection.open(link)`) over a 4-method
+  `ByteLink`. Doriterm's architecture document lists "implement `ByteLink`
+  over the platform socket and reuse `packages/client` unchanged" as the path
+  for a new platform. Here, one `ByteLink` is one SSH exec channel running
+  `hc connect`. hc documents `hc connect` as carrying its protocol over stdin
+  and stdout, including through SSH.
+- **No Noise layer and no relay.** Doriterm encrypts with Noise because its
+  bytes cross a relay. SSH already authenticates and encrypts the direct
+  connection, so this app links `packages/client` to the SSH channel without
+  `packages/crypto` or `packages/relay-client`. Doriterm's architecture
+  document measures this direct shape ("client SDK → `hc connect` over stdio").
+- **The app's own entry point.** It replaces the pairing and relay boot of
+  `apps/web` with a machine list and SSH connections. Keep changes to
+  Doriterm's code small and in a few places.
+- **Several machines.** Hold one connection per machine and map each to the
+  machine's identity in the interface. Bind each attach stream and request to
+  its machine when it starts, so a later selection change cannot redirect it.
+  Doriterm's own multi-machine view comes from its host mesh, which this app
+  does not run, so check how much of it carries over.
+- **Layout.** The Herdr app keeps each machine's spaces, tabs and splits in
+  that machine's core, shared by every connected screen. Prefer that shared
+  layout over a layout of the app's own, if Doriterm can use it.
+- **Connections on demand.** Establish a connection when its machine is opened.
+  On wake, a network change or the window becoming visible, revalidate it and
+  reattach. Do not automatically replay input whose outcome is unknown. Let go
+  of connections while the window stays hidden, and keep nothing active in the
+  background until a feature needs it.
+- **SSH implementation.** Reuse a maintained one that runs under the IWA's
+  content security policy and opens exec channels. The first candidate is
+  `@microsoft/dev-tunnels-ssh` (TypeScript, MIT). The fallback is Go's
+  `golang.org/x/crypto/ssh` compiled to WASM, which the public `browser-ssh`
+  project runs in an IWA. Chromium's OpenSSH/WASM comes third. `browser-ssh`'s
+  repository declares no license, so use it only as a test and a reference.
+
+[Doriterm architecture](https://github.com/sisyphuslabs/doriterm/blob/dev/docs/architecture.md) ·
+[Herdr Core client API](https://github.com/herdrdev/herdr-core#build-your-own-client) ·
+[Chrome Direct Sockets](https://developer.chrome.com/docs/iwa/direct-sockets) ·
+[dev-tunnels-ssh](https://github.com/microsoft/dev-tunnels-ssh) ·
+[browser-ssh](https://github.com/o16s/browser-ssh)
+
+## Credentials
+
+The SSH key is the only credential. hc's protocol arrives through the
+authenticated SSH channel, with no token of its own.
+
+Use a revocable SSH key dedicated to the Chromebook on the target machines.
+Encrypt private keys at rest, unlock them locally, and keep decrypted material
+in memory for the unlocked session. Bind SSH host-key verification to each
+configured host and port. Ask for confirmation of the initial fingerprint
+using a trusted source and reject changes until the owner verifies them.
+Disable SSH agent forwarding. On the target machines, restrict the key to what
+the app needs where sshd allows it. Bundle executable resources inside the
+signed IWA. Keep credentials out of logs, fixtures, release artifacts and
+source control.
+
+Choose the key store and unlock UX after the first connection prototype.
+Hardware-backed SSH keys and PIN-based unlock are separate evaluations.
+
+## Following upstream
+
+1. Pin Doriterm as a git submodule at an exact commit, and build with its
+   dependency lockfile. Keep the ChromeOS entry point and the SSH `ByteLink`
+   in this project. Propose generally useful changes upstream.
+2. Compatibility follows two versions: Doriterm's client and each target
+   machine's hc. hc's `hello` exchange negotiates the protocol. Test the
+   pinned client against the hc versions the target machines run, and publish
+   the actual compatibility matrix.
+3. Add a check that opens a version update when Doriterm or hc releases.
+4. Test two machines with overlapping terminal identifiers. Verify terminal
+   streaming and resize, status events, the agents sidebar, selecting another
+   machine while a request is pending, and reconnecting without duplicate
+   input.
+5. Publish passing builds as signed web bundles with a stable IWA identity and
+   a monotonic app version. Record the Doriterm and hc revisions in each build.
+   Keep the release signing key outside the repository and separate from SSH
+   keys. Hold a failing update at the last compatible release. Confirm install
+   and update behavior on personal ChromeOS before committing to automatic
+   distribution through an update manifest.
+
+[Doriterm releases](https://github.com/sisyphuslabs/doriterm/releases) ·
+[Chrome IWA installation and updates](https://developer.chrome.com/docs/iwa/introduction)
+
+## First milestones
+
+| Milestone | Evidence to capture |
+| --- | --- |
+| 1. Dragonfly platform check | In native Chrome, record the ChromeOS version and install the existing signed `browser-ssh` bundle. Confirm it reports Direct Sockets and reaches an authorized test SSH endpoint using a disposable test key. Install this project's first signed bundle. Try the update manifest path separately. |
+| 2. One target | Over the app's SSH connection to one machine, open hc's protocol through `hc connect`, list terminals, attach one live terminal, type into it, and see agent status in the sidebar. |
+| 3. Two targets and an update | Switch between two machines without cross-routing, recover after lid close, a network change and a long-hidden window, and install a newer signed build with the same identity. Confirm saved machine settings and the local key store still work. |
+| 4. Pixelbook Go | Repeat the native Chrome install, SSH reachability and suspend/resume tests once it arrives. Measure battery use under a representative session. |
+
+Use the Dragonfly's native Chrome for milestones that depend on ChromeOS. A
+Chromium inside ChromeOS's Linux cannot establish whether native Chrome
+supports the install and networking path.
+
+[browser-ssh signed bundle and update manifest](https://o16s.github.io/browser-ssh/) ·
+[Google's developer installation instructions](https://support.google.com/chrome/a/answer/9367354)
+
+## Alternatives
+
+| Approach | Use it when |
+| --- | --- |
+| Doriterm's client, SSH `ByteLink` to `hc connect` | The Herdr app's model on a laptop, nothing to run on the target machines. This is the initial design. |
+| Ovis UI and stock Ovis on each target over SSH | Ovis's chat view and approval UI matter. Needs Ovis on each target machine and HTTP and WebSocket carried over SSH. Explored in `ImaginationZ/ovis-chromeos`. |
+| Ovis or the Herdr app inside ChromeOS's Linux | Battery matters less than no development. Works today, but keeps the Linux VM and its services running. |
