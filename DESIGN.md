@@ -18,8 +18,32 @@ app shows. It runs sshd and hc (herdr-core), and nothing else for this app.
 The owner leans to Doriterm over Ovis (2026-11-30). The Chromebook is a laptop
 and needs no chat view built for phones, and Doriterm is the closest to the
 Herdr app. Its client speaks hc's own protocol, so a target machine needs no
-web service of its own. The final choice between the two is the agent's in
-`crosbox`, from its IWA tests (PLAN.md, *Decisions*).
+web service of its own.
+
+**Chosen: Doriterm** (the agent in `crosbox`, 2026-11-30; the owner agreed).
+Evidence, read in `crosbox`:
+
+- Doriterm's `packages/client`, unchanged, works over an SSH exec channel
+  running `hc connect` (`spike/ssh-exec-link.ts`: Doriterm's `ProcessLink`
+  over OpenSSH to `crosbox`'s sshd on `127.0.0.1:2223`, with a key forced to
+  `hc connect`): hello in 124 ms (hc 0.1.22), `terminal.list`, the
+  `herdr-app` layout document read, attach with a first paint at 153 ms, typed
+  input echoed in 3 ms.
+- Native Chrome 158 installs a signed IWA and its Direct Sockets reach that
+  sshd (`ImaginationZ/ovis-chromeos`, `docs/milestones.md`).
+- The audit of Doriterm `dev` at `9568c7be` ([docs/doriterm-audit.md](docs/doriterm-audit.md)):
+  the `ByteLink` is a plain byte stream; `apps/web` runs no relay or Noise code
+  outside relay mode and has a loopback branch to copy (`connect.ts`); the
+  layout is hc's shared `herdr-app` document; agent status comes from hc's
+  events alone; the built app has no inline scripts and loads its wasm with
+  `compileStreaming`.
+- Against Ovis: Ovis needs its service and, where `OVIS_TOKEN` is set, a token
+  beside the SSH key on each target; its chat view is not needed on a laptop.
+
+Costs: an SSH client in the browser that opens exec channels; three
+`innerHTML` writes and some `Worker` URLs under Trusted Types; notifications
+through the IWA instead of the host's web push; a fast-moving upstream with
+one main author (*Following upstream*); AGPL-3.0.
 
 ## Architecture
 
@@ -92,6 +116,26 @@ Choose the key store and unlock UX after the first connection prototype.
 Hardware-backed SSH keys and PIN-based unlock are separate evaluations.
 
 ## Following upstream
+
+Doriterm moves fast (about 2,100 commits in its first four weeks, nearly all
+by one author), so the app is built to take its changes cheaply, and to give
+back what helps both projects (the owner, 2026-11-30).
+
+- **Seams before edits.** This project's code sits behind Doriterm's own
+  extension points: the `ByteLink`, its connection modes, and the
+  `window.doriface` object a native shell provides. An edit to a Doriterm file
+  is the exception: few, small, marked, and listed in
+  [docs/upstream.md](docs/upstream.md) with why it exists.
+- **Each upstream-worthy change on its own.** A fix Doriterm would want (for
+  example Trusted Types safe writes) is its own commit with a write-up ready
+  to become a pull request, so the private patch set shrinks as upstream
+  takes them.
+- **Contact with the author goes through the owner.** Issues, pull requests
+  and messages are drafted in `docs/upstream.md`; the owner decides whether,
+  when and how they are sent.
+- **Updates are tested, not followed live.** Move the pin deliberately, run
+  this project's tests and Doriterm's client tests against it, and read the
+  diff of the seams before taking it.
 
 1. Pin Doriterm as a git submodule at an exact commit, and build with its
    dependency lockfile. Keep the ChromeOS entry point and the SSH `ByteLink`

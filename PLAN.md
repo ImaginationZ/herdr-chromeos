@@ -23,7 +23,8 @@ Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
 
 ## Decisions (the owner, 2026-11-30)
 
-- **Client: the agent in `crosbox` chooses Doriterm or Ovis** (the owner,
+- **Client: Doriterm, chosen 2026-11-30** from the tests in DESIGN.md, *Why
+  Doriterm*; the owner agreed. Before that: **the agent in `crosbox` chooses Doriterm or Ovis** (the owner,
   2026-11-30), from its local IWA tests and M1.5's checks. The owner leans to
   Doriterm (DESIGN.md, *Why Doriterm*); Ovis's path is planned in
   `ImaginationZ/ovis-chromeos`, branch `execution-plan`. Record the choice and
