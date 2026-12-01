@@ -1,0 +1,3 @@
+[test]
+# Our tests only; upstream/doriterm runs its own.
+root = "./tests"
