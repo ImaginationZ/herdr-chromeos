@@ -115,8 +115,12 @@ Report the results to the owner, and ask before building M2.
 - **Recovery.** Recover after lid close, a network change, and a window hidden
   for an hour, with Energy Saver both on and off. Never replay input whose
   outcome is unknown.
+  Emulated 2026-11-30 (`tests/e2e/sleep.ts`: short sleep, network change,
+  silently dead socket; typed input arrives once). On the Dragonfly: still to do.
 - **Hidden window.** Let go of connections after the window has been hidden
   for a while (start at 10 minutes) and reattach when it is shown.
+  Done 2026-11-30 (`app/boot.ts`, tests in `tests/e2e/power.ts` and
+  `tests/machine.test.ts`; docs/power.md).
 - **Update.** Install a newer build with the same identity. Saved machines and
   keys must survive.
 
