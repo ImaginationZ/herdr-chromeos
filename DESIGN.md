@@ -81,9 +81,11 @@ ChromeOS IWA
   layout over a layout of the app's own, if Doriterm can use it.
 - **Connections on demand.** Establish a connection when its machine is opened.
   On wake, a network change or the window becoming visible, revalidate it and
-  reattach. Do not automatically replay input whose outcome is unknown. Let go
-  of connections while the window stays hidden, and keep nothing active in the
-  background until a feature needs it.
+  reattach. Do not automatically replay input whose outcome is unknown
+  (Doriterm holds input until a woken link proves itself). Let go of the
+  connection once the window has been hidden for 10 minutes and connect again
+  when it is shown: a terminal's output costs CPU and traffic even in a hidden
+  window. Measurements and the sleep cases: [docs/power.md](docs/power.md).
 - **SSH implementation: Go's `golang.org/x/crypto/ssh` in WebAssembly**
   (chosen 2026-11-30 by the agent in `crosbox`, PLAN.md *Decisions*).
   `go/sshlink` opens one SSH connection per machine and exec channels on it;

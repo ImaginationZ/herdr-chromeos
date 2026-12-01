@@ -40,6 +40,42 @@ function useShellLinkSettings(): void {
   );
 }
 
+/** How long the window stays hidden before its connection is let go (?hiddenReleaseMs= in a test build). */
+const HIDDEN_RELEASE_MS = 10 * 60_000;
+
+function hiddenReleaseMs(): number {
+  const asked = Number(new URLSearchParams(location.search).get("hiddenReleaseMs"));
+  return HERDR_CARRIERS.includes("websocket-relay") && asked > 0 ? asked : HIDDEN_RELEASE_MS;
+}
+
+/**
+ * Revalidates the connection after sleep, a network change or the window
+ * shown again, and lets it go after the window has been hidden for a while
+ * (DESIGN.md, "Connections on demand"; docs/power.md for the numbers).
+ */
+function watchVisibility(links: MachineLinks): void {
+  const releaseAfter = hiddenReleaseMs();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const changed = () => {
+    if (document.visibilityState === "hidden") {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        console.info(`herdr-chromeos: hidden for ${Math.round(releaseAfter / 1000)} s, letting the connection go`);
+        links.release();
+      }, releaseAfter);
+      return;
+    }
+    clearTimeout(timer);
+    timer = undefined;
+    if (links.paused) {
+      console.info("herdr-chromeos: shown again, reconnecting");
+      links.resume();
+    } else void links.revalidate();
+  };
+  document.addEventListener("visibilitychange", changed);
+  addEventListener("online", () => void links.revalidate());
+}
+
 async function main(): Promise<void> {
   const screen = new SetupScreen();
   screen.status("Starting…");
@@ -69,10 +105,7 @@ async function main(): Promise<void> {
       openHcLink: (signal?: AbortSignal) => links.openHcLink(signal),
       openLink: (href: string) => void window.open(href, "_blank", "noopener,noreferrer"),
     });
-    // Revalidate after sleep, a network change or the window shown again.
-    const revalidate = () => void links.revalidate();
-    addEventListener("online", revalidate);
-    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && revalidate());
+    watchVisibility(links);
     break;
   }
   useShellLinkSettings();
