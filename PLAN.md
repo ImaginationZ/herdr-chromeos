@@ -31,6 +31,12 @@ Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
   its evidence in DESIGN.md and README.md, and tell the owner before M2. If
   Ovis is chosen, rework this plan's Doriterm-specific steps and the license
   (Ovis is MIT).
+- **Chosen by the agent in `crosbox`** (2026-11-30, evidence in DESIGN.md
+  and docs/milestones.md): SSH is Go's `x/crypto/ssh` in WebAssembly; the
+  build is `scripts/build-iwa.mjs` over Doriterm's own build, with one patch
+  (`patches/`); signing with `wbn-sign`, the key in `~/.config/herdr-chromeos/`;
+  carriers interchangeable (Direct Sockets, a WebSocket relay; the owner,
+  2026-11-30); Doriterm pinned at release tags.
 - **Technical choices are the agent's in `crosbox`** (the owner, 2026-11-30):
   it has already run many local IWA tests, so it chooses from that evidence
   the SSH implementation, the build and signing set-up, and the other details

@@ -37,6 +37,11 @@ const TYPES = {
   ".map": "application/json", ".pdf": "application/pdf",
 };
 
+// In crosbox (an unprivileged container) Chromium's SwiftShader GPU process
+// starts but never produces a frame: no requestAnimationFrame, no
+// screenshot. Without the GPU, frames run (60 per second). Read 2026-11-30.
+export const LAUNCH_ARGS = ["--disable-gpu", "--disable-software-rasterizer"];
+
 export function serve(dir) {
   const root = resolve(dir);
   const server = createServer(async (req, res) => {
@@ -68,7 +73,7 @@ export function serve(dir) {
 export async function check(dir, { waitMs = 4000, page: drive } = {}) {
   const server = await serve(dir);
   const origin = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: LAUNCH_ARGS });
   const findings = [];
   try {
     const page = await browser.newPage();
