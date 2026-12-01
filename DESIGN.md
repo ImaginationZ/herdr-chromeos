@@ -115,6 +115,32 @@ Hardware-backed SSH keys and PIN-based unlock are separate evaluations.
 [Doriterm releases](https://github.com/sisyphuslabs/doriterm/releases) ·
 [Chrome IWA installation and updates](https://developer.chrome.com/docs/iwa/introduction)
 
+### Upstream's maintainers and what the app trusts
+
+Read from GitHub on 2026-11-30.
+
+- **Doriterm is young and has one maintainer.** The repository was created on
+  2026-11-03 and reached v0.1.32 within four weeks, often with several
+  releases a day. Its author, YeonGyu Kim (`code-yeongyu`, also the author of
+  `oh-my-openagent`), made nearly all of its commits, issues and pull
+  requests. It has few outside users yet (66 stars, 7 forks). Its company,
+  SisyphusLabs, builds coding-agent harnesses on herdr. Commits name a
+  private `sisyphuslabs/doriterm-ultimate`, which may be a separate
+  commercial edition.
+- **Ovis has more users but also one main author.** It was created on
+  2026-09-17 and has 2,276 stars and 326 forks. `devswha` made most of its
+  commits, with several outside contributors.
+- **What the app trusts is the pinned code, not the project.** The app
+  bundles a pinned Doriterm commit in its own signed IWA. It does not use
+  Doriterm's relay or its hosted app, and it calls none of their services
+  at run time. Review upstream's diff before moving the pin, and build only
+  from its lockfile.
+- **The risks are churn and a single maintainer.** Keep the app's dependence
+  small: the 4-method `ByteLink` and hc's own protocol, which hc owns, not
+  Doriterm. Keep the app's changes to Doriterm's code in a few places so that
+  moving the pin stays cheap. If upstream stops or changes course, the
+  AGPL-3.0 lets this project carry on from its last pin.
+
 ## First milestones
 
 | Milestone | Evidence to capture |
