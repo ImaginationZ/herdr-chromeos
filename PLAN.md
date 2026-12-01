@@ -23,14 +23,20 @@ Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
 
 ## Decisions (the owner, 2026-11-30)
 
-- **Client.** Doriterm's, with an SSH `ByteLink`, as DESIGN.md says.
+- **Client: the agent in `crosbox` chooses Doriterm or Ovis** (the owner,
+  2026-11-30), from its local IWA tests and M1.5's checks. The owner leans to
+  Doriterm (DESIGN.md, *Why Doriterm*); Ovis's path is planned in
+  `ImaginationZ/ovis-chromeos`, branch `execution-plan`. Record the choice and
+  its evidence in DESIGN.md and README.md, and tell the owner before M2. If
+  Ovis is chosen, rework this plan's Doriterm-specific steps and the license
+  (Ovis is MIT).
 - **Technical choices are the agent's in `crosbox`** (the owner, 2026-11-30):
   it has already run many local IWA tests, so it chooses from that evidence
   the SSH implementation, the build and signing set-up, and the other details
   this plan and DESIGN.md suggest, and records each choice and its evidence
   here and in DESIGN.md. The candidates named in DESIGN.md are suggestions,
-  not requirements. The client (Doriterm's, as DESIGN.md says) and anything
-  outside this repository stay the owner's to decide.
+  not requirements. Anything outside this repository stays the owner's to
+  decide.
 - **Target machines.** The first is `crosbox` itself. The second is `devbox`,
   which needs only sshd and hc, both already there.
 - **Tools in `crosbox`.** Node 26 is there. Add **bun** from its official

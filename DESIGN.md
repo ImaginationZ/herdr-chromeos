@@ -13,10 +13,13 @@ An Isolated Web App (IWA) is Chrome's signed application package. Its Direct
 Sockets API supplies raw TCP. A target machine is a machine whose terminals the
 app shows. It runs sshd and hc (herdr-core), and nothing else for this app.
 
-Why Doriterm rather than Ovis (the owner, 2026-11-30): the Chromebook is a
-laptop and needs no chat view built for phones, and Doriterm is the closest to
-the Herdr app. Its client speaks hc's own protocol, so a target machine needs
-no web service of its own.
+### Why Doriterm
+
+The owner leans to Doriterm over Ovis (2026-11-30). The Chromebook is a laptop
+and needs no chat view built for phones, and Doriterm is the closest to the
+Herdr app. Its client speaks hc's own protocol, so a target machine needs no
+web service of its own. The final choice between the two is the agent's in
+`crosbox`, from its IWA tests (PLAN.md, *Decisions*).
 
 ## Architecture
 
