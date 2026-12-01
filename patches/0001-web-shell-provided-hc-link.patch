@@ -1,0 +1,135 @@
+diff --git a/apps/web/src/connection/connect.ts b/apps/web/src/connection/connect.ts
+index b19c04cb..c970d791 100644
+--- a/apps/web/src/connection/connect.ts
++++ b/apps/web/src/connection/connect.ts
+@@ -12,6 +12,7 @@ import { BROWSER_DEPS, deviceKeyFor, type RelayDeps } from "./relay-deps.ts";
+ import type { ResumableSession } from "./session-resume.ts";
+ import type { ConnectionSettings } from "./settings.ts";
+ import { loopbackOnly } from "./loopback-address.ts";
++import { shellHcLink } from "../desktop/bridge.ts";
+ import { LinkAbortedError, LinkCloseError, openWebSocketLink } from "./ws-link.ts";
+ 
+ const SUBPROTOCOL = "doriface.v1";
+@@ -136,6 +137,11 @@ async function openOnPath(
+   options: OpenOptions,
+ ): Promise<OpenConnection> {
+   if (settings.mode === "loopback") {
++    const shell = shellHcLink();
++    if (shell !== null) {
++      const link = await shell(signal);
++      return { connection: await HcConnection.open(link, signal === undefined ? {} : { signal }), path: "loopback" };
++    }
+     const url = loopbackOnly(settings.loopbackUrl, "hc");
+     const link = await openWebSocketLink(
+       url,
+diff --git a/apps/web/src/connection/shell-link.test.ts b/apps/web/src/connection/shell-link.test.ts
+new file mode 100644
+index 00000000..d53ffb23
+--- /dev/null
++++ b/apps/web/src/connection/shell-link.test.ts
+@@ -0,0 +1,66 @@
++import { afterEach, describe, expect, test } from "bun:test";
++import { FakeCore } from "../../../../packages/client/src/testing/fake-core.ts";
++import { HELLO_REPLY_LINE } from "../../../../packages/client/src/testing/fixtures.ts";
++import { shellHcLink } from "../desktop/bridge.ts";
++import { connect } from "./connect.ts";
++import { type ConnectionSettings, DEFAULT_SETTINGS } from "./settings.ts";
++
++// A URL loopbackOnly refuses: had connect dialed it, the attempt would fail before any link.
++const loopbackSettings: ConnectionSettings = {
++  ...DEFAULT_SETTINGS,
++  mode: "loopback",
++  loopbackUrl: "ws://0.0.0.0:1/v1/hc",
++};
++
++afterEach(() => {
++  Reflect.deleteProperty(globalThis, "doriface");
++});
++
++describe("a shell that carries hc's protocol itself (openHcLink)", () => {
++  test("loopback mode opens the shell's link instead of a WebSocket", async () => {
++    const core = new FakeCore();
++    let asked = 0;
++    Reflect.set(globalThis, "doriface", {
++      openHcLink: async () => {
++        asked++;
++        return core.client;
++      },
++    });
++    const attempt = connect(loopbackSettings);
++    await core.waitHello();
++    core.push(HELLO_REPLY_LINE + "\n");
++    const opened = await attempt;
++    expect(asked).toBe(1);
++    expect(opened.path).toBe("loopback");
++    expect(opened.connection.hello.generation).toBe(1);
++    opened.connection.close();
++  });
++
++  test("without the method the bridge offers no link, and loopback dials its URL as before", async () => {
++    expect(shellHcLink({})).toBeNull();
++    expect(shellHcLink({ doriface: {} })).toBeNull();
++    await expect(connect(loopbackSettings)).rejects.toThrow(/this computer/);
++  });
++
++  test("an answer that is not a ByteLink is refused at the boundary", async () => {
++    const open = shellHcLink({ doriface: { openHcLink: async () => ({ send() {} }) } });
++    if (open === null) throw new Error("the bridge offered no link");
++    await expect(open()).rejects.toThrow(/did not return a link/);
++  });
++
++  test("the caller's signal reaches the shell, so a cancelled attempt can close what it opened", async () => {
++    let received: AbortSignal | undefined;
++    const open = shellHcLink({
++      doriface: {
++        openHcLink: async (signal: AbortSignal) => {
++          received = signal;
++          return new FakeCore().client;
++        },
++      },
++    });
++    if (open === null) throw new Error("the bridge offered no link");
++    const controller = new AbortController();
++    await open(controller.signal);
++    expect(received).toBe(controller.signal);
++  });
++});
+diff --git a/apps/web/src/desktop/bridge.ts b/apps/web/src/desktop/bridge.ts
+index d1327e5b..90c1c3f2 100644
+--- a/apps/web/src/desktop/bridge.ts
++++ b/apps/web/src/desktop/bridge.ts
+@@ -7,6 +7,7 @@ export interface LocalHostEndpoint {
+   readonly token: string;
+ }
+ import type { KeyholderRequest } from "@doriface/vault";
++import type { ByteLink } from "@doriface/client";
+ 
+ /** Why this computer's host did not start; `details` is its raw output, shown only on request. */
+ export interface HostStartFailure {
+@@ -102,6 +103,26 @@ export function directForwardBridge(scope: object = globalThis): DirectForwardBr
+   };
+ }
+ 
++/** The four methods of a `ByteLink` (packages/client), checked at the boundary like the rest of this bridge. */
++function isByteLink(value: unknown): value is ByteLink {
++  if (typeof value !== "object" || value === null) return false;
++  return ["send", "onData", "onClose", "close"].every((name) => typeof Reflect.get(value, name) === "function");
++}
++
++/**
++ * A shell that carries hc's protocol itself, such as an embedder that reaches `hc connect` over SSH, hands the page a
++ * `ByteLink` to the core in place of the loopback WebSocket; null when the shell has no `openHcLink`.
++ */
++export function shellHcLink(scope: object = globalThis): ((signal?: AbortSignal) => Promise<ByteLink>) | null {
++  const open = bridgeMethod("openHcLink", scope);
++  if (open === null) return null;
++  return async (signal) => {
++    const link: unknown = await open(signal);
++    if (!isByteLink(link)) throw new Error("the shell's openHcLink did not return a link");
++    return link;
++  };
++}
++
+ function isEndpoint(value: unknown): value is LocalHostEndpoint {
+   return (
+     typeof value === "object" &&

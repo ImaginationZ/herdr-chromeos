@@ -84,12 +84,30 @@ ChromeOS IWA
   reattach. Do not automatically replay input whose outcome is unknown. Let go
   of connections while the window stays hidden, and keep nothing active in the
   background until a feature needs it.
-- **SSH implementation.** Reuse a maintained one that runs under the IWA's
-  content security policy and opens exec channels. The first candidate is
-  `@microsoft/dev-tunnels-ssh` (TypeScript, MIT). The fallback is Go's
-  `golang.org/x/crypto/ssh` compiled to WASM, which the public `browser-ssh`
-  project runs in an IWA. Chromium's OpenSSH/WASM comes third. `browser-ssh`'s
-  repository declares no license, so use it only as a test and a reference.
+- **SSH implementation: Go's `golang.org/x/crypto/ssh` in WebAssembly**
+  (chosen 2026-11-30 by the agent in `crosbox`, PLAN.md *Decisions*).
+  `go/sshlink` opens one SSH connection per machine and exec channels on it;
+  `go/wasm` exposes it to the page as `herdrSsh`; `src/ssh/ssh-link.ts` is the
+  `ByteLink`. Why: it was already proven in this setup (`ovis-chromeos`'s
+  tunnel, 16 tests), it is maintained by the Go team (BSD), it compiles with
+  only `'wasm-unsafe-eval'`, and the same code runs natively for tests. The
+  cost is a 6.9 MB module. `@microsoft/dev-tunnels-ssh` stays the
+  alternative if size matters (not tried). Pinned Go 1.26.11 (`go.mod`
+  toolchain) and `x/crypto` v0.59.0.
+- **Carriers are interchangeable** (the owner, 2026-11-30: a wider reach).
+  SSH runs in the page above a byte stream, so the stream's provider only
+  ever carries SSH ciphertext (`src/carrier/`): **Direct Sockets** in an
+  IWA, or a **WebSocket relay** for an ordinary web page on any browser. A
+  build picks its carriers (`scripts/build-iwa.mjs --carriers=`); the IWA
+  build has Direct Sockets only. A relay must be `wss:`, limit the targets it
+  reaches and ask for a token, or it is an open TCP forwarder; where to run
+  one is the owner's decision. Its trade-offs against the IWA: a service to
+  run, one more hop, and the served page (not a signed bundle) holds the
+  decrypted key while in use.
+- **Trusted Types.** IWAs enforce them. `app/trusted-types.js`, the page's
+  first script, is a default policy that admits only `innerHTML = ""` (the
+  clears in `@wterm/dom`) and same-origin script URLs (Workers, pdf.js), and
+  never script text; anything else throws and shows in the tests.
 
 [Doriterm architecture](https://github.com/sisyphuslabs/doriterm/blob/dev/docs/architecture.md) ·
 [Herdr Core client API](https://github.com/herdrdev/herdr-core#build-your-own-client) ·

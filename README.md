@@ -13,9 +13,29 @@ or Android on the Chromebook, which saves battery.
 - [Design](DESIGN.md)
 - [Execution plan](PLAN.md)
 
-The first milestone is to validate a signed app and Direct Sockets in native
-Chrome on the HP Elite Dragonfly. The Pixelbook Go is the eventual daily-use
-target. This repository currently contains the design.
+Status (2026-11-30): native Chrome on the HP Elite Dragonfly installs a
+signed IWA whose Direct Sockets reach SSH; the whole app works end to end in
+automated tests in `crosbox`; it waits for its first run in native Chrome
+([docs/milestones.md](docs/milestones.md)). The Pixelbook Go is the eventual
+daily-use target.
+
+## Build and test
+
+In `crosbox` (Go 1.26 through `go.mod`'s toolchain, bun, Node, Playwright's
+Chromium; fleet `hosts/crosbox/STATE.md`):
+
+```sh
+git submodule update --init
+npm install
+bun run test                          # the SSH layer and Doriterm's client, end to end
+bun run test:go                       # go/sshlink
+node scripts/build-iwa.mjs --test     # the test build in dist/iwa/
+bun tests/e2e/iwa.ts                  # the whole app in Chromium under the IWA's policy
+node scripts/build-iwa.mjs --sign     # the IWA: dist/herdr-chromeos.swbn
+```
+
+`scripts/build-iwa.mjs` applies `patches/` to `upstream/doriterm`
+([docs/upstream.md](docs/upstream.md)).
 
 ## Credit and license
 
