@@ -1,7 +1,7 @@
 // A TcpCarrier over Chrome's Direct Sockets (TCPSocket), which only an
 // Isolated Web App gets.
 
-import type { TcpCarrier } from "./ssh.ts";
+import type { TcpCarrier } from "./carrier.ts";
 
 interface TCPSocketOpenInfo {
   readable: ReadableStream<Uint8Array>;
@@ -70,3 +70,10 @@ export async function openDirectSocket(host: string, port: number): Promise<TcpC
     },
   };
 }
+
+export const directSockets: import("./carrier.ts").CarrierKind = {
+  id: "direct-sockets",
+  label: "Direct",
+  available: directSocketsAvailable,
+  open: (host, port) => openDirectSocket(host, port),
+};

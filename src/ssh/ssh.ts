@@ -3,14 +3,9 @@
 // Sockets in the IWA, node:net in tests). One SshMachine per target machine;
 // each SshByteLink is one exec channel running `hc connect`.
 
-/** A TCP connection the page owns. */
-export interface TcpCarrier {
-  write(bytes: Uint8Array): void;
-  close(): void;
-  onData(listener: (bytes: Uint8Array) => void): void;
-  /** Once, when the socket ended; a reason when it failed. */
-  onEnd(listener: (reason?: string) => void): void;
-}
+import type { TcpCarrier } from "../carrier/carrier.ts";
+
+export type { TcpCarrier };
 
 export interface HostKeyInfo {
   /** host:port as configured; a key is bound to it. */
