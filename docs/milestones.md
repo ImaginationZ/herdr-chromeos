@@ -59,5 +59,8 @@ In native Chrome, with the owner, 2026-11-30: `dist/herdr-chromeos.swbn`
 Doriterm's UI showed the owner's own hc session, with the agents in the
 sidebar.
 
-Still to confirm in native Chrome: typing into an attached terminal, and
-reconnecting after lid close and a network change (M3).
+Typing and Doriterm's voice input reach the attached terminal: the owner
+wrote to the agent in `crosbox` (Claude Code in an hc terminal) from the app.
+
+Still to confirm in native Chrome: reconnecting after lid close and a
+network change (M3).
