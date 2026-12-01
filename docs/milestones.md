@@ -52,6 +52,12 @@ Automated, 2026-11-30, in `crosbox`:
   UI lists the target's terminal, its output is drawn, the key is pinned; no
   CSP or Trusted Types violation.
 
-Still to do, with the owner in native Chrome: install `dist/herdr-chromeos.swbn`,
-connect to `crosbox` (`127.0.0.1:2223`, the `hc connect`-only key), see the
-terminals and agents, attach and type.
+In native Chrome, with the owner, 2026-11-30: `dist/herdr-chromeos.swbn`
+(build of `82ae207`, Doriterm v0.1.32) installed on the Dragonfly
+(Chrome 158) and connected to `crosbox` over Direct Sockets
+(`127.0.0.1:2223`, the `hc connect`-only key, the host key confirmed once):
+Doriterm's UI showed the owner's own hc session, with the agents in the
+sidebar.
+
+Still to confirm in native Chrome: typing into an attached terminal, and
+reconnecting after lid close and a network change (M3).
