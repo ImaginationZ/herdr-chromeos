@@ -1,0 +1,143 @@
+// The app's SSH layer: Go's golang.org/x/crypto/ssh in WebAssembly
+// (go/wasm), over a TCP carrier the platform provides (Chrome's Direct
+// Sockets in the IWA, node:net in tests). One SshMachine per target machine;
+// each SshByteLink is one exec channel running `hc connect`.
+
+/** A TCP connection the page owns. */
+export interface TcpCarrier {
+  write(bytes: Uint8Array): void;
+  close(): void;
+  onData(listener: (bytes: Uint8Array) => void): void;
+  /** Once, when the socket ended; a reason when it failed. */
+  onEnd(listener: (reason?: string) => void): void;
+}
+
+export interface HostKeyInfo {
+  /** host:port as configured; a key is bound to it. */
+  address: string;
+  type: string;
+  /** SHA256:<base64>, as `ssh-keygen -l` prints it. */
+  fingerprint: string;
+  key: Uint8Array;
+}
+
+export interface MachineOptions {
+  carrier: TcpCarrier;
+  address: string;
+  user: string;
+  privateKey: Uint8Array;
+  passphrase?: Uint8Array;
+  /** Resolve true to trust the key. Called once per connection. */
+  checkHostKey(info: HostKeyInfo): Promise<boolean>;
+  keepAliveMs?: number;
+  timeoutMs?: number;
+}
+
+interface WasmExec {
+  write(bytes: Uint8Array): boolean;
+  closeWrite(): void;
+  close(): void;
+  stderr(): string;
+}
+
+interface WasmClient {
+  exec(command: string, callbacks: { onData(bytes: Uint8Array): void; onClose(error: string | null, status: number): void }): Promise<WasmExec>;
+  probe(timeoutMs?: number): Promise<void>;
+  close(): void;
+  done: Promise<string>;
+}
+
+interface WasmSession {
+  feed(bytes: Uint8Array): void;
+  ended(reason?: string): void;
+  ready: Promise<WasmClient>;
+}
+
+interface HerdrSshGlobal {
+  version: string;
+  open(options: object): WasmSession;
+}
+
+declare global {
+  // eslint-disable-next-line no-var
+  var herdrSsh: HerdrSshGlobal | undefined;
+  // eslint-disable-next-line no-var
+  var Go: (new () => { importObject: WebAssembly.Imports; run(instance: WebAssembly.Instance): Promise<void> }) | undefined;
+}
+
+let loading: Promise<HerdrSshGlobal> | undefined;
+
+/**
+ * Starts the WebAssembly module once. `wasm` is its bytes or a same-origin
+ * URL (compiled with compileStreaming, which the IWA's 'wasm-unsafe-eval'
+ * allows). Go's wasm_exec.js must already have defined globalThis.Go.
+ */
+export function loadSsh(wasm: BufferSource | URL | string): Promise<HerdrSshGlobal> {
+  loading ??= (async () => {
+    if (globalThis.herdrSsh) return globalThis.herdrSsh;
+    const GoRuntime = globalThis.Go;
+    if (!GoRuntime) throw new Error("wasm_exec.js is not loaded");
+    const go = new GoRuntime();
+    const module =
+      typeof wasm === "string" || wasm instanceof URL
+        ? await WebAssembly.compileStreaming(fetch(wasm))
+        : await WebAssembly.compile(wasm);
+    const instance = await WebAssembly.instantiate(module, go.importObject);
+    void go.run(instance);
+    for (let i = 0; i < 100 && !globalThis.herdrSsh; i++) await new Promise((r) => setTimeout(r, 10));
+    if (!globalThis.herdrSsh) throw new Error("the SSH module did not start");
+    return globalThis.herdrSsh;
+  })();
+  return loading;
+}
+
+/** One authenticated SSH connection to a target machine. */
+export class SshMachine {
+  readonly address: string;
+  readonly #client: WasmClient;
+  readonly #carrier: TcpCarrier;
+  readonly done: Promise<string>;
+
+  private constructor(address: string, client: WasmClient, carrier: TcpCarrier) {
+    this.address = address;
+    this.#client = client;
+    this.#carrier = carrier;
+    this.done = client.done;
+  }
+
+  static async connect(options: MachineOptions): Promise<SshMachine> {
+    const ssh = globalThis.herdrSsh;
+    if (!ssh) throw new Error("call loadSsh first");
+    const { carrier } = options;
+    const session = ssh.open({
+      address: options.address,
+      user: options.user,
+      privateKey: options.privateKey,
+      passphrase: options.passphrase,
+      keepAliveMs: options.keepAliveMs,
+      timeoutMs: options.timeoutMs,
+      write: (bytes: Uint8Array) => carrier.write(bytes),
+      close: () => carrier.close(),
+      checkHostKey: (info: HostKeyInfo) => options.checkHostKey(info),
+    });
+    carrier.onData((bytes) => session.feed(bytes));
+    carrier.onEnd((reason) => session.ended(reason ?? ""));
+    const client = await session.ready;
+    return new SshMachine(options.address, client, carrier);
+  }
+
+  /** An exec channel; the target may force its own command. */
+  exec(command: string, onData: (bytes: Uint8Array) => void, onClose: (error: string | null, status: number) => void): Promise<WasmExec> {
+    return this.#client.exec(command, { onData, onClose });
+  }
+
+  /** One keepalive round trip: revalidate after wake or a network change. */
+  probe(timeoutMs = 10_000): Promise<void> {
+    return this.#client.probe(timeoutMs);
+  }
+
+  close(): void {
+    this.#client.close();
+    this.#carrier.close();
+  }
+}
