@@ -24,9 +24,13 @@ Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
 ## Decisions (the owner, 2026-11-30)
 
 - **Client.** Doriterm's, with an SSH `ByteLink`, as DESIGN.md says.
-- **SSH implementation.** Try `@microsoft/dev-tunnels-ssh` first; the fallback
-  is Go's `golang.org/x/crypto/ssh` compiled to WASM; Chromium's OpenSSH/WASM
-  third.
+- **Technical choices are the agent's in `crosbox`** (the owner, 2026-11-30):
+  it has already run many local IWA tests, so it chooses from that evidence
+  the SSH implementation, the build and signing set-up, and the other details
+  this plan and DESIGN.md suggest, and records each choice and its evidence
+  here and in DESIGN.md. The candidates named in DESIGN.md are suggestions,
+  not requirements. The client (Doriterm's, as DESIGN.md says) and anything
+  outside this repository stay the owner's to decide.
 - **Target machines.** The first is `crosbox` itself. The second is `devbox`,
   which needs only sshd and hc, both already there.
 - **Tools in `crosbox`.** Node 26 is there. Add **bun** from its official
@@ -45,8 +49,9 @@ Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
 - Check whether ChromeOS's localhost forwarding reaches port 22 through the
   port bridge (fleet: `system/crosbox/`, `crosbox-ports-watch`). Discuss
   another port with the owner only if 22 is not forwarded.
-- Keep the IWA signing key outside this repository, in
-  `~/.config/herdr-chromeos/` (mode 600), separate from SSH keys. The owner
+- Keep the IWA signing key outside this repository (for example in
+  `~/.config/herdr-chromeos/`, mode 600; a key made earlier for
+  `ovis-chromeos` can be reused), separate from SSH keys. The owner
   keeps a copy in their own 1Password, since `op` is not signed in on
   `crosbox`.
 
@@ -78,9 +83,9 @@ Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
    keeps (spaces, tabs, splits: the Herdr app's layout document), so the
    Chromebook shows the same workspace as the laptops' Herdr app, or keeps a
    layout of its own.
-5. **SSH library.** Under Playwright Chromium with Direct Sockets, connect to
-   `crosbox`'s sshd with an ed25519 key, open an exec channel running
-   `hc connect`, and complete hc's hello.
+5. **SSH implementation.** With the chosen one, connect to `crosbox`'s sshd
+   with an ed25519 key, open an exec channel running `hc connect`, and complete
+   hc's hello. Skip what earlier local IWA tests already showed.
 
 Report the results to the owner, and ask before building M2.
 
