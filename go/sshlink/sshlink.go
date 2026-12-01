@@ -69,10 +69,10 @@ type Client struct {
 	cfg    Config
 	client *ssh.Client
 
-	mu     sync.Mutex
-	ended  bool
-	err    error
-	done   chan struct{}
+	mu    sync.Mutex
+	ended bool
+	err   error
+	done  chan struct{}
 }
 
 // Open performs the SSH handshake over conn and authenticates with the key.
