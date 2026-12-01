@@ -1,0 +1,3 @@
+[submodule "upstream/doriterm"]
+	path = upstream/doriterm
+	url = https://github.com/sisyphuslabs/doriterm
