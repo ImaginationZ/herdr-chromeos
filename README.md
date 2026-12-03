@@ -31,8 +31,16 @@ bun run test                          # the SSH layer and Doriterm's client, end
 bun run test:go                       # go/sshlink
 node scripts/build-iwa.mjs --test     # the test build in dist/iwa/
 bun tests/e2e/iwa.ts                  # the whole app in Chromium under the IWA's policy
-node scripts/build-iwa.mjs --sign     # the IWA: dist/herdr-chromeos.swbn
+node scripts/build-iwa.mjs --sign     # the IWA: dist/herdr-chromeos-<version>.swbn
 ```
+
+To update the installed app, keep it installed: bump `package.json`'s
+version, sign, and install the new bundle over the old one from
+`chrome://web-app-internals`. An update keeps the app's data, its device key
+among it; uninstalling deletes the key, which each machine must then
+authorize again. `--sign` refuses a version not above every one signed before
+(`~/.config/herdr-chromeos/signed-versions`), since Chrome takes only a
+higher version as an update.
 
 `scripts/build-iwa.mjs` applies `patches/` to `upstream/doriterm`
 ([docs/upstream.md](docs/upstream.md)).

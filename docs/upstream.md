@@ -6,9 +6,9 @@ for the owner to send. Nothing here is sent without the owner (DESIGN.md,
 
 ## Pin
 
-`upstream/doriterm` at **v0.1.32** (`6915eeff9878d7f006b2ba03bee111fd596efb1e`,
-2026-12-01). The audit read `dev` at `9568c7be` (11 commits later; nothing
-there touches the seams below).
+`upstream/doriterm` at **v0.1.35** (`a8128449`, 2026-12-04; from v0.1.32 on
+2026-12-03: `patches/0001` applies unchanged, the seams below are unchanged,
+and the tests pass). The audit read `dev` at `9568c7be`.
 
 To move the pin: check out the new tag in the submodule, run
 `node scripts/build-iwa.mjs --test` (the patches must still apply), `bun test`,

@@ -1,5 +1,6 @@
 // Builds the Isolated Web App's files into dist/iwa/ (and, with --sign, the
-// signed bundle dist/herdr-chromeos.swbn):
+// signed bundle dist/herdr-chromeos-<version>.swbn, copied to
+// dist/herdr-chromeos.swbn):
 //
 //   node scripts/build-iwa.mjs [--test] [--sign] [--skip-doriterm]
 //
@@ -12,9 +13,15 @@
 // direct-sockets (the default: an IWA), websocket-relay (an ordinary web page
 // through a relay). --test is a test build: Direct Sockets, then the relay
 // (the tests' same-origin bridge), signed never.
+//
+// Chrome installs a newer build over the installed one as an update, keeping
+// the app's data (its device key among it), only when its version is higher
+// (WICG isolated-web-apps, Updates.md). So --sign refuses a version not above
+// every one signed before, as recorded in ~/.config/herdr-chromeos/signed-versions
+// beside the signing key: bump package.json's version first.
 
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -120,6 +127,21 @@ console.log(`built ${out} (Doriterm ${doritermRev.slice(0, 8)}, carriers ${carri
 
 if (args.has("--sign")) {
   if (test) throw new Error("refusing to sign a test build");
-  run("node", [join(root, "scripts/bundle.mjs"), out, "--out", join(root, "dist/herdr-chromeos.swbn")]);
+  const record = join(homedir(), ".config/herdr-chromeos/signed-versions");
+  const signed = existsSync(record) ? readFileSync(record, "utf8").split("\n").filter(Boolean) : [];
+  const above = signed.filter((v) => compareVersions(v, pkg.version) >= 0);
+  if (above.length) throw new Error(`version ${pkg.version} is not above ${above.join(", ")}, signed before: bump package.json's version, or Chrome cannot install it as an update`);
+  const bundle = join(root, `dist/herdr-chromeos-${pkg.version}.swbn`);
+  run("node", [join(root, "scripts/bundle.mjs"), out, "--out", bundle]);
+  cpSync(bundle, join(root, "dist/herdr-chromeos.swbn"));
+  appendFileSync(record, pkg.version + "\n");
+  console.log(`signed ${pkg.version}: ${bundle}`);
+}
+
+/** Orders dotted versions as Chrome does for IWA updates: numerically, part by part. */
+function compareVersions(a, b) {
+  const x = a.split(".").map(Number), y = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+  return 0;
 }
 if (!existsSync(join(out, "herdr/boot.js"))) throw new Error("boot.js missing");

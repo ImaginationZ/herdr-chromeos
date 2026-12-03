@@ -48,6 +48,8 @@ export interface Fixture {
   address: string;
   fingerprint: string;
   key: Uint8Array;
+  /** testsshd's authorized_keys, read on each login. */
+  authorizedKeys: string;
   stop(): Promise<void>;
 }
 
@@ -62,11 +64,12 @@ export async function startTestSshd(): Promise<Fixture> {
     text += new TextDecoder().decode(value);
   }
   reader.releaseLock();
-  const info = JSON.parse(text.split("\n")[0]!) as { address: string; fingerprint: string; key: string };
+  const info = JSON.parse(text.split("\n")[0]!) as { address: string; fingerprint: string; key: string; authorizedKeys: string };
   return {
     address: info.address,
     fingerprint: info.fingerprint,
     key: new Uint8Array(await readFile(info.key)),
+    authorizedKeys: info.authorizedKeys,
     async stop() {
       void child.stdin.end();
       await child.exited;

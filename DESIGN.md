@@ -123,8 +123,17 @@ The SSH key is the only credential. hc's protocol arrives through the
 authenticated SSH channel, with no token of its own.
 
 Use a revocable SSH key dedicated to the Chromebook on the target machines.
-Encrypt private keys at rest, unlock them locally, and keep decrypted material
-in memory for the unlocked session. Bind SSH host-key verification to each
+**The device key** (the owner, 2026-12-03: as Herdr's own apps add a server):
+the app makes an Ed25519 key on first use and shows its public key as one
+`authorized_keys` line, which the owner adds on each machine
+(`app/device-key.ts`). It is a non-extractable WebCrypto key stored as a
+`CryptoKey` in IndexedDB, as Doriterm keeps its own device key: the page signs
+with it (Go's `ssh.Signer` calls into WebCrypto) but can never read it, so it
+is in no file, clipboard or log, and needs no passphrase or unlock. It has no
+backup: if the app's data is cleared, the app makes a new key, which is
+authorized again, and the old line is removed on each machine. The app takes
+no other key: pasting a private key was dropped the same day. Bind SSH
+host-key verification to each
 configured host and port. Ask for confirmation of the initial fingerprint
 using a trusted source and reject changes until the owner verifies them.
 Disable SSH agent forwarding. On the target machines, restrict the key to what
@@ -132,7 +141,6 @@ the app needs where sshd allows it. Bundle executable resources inside the
 signed IWA. Keep credentials out of logs, fixtures, release artifacts and
 source control.
 
-Choose the key store and unlock UX after the first connection prototype.
 Hardware-backed SSH keys and PIN-based unlock are separate evaluations.
 
 ## Following upstream

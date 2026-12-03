@@ -386,6 +386,23 @@ func TestWrongKeyRefused(t *testing.T) {
 	}
 }
 
+func TestSignerInPlaceOfPrivateKey(t *testing.T) {
+	// The app's device key: the private half stays in WebCrypto, so Open gets
+	// a Signer and no key bytes.
+	s, key := start(t)
+	signer, err := ssh.ParsePrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := s.config(nil)
+	cfg.Signer = signer
+	e := execT(t, open(t, s, cfg), "cat")
+	e.CloseWrite()
+	if err := e.Wait(); err != nil {
+		t.Fatalf("exit: %v", err)
+	}
+}
+
 func TestEncryptedKeyNeedsPassphrase(t *testing.T) {
 	s, _ := start(t)
 	_, cp, _ := ed25519.GenerateKey(rand.Reader)

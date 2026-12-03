@@ -1,8 +1,10 @@
-// The setup screen shown before Doriterm's UI: the machine, the key, and the
-// first-use host key confirmation. Plain DOM with textContent only, so it
+// The setup screen shown before Doriterm's UI: the machine, this
+// Chromebook's public key to authorize there, and the first-use host key
+// confirmation. Plain DOM with textContent only, so it
 // needs nothing from the Trusted Types policy.
 
-import type { HostKeyInfo } from "../src/ssh/ssh.ts";
+import type { HostKeyInfo, KeySigner } from "../src/ssh/ssh.ts";
+import type { DeviceKey } from "./device-key.ts";
 import { addressOf, loadConfig, type MachineConfig } from "./machine.ts";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -25,6 +27,8 @@ const STYLE = `
 .hc-setup button{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid #3b4252;background:#2b5d8c;color:#fff;cursor:pointer}
 .hc-setup button.secondary{background:transparent;color:#ccd}
 .hc-setup .error{color:#ff8a80;white-space:pre-wrap}
+.hc-setup h2{font-size:14px;margin:4px 0 0}
+.hc-setup code.line{display:block;user-select:all}
 .hc-setup code{font:13px ui-monospace,monospace;background:#0f1115;padding:2px 4px;border-radius:4px;word-break:break-all}
 `;
 
@@ -37,8 +41,8 @@ function keyFile(type: string): string {
 
 export interface SetupResult {
   config: MachineConfig;
-  privateKey: Uint8Array;
-  passphrase?: Uint8Array;
+  /** The device key. */
+  signer: KeySigner;
   relayUrl?: string;
   relayToken?: string;
 }
@@ -55,26 +59,34 @@ export class SetupScreen {
     document.body.append(this.root);
   }
 
-  /** Asks for the machine and the key; resolves when the owner submits. */
-  ask(error?: string, relay = false): Promise<SetupResult> {
+  /** Asks for the machine; shows the device key to authorize there; resolves when the owner submits. */
+  ask(device: DeviceKey, error?: string, relay = false): Promise<SetupResult> {
     const saved = loadConfig() ?? { host: "127.0.0.1", port: 2223, user: "" };
     const host = el("input", { name: "host", value: saved.host, required: true, autocomplete: "off" });
     const port = el("input", { name: "port", value: String(saved.port), required: true, inputMode: "numeric" });
     const user = el("input", { name: "user", value: saved.user, required: true, autocomplete: "off" });
-    const key = el("textarea", { name: "key", required: true, spellcheck: false, placeholder: "-----BEGIN OPENSSH PRIVATE KEY-----" });
-    const pass = el("input", { name: "passphrase", type: "password", autocomplete: "off" });
     const relayParam = new URLSearchParams(location.search).get("relay");
     const relayUrl = el("input", { name: "relay", value: relayParam ?? localStorage.getItem(RELAY_KEY) ?? "", required: relay, autocomplete: "off", placeholder: "wss://relay.example/ssh" });
     const relayToken = el("input", { name: "relay-token", type: "password", autocomplete: "off" });
     const submit = el("button", { type: "submit", textContent: "Connect" });
+    const copy = el("button", { type: "button", className: "secondary", textContent: "Copy" });
+    copy.addEventListener("click", () => {
+      navigator.clipboard.writeText(device.line).then(
+        () => (copy.textContent = "Copied"),
+        () => (copy.textContent = "Select the line and copy it"),
+      );
+    });
     const form = el(
       "form",
       {},
       el("h1", { textContent: "Herdr on ChromeOS" }),
-      el("p", { textContent: "The machine to open, over SSH. The key stays in this window's memory and is not saved." }),
+      el("p", { textContent: "The machine to open, over SSH." }),
       el("div", { className: "row" }, el("label", {}, "Host", host), el("label", {}, "Port", port), el("label", {}, "User", user)),
-      el("label", {}, "Private key", key),
-      el("label", {}, "Passphrase (if the key has one)", pass),
+      el("h2", { textContent: "This Chromebook's key" }),
+      el("p", {}, "Add this line to ", el("code", { textContent: "~/.ssh/authorized_keys" }), " on the machine:"),
+      el("code", { className: "line", textContent: device.line, title: "This Chromebook's public key" }),
+      el("div", { className: "row" }, copy),
+      el("p", { textContent: `Fingerprint ${device.fingerprint}. The private key never leaves this app.` }),
       ...(relay ? [el("div", { className: "row" }, el("label", {}, "Relay", relayUrl), el("label", {}, "Relay token", relayToken))] : []),
       ...(error ? [el("p", { className: "error", textContent: error })] : []),
       el("div", { className: "row" }, submit),
@@ -83,16 +95,12 @@ export class SetupScreen {
     return new Promise((resolve) => {
       form.addEventListener("submit", (event) => {
         event.preventDefault();
-        const enc = new TextEncoder();
         resolve({
           config: { host: host.value.trim(), port: Number(port.value), user: user.value.trim() },
-          privateKey: enc.encode(key.value.trim() + "\n"),
-          ...(pass.value ? { passphrase: enc.encode(pass.value) } : {}),
+          signer: device,
           ...(relay ? { relayUrl: relayUrl.value.trim(), relayToken: relayToken.value } : {}),
         });
         if (relay) localStorage.setItem(RELAY_KEY, relayUrl.value.trim());
-        key.value = "";
-        pass.value = "";
       });
     });
   }

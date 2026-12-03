@@ -2,11 +2,14 @@
 //   Playwright's Chromium → dist/iwa (test build) with the IWA's headers →
 //   app/boot.ts → WebAssembly SSH → a same-origin relay standing in for
 //   Direct Sockets → testsshd → an isolated `hc connect` → Doriterm's UI.
+// The app's device key is authorized the way the owner does it: its line,
+// read from the setup screen, appended to testsshd's authorized_keys.
 //
 //   node scripts/build-iwa.mjs --test && bun tests/e2e/iwa.ts [--headed] [--shot <png>]
 //
 // Exits 1 on a failed step or any CSP or Trusted Types violation.
 
+import { readFile } from "node:fs/promises";
 import { log, openApp, startRig, STEP, watch } from "./harness.ts";
 
 const argv = process.argv.slice(2);
@@ -32,6 +35,12 @@ try {
   if (shot) await page.screenshot({ path: shot });
   const pinned = await page.evaluate(() => localStorage.getItem("herdr-chromeos.known-hosts"));
   if (!pinned?.includes(rig.sshd.fingerprint)) problems.push("the host key was not pinned");
+  const authorized = (await readFile(rig.sshd.authorizedKeys, "utf8")).trim();
+  await page.reload();
+  const again = (await page.locator("code.line").textContent({ timeout: STEP }))?.trim();
+  if (again === authorized) log("after a reload, the same device key (kept in IndexedDB)");
+  else problems.push(`after a reload the device key changed: ${again} (authorized ${authorized})`);
+  await page.close();
   await fx.hc.call("terminal.kill", { terminal: term.address }, { timeoutMs: STEP }).catch(() => {});
   fx.close();
 } catch (error) {

@@ -1,10 +1,11 @@
 // The target machine this window works with, and the SSH connection to it.
-// M2 scope: one machine, configured by hand; the private key lives in memory
-// for this window only (the key store comes after M2, DESIGN.md). Host keys
+// One machine, configured by hand. The key is this Chromebook's device key
+// (app/device-key.ts: generated here, its private half never leaves
+// WebCrypto); tests may pass a private key instead. Host keys
 // are pinned per host:port in localStorage, which holds no secret.
 
 import { SshByteLink } from "../src/ssh/ssh-link.ts";
-import { SshMachine, type HostKeyInfo, type TcpCarrier } from "../src/ssh/ssh.ts";
+import { SshMachine, type HostKeyInfo, type KeySigner, type TcpCarrier } from "../src/ssh/ssh.ts";
 
 export interface MachineConfig {
   host: string;
@@ -76,8 +77,10 @@ export class HostKeyChangedError extends Error {
 
 export interface Session {
   config: MachineConfig;
-  privateKey: Uint8Array;
+  /** A private key (tests); or `signer`, the device key. */
+  privateKey?: Uint8Array;
   passphrase?: Uint8Array;
+  signer?: KeySigner;
   openCarrier(host: string, port: number): Promise<TcpCarrier>;
   confirm: ConfirmHostKey;
 }
@@ -147,7 +150,7 @@ export class MachineLinks {
   }
 
   async #connect(): Promise<SshMachine> {
-    const { config, privateKey, passphrase, openCarrier, confirm } = this.session;
+    const { config, privateKey, passphrase, signer, openCarrier, confirm } = this.session;
     const address = addressOf(config);
     const carrier = await openCarrier(config.host, config.port);
     const machine = await SshMachine.connect({
@@ -156,6 +159,7 @@ export class MachineLinks {
       user: config.user,
       privateKey,
       passphrase,
+      signer,
       keepAliveMs: 15_000,
       timeoutMs: 20_000,
       checkHostKey: async (info) => {
