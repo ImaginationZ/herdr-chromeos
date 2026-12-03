@@ -38,8 +38,9 @@ type HostKeyCheck func(HostKey) error
 type Config struct {
 	Address      string // host:port, for host-key binding and messages
 	User         string
-	PrivateKey   []byte // OpenSSH or PEM
-	Passphrase   []byte // empty when the key is not encrypted
+	PrivateKey   []byte     // OpenSSH or PEM; ignored when Signer is set
+	Passphrase   []byte     // empty when the key is not encrypted
+	Signer       ssh.Signer // a key held elsewhere (the app's device key in WebCrypto)
 	CheckHostKey HostKeyCheck
 	KeepAlive    time.Duration // how often to probe; 0 disables
 }
@@ -81,7 +82,11 @@ func Open(ctx context.Context, conn net.Conn, cfg Config) (*Client, error) {
 		conn.Close()
 		return nil, errors.New("sshlink: no host key check")
 	}
-	signer, err := parseKey(cfg.PrivateKey, cfg.Passphrase)
+	signer := cfg.Signer
+	var err error
+	if signer == nil {
+		signer, err = parseKey(cfg.PrivateKey, cfg.Passphrase)
+	}
 	if err != nil {
 		conn.Close()
 		return nil, err

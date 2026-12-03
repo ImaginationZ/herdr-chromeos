@@ -2,11 +2,13 @@
 // exec channel runs one fixed command (by default `hc connect`) with stdin and
 // stdout on the channel, in an isolated hc session under a scratch
 // directory, as Doriterm's own integration test does. It accepts one
-// generated client key and nothing else: no shell, PTY or forwarding.
+// generated client key, and the keys in <scratch>/authorized_keys (read on
+// each login, so a test can authorize a key the app made), and nothing else:
+// no shell, PTY or forwarding.
 //
 // It prints one JSON line when it listens:
 //
-//	{"address":"127.0.0.1:N","fingerprint":"SHA256:…","key":"<path>","scratch":"<dir>"}
+//	{"address":"127.0.0.1:N","fingerprint":"SHA256:…","key":"<path>","scratch":"<dir>","authorizedKeys":"<path>"}
 //
 // and runs until stdin closes, then stops the core and removes the scratch
 // directory.
@@ -58,8 +60,9 @@ func main() {
 	clientSigner, _ := ssh.NewSignerFromKey(clientPriv)
 	want := string(clientSigner.PublicKey().Marshal())
 
+	authorized := filepath.Join(scratch, "authorized_keys")
 	cfg := &ssh.ServerConfig{PublicKeyCallback: func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
-		if string(k.Marshal()) == want {
+		if string(k.Marshal()) == want || isAuthorized(authorized, k) {
 			return nil, nil
 		}
 		return nil, errors.New("unknown key")
@@ -81,7 +84,7 @@ func main() {
 	}
 	json.NewEncoder(os.Stdout).Encode(map[string]string{
 		"address": ln.Addr().String(), "fingerprint": sshlink.Fingerprint(host.PublicKey()),
-		"key": keyPath, "scratch": scratch,
+		"key": keyPath, "scratch": scratch, "authorizedKeys": authorized,
 	})
 
 	go func() {
@@ -150,4 +153,17 @@ func session(ch ssh.Channel, reqs <-chan *ssh.Request, hc, dir string, env []str
 		ch.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, uint32(status)))
 		return
 	}
+}
+
+// isAuthorized reports whether k is a line of an authorized_keys file.
+func isAuthorized(path string, k ssh.PublicKey) bool {
+	rest, err := os.ReadFile(path)
+	for err == nil && len(rest) > 0 {
+		var pk ssh.PublicKey
+		pk, _, _, rest, err = ssh.ParseAuthorizedKey(rest)
+		if err == nil && string(pk.Marshal()) == string(k.Marshal()) {
+			return true
+		}
+	}
+	return false
 }

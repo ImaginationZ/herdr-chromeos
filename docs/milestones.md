@@ -64,3 +64,24 @@ wrote to the agent in `crosbox` (Claude Code in an hc terminal) from the app.
 
 Still to confirm in native Chrome: reconnecting after lid close and a
 network change (M3).
+
+## M3: two targets and an update
+
+`devbox` over ChromeOS's owner tier VPN, with the device key (DESIGN.md,
+*Credentials*), with the owner, 2026-12-03: the app (0.2.0) on the
+Dragonfly connected to `devbox.zenhome.internal:22` as `zenghuang` over
+Direct Sockets; the app adds no network of its own. Its line in devbox's
+`authorized_keys` is fleet's (`hosts/devbox/STATE.md`).
+
+Updates installed over it (0.2.1 to 0.3.0, `chrome://web-app-internals`)
+kept the device key: `devbox` kept accepting it (the owner, 2026-12-03).
+
+The terminal drew soft after a scroll and sharp again after a touch with
+Doriterm v0.1.32, only in the terminal, while Doriterm in a Chrome tab drew
+sharp; with Doriterm v0.1.35 (app 0.3.0) it draws sharp (the owner,
+2026-12-03). Builds 0.2.2 to 0.2.5 tried fixes in this project (a hinted
+font, snapping the scroll position, a diagnostic panel, forcing WebGL); none
+helped, and all were removed.
+
+Still to confirm: switching between two machines; recovery after lid close
+and a network change in native Chrome.

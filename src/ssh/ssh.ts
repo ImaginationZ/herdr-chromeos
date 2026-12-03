@@ -16,12 +16,22 @@ export interface HostKeyInfo {
   key: Uint8Array;
 }
 
+/** A key whose private half stays elsewhere (a non-extractable WebCrypto key): Go asks it for each signature. */
+export interface KeySigner {
+  /** The SSH wire-format public key (ssh-ed25519). */
+  publicKey: Uint8Array;
+  /** Signs `data` with Ed25519; resolves the 64-byte signature. */
+  sign(data: Uint8Array): Promise<Uint8Array>;
+}
+
 export interface MachineOptions {
   carrier: TcpCarrier;
   address: string;
   user: string;
-  privateKey: Uint8Array;
+  /** An OpenSSH or PEM private key; or `signer` instead. */
+  privateKey?: Uint8Array;
   passphrase?: Uint8Array;
+  signer?: KeySigner;
   /** Resolve true to trust the key. Called once per connection. */
   checkHostKey(info: HostKeyInfo): Promise<boolean>;
   keepAliveMs?: number;
@@ -109,6 +119,7 @@ export class SshMachine {
       user: options.user,
       privateKey: options.privateKey,
       passphrase: options.passphrase,
+      signer: options.signer && { publicKey: options.signer.publicKey, sign: (data: Uint8Array) => options.signer!.sign(data) },
       keepAliveMs: options.keepAliveMs,
       timeoutMs: options.timeoutMs,
       write: (bytes: Uint8Array) => carrier.write(bytes),

@@ -7,6 +7,7 @@
 //
 //	const s = herdrSsh.open({
 //	  address, user, privateKey, passphrase, keepAliveMs,
+//	  signer: { publicKey, sign(data) { return Promise<Uint8Array> } }, // instead of privateKey
 //	  write(bytes) {...}, close() {...},       // the TCP socket, owned by JS
 //	  checkHostKey(info) { return Promise<boolean> },
 //	});
@@ -132,6 +133,10 @@ func open(_ js.Value, args []js.Value) any {
 			return nil
 		},
 	}
+	var signerErr error
+	if s := o.Get("signer"); s.Type() == js.TypeObject {
+		cfg.Signer, signerErr = newJSSigner(s)
+	}
 	if ms := o.Get("keepAliveMs"); ms.Type() == js.TypeNumber {
 		cfg.KeepAlive = time.Duration(ms.Int()) * time.Millisecond
 	}
@@ -142,6 +147,10 @@ func open(_ js.Value, args []js.Value) any {
 	ready := promise(func() (any, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
+		if signerErr != nil {
+			conn.Close()
+			return nil, signerErr
+		}
 		c, err := sshlink.Open(ctx, conn, cfg)
 		if err != nil {
 			return nil, err
@@ -159,6 +168,38 @@ func open(_ js.Value, args []js.Value) any {
 		}),
 		"ready": ready,
 	})
+}
+
+// jsSigner is a key the page holds (a non-extractable WebCrypto key): Go
+// sees its public half and asks the page for each signature.
+type jsSigner struct {
+	public ssh.PublicKey
+	sign   js.Value
+}
+
+func newJSSigner(s js.Value) (ssh.Signer, error) {
+	pub, err := ssh.ParsePublicKey(bytesOf(s.Get("publicKey")))
+	if err != nil {
+		return nil, fmt.Errorf("the device key: %w", err)
+	}
+	if pub.Type() != ssh.KeyAlgoED25519 {
+		return nil, fmt.Errorf("the device key is %s, not %s", pub.Type(), ssh.KeyAlgoED25519)
+	}
+	return &jsSigner{public: pub, sign: s.Get("sign")}, nil
+}
+
+func (s *jsSigner) PublicKey() ssh.PublicKey { return s.public }
+
+func (s *jsSigner) Sign(_ io.Reader, data []byte) (*ssh.Signature, error) {
+	v, err := await(s.sign.Invoke(uint8Array(data)))
+	if err != nil {
+		return nil, fmt.Errorf("the device key did not sign: %w", err)
+	}
+	sig := bytesOf(v)
+	if len(sig) != 64 {
+		return nil, fmt.Errorf("the device key gave a %d-byte signature", len(sig))
+	}
+	return &ssh.Signature{Format: ssh.KeyAlgoED25519, Blob: sig}, nil
 }
 
 func clientObject(c *sshlink.Client) js.Value {

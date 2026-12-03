@@ -1,6 +1,7 @@
 // The Isolated Web App's entry point. Runs before Doriterm's UI:
 //   1. starts the SSH module (Go in WebAssembly);
-//   2. asks for the machine and key, connects, confirms the host key once;
+//   2. makes or loads this Chromebook's key (app/device-key.ts), asks for the
+//      machine, connects, confirms the host key once;
 //   3. provides window.doriface.openHcLink (patches/0001) so Doriterm's
 //      loopback mode opens hc over SSH, and window.doriface.openLink;
 //   4. saves loopback settings and starts Doriterm's own main module.
@@ -10,6 +11,7 @@ import { loadSsh } from "../src/ssh/ssh.ts";
 import { firstAvailable, type CarrierKind } from "../src/carrier/carrier.ts";
 import { directSockets } from "../src/carrier/direct-sockets.ts";
 import { websocketRelay } from "../src/carrier/websocket-relay.ts";
+import { deviceKey } from "./device-key.ts";
 import { addressOf, HostKeyChangedError, MachineLinks, saveConfig } from "./machine.ts";
 import { SetupScreen } from "./setup.ts";
 /** The carriers this build may use, in order of preference (scripts/build-iwa.mjs --carriers). */
@@ -80,13 +82,14 @@ async function main(): Promise<void> {
   const screen = new SetupScreen();
   screen.status("Starting…");
   await loadSsh(meta("herdr-ssh-wasm"));
+  const device = await deviceKey();
 
   const carrier = firstAvailable(carriers);
   if (!carrier) throw new Error(`none of this build's carriers works here (${HERDR_CARRIERS}); an IWA build needs Chrome's Direct Sockets`);
 
   let error: string | undefined;
   for (;;) {
-    const answer = await screen.ask(error, carrier.id === "websocket-relay");
+    const answer = await screen.ask(device, error, carrier.id === "websocket-relay");
     screen.status(`Connecting to ${addressOf(answer.config)}…`);
     const relay = { relayUrl: answer.relayUrl, relayToken: answer.relayToken };
     const links = new MachineLinks({
@@ -97,7 +100,13 @@ async function main(): Promise<void> {
     try {
       await links.machine();
     } catch (e) {
-      error = e instanceof HostKeyChangedError ? e.message : `Could not connect: ${e instanceof Error ? e.message : String(e)}`;
+      const message = e instanceof Error ? e.message : String(e);
+      error =
+        e instanceof HostKeyChangedError
+          ? e.message
+          : /unable to authenticate/.test(message)
+            ? `${addressOf(answer.config)} did not accept this Chromebook's key. Add its line to ~/.ssh/authorized_keys for ${answer.config.user} there, then connect again.`
+            : `Could not connect: ${message}`;
       continue;
     }
     saveConfig(answer.config);

@@ -3,6 +3,7 @@
 // same-origin relay standing in for Direct Sockets, counting what crosses it,
 // and Playwright's Chromium.
 
+import { appendFile } from "node:fs/promises";
 import { connect as tcp } from "node:net";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
@@ -61,7 +62,7 @@ export interface Rig {
   stop(): Promise<void>;
 }
 
-export async function startRig(opts: { headed?: boolean } = {}): Promise<Rig> {
+export async function startRig(opts: { headed?: boolean; args?: string[] } = {}): Promise<Rig> {
   const dist = join(root, "dist/iwa");
   const build = JSON.parse(await Bun.file(join(dist, "herdr/build.json")).text().catch(() => "{}"));
   if (!String(build.carriers ?? "").includes("websocket-relay"))
@@ -134,7 +135,7 @@ export async function startRig(opts: { headed?: boolean } = {}): Promise<Rig> {
     },
   });
   const sshd = await startTestSshd();
-  const browser = await chromium.launch({ headless: !opts.headed, args: LAUNCH_ARGS });
+  const browser = await chromium.launch({ headless: !opts.headed, args: opts.args ?? LAUNCH_ARGS });
   await loadWasm();
   const origin = `http://127.0.0.1:${server.port}`;
   return {
@@ -194,7 +195,10 @@ export function watch(page: Page, problems: string[]): void {
   page.on("pageerror", (e) => problems.push(`pageerror: ${String(e).slice(0, 300)}`));
 }
 
-/** Opens the app, fills the setup screen and trusts the host key; resolves once Doriterm's UI shows `terminalName`. */
+/**
+ * Opens the app, fills the setup screen, authorizes the device key's line the page shows (as the owner does on a
+ * machine) and trusts the host key; resolves once Doriterm's UI shows `terminalName`.
+ */
 export async function openApp(rig: Rig, page: Page, terminalName: string, query = ""): Promise<void> {
   await page.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (e) =>
@@ -207,7 +211,9 @@ export async function openApp(rig: Rig, page: Page, terminalName: string, query 
   await page.locator('input[name="host"]').fill(host!);
   await page.locator('input[name="port"]').fill(port!);
   await page.locator('input[name="user"]').fill("tester");
-  await page.locator('textarea[name="key"]').fill(new TextDecoder().decode(rig.sshd.key));
+  const line = (await page.locator("code.line").textContent())?.trim() ?? "";
+  if (!/^ssh-ed25519 \S+ herdr-chromeos$/.test(line)) throw new Error(`the setup screen shows no device key line: ${line}`);
+  await appendFile(rig.sshd.authorizedKeys, line + "\n");
   await page.getByRole("button", { name: "Connect" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.waitFor({ timeout: STEP });

@@ -109,8 +109,13 @@ Report the results to the owner, and ask before building M2.
   agent status in the sidebar.
 
 ### M3: two targets and an update
-- **Add `devbox`.** This needs ChromeOS itself to reach the tailnet: Direct
-  Sockets use ChromeOS's network, not `crosbox`'s Tailscale.
+- **Add `devbox`.** Direct Sockets use ChromeOS's network, and the app adds
+  no network of its own: it assumes ChromeOS's owner tier VPN is always on
+  (the owner, 2026-12-03). That VPN reaches `devbox.zenhome.internal:22`
+  (read from `crosbox` 2026-12-03: the name resolves, sshd answers;
+  fleet `hosts/dragonfly/STATE.md`, layer 0). Still needed: the app's
+  device key on `devbox`, its line limited to `hc connect` and to the
+  Chromebook's owner-tier WireGuard address (fleet `hosts/devbox/`).
 - **Routing.** Bind each stream and request to its machine when it starts.
 - **Recovery.** Recover after lid close, a network change, and a window hidden
   for an hour, with Energy Saver both on and off. Never replay input whose
@@ -127,5 +132,5 @@ Report the results to the owner, and ask before building M2.
 ### M4: Pixelbook Go
 As in DESIGN.md.
 
-The key store and unlock UX come after M2, as DESIGN.md says. Until then, M2
-uses one test key held in memory.
+The key: since 2026-12-03, the app's device key only (DESIGN.md,
+*Credentials*).
