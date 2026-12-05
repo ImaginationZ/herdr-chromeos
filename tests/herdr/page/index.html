@@ -3,7 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <title>Herdr module end to end</title>
+    <!-- First, as in the app: the Trusted Types default policy (app/trusted-types.js). -->
+    <script src="/trusted-types.js"></script>
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/terminal.css" />
+    <style>
+      @font-face { font-family: "JetBrains Mono"; src: url("/fonts/JetBrainsMono-Variable.ttf"); font-weight: 100 800; }
+      @font-face { font-family: "JetBrains Mono"; src: url("/fonts/JetBrainsMono-Italic-Variable.ttf"); font-weight: 100 800; font-style: italic; }
+    </style>
     <script type="module" src="/tests/herdr/page/main.js"></script>
   </head>
   <body></body>
