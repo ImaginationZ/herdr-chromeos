@@ -25,7 +25,7 @@ import type { HcConnection } from "../../upstream/doriterm/packages/client/src/c
 export type { ExecResult };
 
 let app: AppWindow | null = null;
-let home: AppHome | null = null;
+let files: AppHome | null = null;
 
 export interface HerdrOptions {
   /** The connection to the in-app core (Doriterm's HcConnection), or a Core over one. */
@@ -43,11 +43,11 @@ export interface HerdrOptions {
 export function startHerdr(o: HerdrOptions): AppWindow {
   const core = o.core ?? coreOver(o.connection!);
   const kv: KeyValue = !o.storage ? memoryKeyValue() : "getItem" in o.storage ? browserKeyValue(o.storage as Storage) : (o.storage as KeyValue);
-  home = new AppHome(kv);
+  files = new AppHome(kv);
   const hooks = o.hooks ?? {};
   app = new AppWindow({
     core,
-    home,
+    home: files,
     tickMs: o.tickMs,
     window: o.window,
     systemDark: o.systemDark,
@@ -148,8 +148,8 @@ export async function writeTextFile(path: string, text: string, expected: string
 }
 
 const homes = (): AppHome => {
-  if (!home) throw new Error("herdr: the app has not started (startHerdr)");
-  return home;
+  if (!files) throw new Error("herdr: the app has not started (startHerdr)");
+  return files;
 };
 
 const agentChecks = new Map<string, { at: number; commands: string; found: string[] }>();
@@ -260,10 +260,10 @@ export const keys = () => {
 
 // ---- overlays and shared values ----------------------------------------------------
 
-export function openOverlay(spec: Record<string, unknown>): string {
+export function openOverlay(spec: object): string {
   const a = w();
   const id = a.newOverlayId();
-  a.openOverlay(id, spec ?? {});
+  a.openOverlay(id, (spec ?? {}) as Record<string, unknown>);
   return id;
 }
 
