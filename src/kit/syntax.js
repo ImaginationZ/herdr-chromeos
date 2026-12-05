@@ -9,32 +9,41 @@
 // knows less than a grammar (no nesting, no embedded languages), so a rare
 // construct can get another color than in herdr-app. A language it does not
 // know is drawn plain, as syntect draws a language it has no syntax for.
+// The names follow what syntect's default grammars give, as seen in the Herdr
+// app (docs/herdr-parity.md, The panels): operators (=, ===, +, typeof, new)
+// are `operator`; a call, `new Foo` and `extends Base` are plain, only
+// `class Name` is a type; a language's builtins (console.log, print, echo)
+// are functions; primitive types (u8, int, string) are keywords.
 
 const words = (s) => new Set(s.split(/\s+/).filter(Boolean));
 
 const C_LIKE = {
-  line: ["//"], block: [["/*", "*/"]], strings: ['"', "'"],
+  line: ["//"], block: [["/*", "*/"]], strings: ['"', "'"], operators: true,
 };
 const LANGS = {
   js: { ...C_LIKE, strings: ['"', "'", "`"], regex: true,
-    keywords: words("break case catch class const continue debugger default delete do else export extends finally for function if import in instanceof let new return super switch throw try typeof var void while with yield async await of static get set from as interface type enum implements declare readonly namespace abstract"),
-    constants: words("null undefined NaN Infinity"), variables: words("this") },
-  json: { strings: ['"'], keywords: words(""), constants: words("null") },
-  rust: { ...C_LIKE, strings: ['"'],
-    keywords: words("as async await break const continue crate dyn else enum extern fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait type unsafe use where while"),
-    constants: words("None Some Ok Err") },
+    keywords: words("break case catch class const continue debugger default do else export extends finally for function if import let return super switch throw try var while with yield static get set from as interface type enum implements declare readonly namespace abstract"),
+    wordOperators: words("typeof instanceof new of in delete void"),
+    constants: words("null undefined NaN Infinity"), variables: words("this"),
+    supportTypes: words("console") },
+  json: { line: [], block: [], strings: ['"'], keywords: words(""), constants: words("null true false") },
+  rust: { ...C_LIKE, strings: ['"'], spacedOperators: true,
+    keywords: words("as async await break const continue crate dyn else enum extern fn for if impl in let loop match mod move mut pub ref return Self static struct super trait type unsafe use where while u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize f32 f64 bool char str"),
+    variables: words("self"), types: words("None Some Ok Err") },
   go: { ...C_LIKE, strings: ['"', "`", "'"],
-    keywords: words("break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var"),
-    constants: words("nil iota") },
+    keywords: words("break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 uintptr float32 float64 complex64 complex128 string bool byte rune error"),
+    constants: words("nil iota true false") },
   c: { ...C_LIKE, preprocessor: true,
     keywords: words("auto break case char class const continue default delete do double else enum extern float for goto if inline int long namespace new private protected public register return short signed sizeof static struct switch template this throw try typedef typename union unsigned using virtual void volatile while bool final override package import extends implements interface abstract synchronized throws instanceof var val fun"),
     constants: words("NULL nullptr null") },
   python: { line: ["#"], block: [], strings: ['"""', "'''", '"', "'"],
-    keywords: words("and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield match case"),
-    constants: words("None"), booleans: words("True False"), variables: words("self cls") },
-  shell: { line: ["#"], block: [], strings: ['"', "'"], dollar: true,
-    keywords: words("if then else elif fi for while until do done case esac in function return export local readonly declare set unset shift exit break continue select time"),
-    constants: words("") },
+    keywords: words("as assert async await break class continue def del elif else except finally for from global if import lambda nonlocal pass raise return try while with yield match case"),
+    wordOperators: words("and or not is in"), operators: true, stringPrefixes: /^(?:[rRbBuUfF]|[rR][bBfF]|[bBfF][rR])$/,
+    constants: words("None True False"), variables: words("self cls"),
+    builtins: words("abs all any bool dict enumerate filter float format getattr hasattr input int isinstance iter len list map max min next open print range repr reversed set setattr sorted str sum super tuple type zip") },
+  shell: { line: ["#"], block: [], strings: ['"', "'"], dollar: true, noNumbers: true, operators: true,
+    keywords: words("if then else elif fi for while until do done case esac in function return export local readonly declare unset shift exit break continue select time"),
+    builtins: words("alias bg cd command echo eval exec fg getopts hash jobs kill printf pwd read set source test trap type ulimit umask wait") },
   yaml: { line: ["#"], block: [], strings: ['"', "'"], keys: true, keywords: words(""), constants: words("null ~"), booleans: words("true false yes no on off") },
   css: { line: [], block: [["/*", "*/"]], strings: ['"', "'"], css: true, keywords: words("") },
   html: { html: true },
@@ -57,6 +66,9 @@ const ALIAS = {
 export const language = (name) => ALIAS[String(name ?? "").toLowerCase()] ?? null;
 
 const IDENT = /[A-Za-z_$][\w$]*/y;
+// Symbol operators, longest first; a language drops those its grammar calls punctuation.
+const OPERATOR = /(?:>>>=?|===|!==|\*\*=?|<<=?|>>=?|&&=?|\|\|=?|\?\?=?|\?\.|->|=>|:=|\+\+|--|[-+*\/%=<>!&|^~]=?|\?|;|\[|\])/y;
+const SHELL_OPS = /^(?:=|\||\|\||&&|&|;|>|>>|<|\*|\[|\])$/;
 const NUMBER = /(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][+-]?\d+)?)[a-zA-Z]*/y;
 
 /**
@@ -124,12 +136,44 @@ export function highlight(text, lang) {
         const r = m.exec(line);
         if (r) { push(i, i + r[0].length, "variable"); i += r[0].length; continue; }
       }
-      if (/[0-9]/.test(ch) || (ch === "." && /[0-9]/.test(line[i + 1] ?? ""))) {
+      if (!L.noNumbers && (/[0-9]/.test(ch) || (ch === "." && /[0-9]/.test(line[i + 1] ?? "")))) {
         NUMBER.lastIndex = i;
         const r = NUMBER.exec(line);
-        if (r && !/[\w$]/.test(line[i - 1] ?? "")) { push(i, i + r[0].length, "number"); i += r[0].length; lineStart = false; continue; }
+        if (r && !/[\w$]/.test(line[i - 1] ?? "")) {
+          // CSS: 4px is a number and a unit (keyword.other.unit).
+          const unit = L.css ? /[a-zA-Z%]+$/.exec(r[0])?.[0] ?? "" : "";
+          push(i, i + r[0].length - unit.length, "number");
+          push(i + r[0].length - unit.length, i + r[0].length, "keyword");
+          i += r[0].length; lineStart = false; continue;
+        }
       }
-      if (L.css && ch === "@") {
+      if (L.css && ch === "#" && !lineStart) {
+        const r = /#[0-9a-fA-F]{3,8}\b/y;
+        r.lastIndex = i;
+        const m = r.exec(line);
+        if (m) { push(i, i + m[0].length, "constant"); i += m[0].length; continue; }
+      }
+      if (L.operators) {
+        OPERATOR.lastIndex = i;
+        const op = OPERATOR.exec(line)?.[0];
+        const spaced = !L.spacedOperators || (/\s/.test(line[i - 1] ?? " ") && /\s/.test(line[i + (op?.length ?? 0)] ?? " "));
+        const kept = lang === "shell" ? SHELL_OPS.test(op ?? "") : op !== ";" && op !== "[" && op !== "]";
+        if (op && op !== "?." && op !== "->" && kept && spaced) {
+          push(i, i + op.length, op === "=>" && lang === "js" ? "keyword" : "operator");
+          i += op.length;
+          prev = "";
+          lineStart = false;
+          // A shell assignment's value is a string (a=1).
+          if (lang === "shell" && op === "=" && /(?:^|[\s;&|{(])[A-Za-z_]\w*$/.test(line.slice(0, i - 1))) {
+            const v = /[^\s;&|$'"`()]+/y;
+            v.lastIndex = i;
+            const m = v.exec(line);
+            if (m) { push(i, i + m[0].length, "string"); i += m[0].length; }
+          }
+          continue;
+        }
+      }
+      if (L.css && ch === "@" && i === 0) { // an at-rule; inside a block syntect leaves it plain
         IDENT.lastIndex = i + 1;
         const r = IDENT.exec(line);
         if (r) { push(i, i + 1 + r[0].length, "keyword"); i += 1 + r[0].length; continue; }
@@ -140,16 +184,26 @@ export function highlight(text, lang) {
         const w = id[0];
         const end = i + w.length;
         const after = line.slice(end).trimStart();
+        // A JS method's definition (constructor() {, async run(x) {): its name, and its async, are functions.
+        const method = lang === "js" && /^\s*(?:async\s+|static\s+|get\s+|set\s+)*[\w$]+\s*\([^()]*\)\s*\{/.test(line) && /^[\s\w$]*$/.test(line.slice(0, i));
         let name = null;
-        if (L.css) name = after.startsWith(":") && !after.startsWith("::") ? "type" : null;
+        if (L.css) name = lineStart && after.startsWith(":") && !after.startsWith("::") && !/\{\s*$/.test(line) ? "type" : null;
         else if (L.keys && lineStart && after.startsWith(":")) name = null;
-        else if (L.booleans?.has(w) || w === "true" || w === "false") name = "boolean";
         else if (L.constants?.has(w)) name = "constant";
+        else if (w === "true" || w === "false") name = "boolean";
         else if (L.variables?.has(w)) name = "variable";
+        else if (L.stringPrefixes?.test(w) && L.strings.some((q) => line.startsWith(q, end))) name = "keyword"; // f"…", r'…'
+        else if (L.wordOperators?.has(w)) name = "operator";
+        else if (method && (w === "async" || (after.startsWith("(") && !L.keywords.has(w)))) name = "function";
         else if (L.keywords.has(w)) name = "keyword";
+        else if (L.types?.has(w) || L.supportTypes?.has(w)) name = "type";
+        else if (L.supportTypes?.has(prev) && line[i - 1] === ".") name = "function"; // console.log
+        else if (L.builtins?.has(w) && (lang === "shell" ? lineStart || /(?:[;&|(]|\b(?:then|do|else))\s*$/.test(line.slice(0, i)) : after.startsWith("("))) name = "function";
         else if (/^(function|fn|func|def)$/.test(prev)) name = "function";
-        else if (/^(class|extends|new|struct|enum|trait|impl|interface|type|implements)$/.test(prev)) name = "type";
-        else if (lineStart && after.startsWith("(") && /^\s*(?:async\s+|static\s+)*[\w$]+\s*\([^()]*\)\s*\{/.test(line)) name = "function"; // a method's definition
+        else if (lang === "js" && /^(const|let|var)$/.test(prev) && /^=\s*(?:async\s+)?(?:function\b|(?:\([^()]*\)|[\w$]+)\s*=>)/.test(after)) name = "function"; // const f = (x) =>
+        else if (prev === "class") name = "type";
+        else if (lang === "go" && after.startsWith("(") && /^\s*func\s*\([^)]*\)\s*$/.test(line.slice(0, i))) name = "function"; // a method: func (s *S) M(
+        else if (lang === "shell" && lineStart && after.startsWith("()")) name = "function"; // f() {
         if (lang === "js" && w === "super") name = "function";
         if (name && name !== "variable") push(i, end, name);
         prev = w;
@@ -157,7 +211,7 @@ export function highlight(text, lang) {
         lineStart = false;
         continue;
       }
-      prev = /[.,(<]/.test(ch) && /^(class|extends|new|implements)$/.test(prev) ? prev : "";
+      prev = ch === "." && L.supportTypes?.has(prev) ? prev : "";
       i++;
       lineStart = false;
     }

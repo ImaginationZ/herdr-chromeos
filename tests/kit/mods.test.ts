@@ -297,7 +297,9 @@ describe("the kit against GPUI's rules", () => {
     expect(await color("// one")).toBe("rgb(136, 136, 136)"); // comment
     expect(await color('"s"')).toBe("rgb(0, 170, 0)"); // string
     expect(await color("42")).toBe("rgb(170, 0, 0)"); // number
-    expect(await color("B")).toBe("rgb(170, 170, 0)"); // type, after `extends`
+    expect(await color("A")).toBe("rgb(170, 170, 0)"); // type, after `class`
+    expect(await ed.locator("span", { hasText: /^B$/ }).count()).toBe(0); // plain after `extends`, as syntect's JavaScript has it
+    expect(await color("+")).toBe("rgb(86, 182, 194)"); // operator: syntax.rs's default, as the mod sets none
     expect(await ed.evaluate((n) => getComputedStyle(n).fontFamily)).toBe("monospace");
     // The indent is kept; typing changes nothing; Ctrl+A then copy gives the whole text.
     expect(await ed.locator('[data-gk-line="1"]').innerText()).toBe("  // one");
