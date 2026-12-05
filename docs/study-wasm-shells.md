@@ -13,6 +13,13 @@ claim is either **verified** (read in the cited source, at the cited
 commit or version) or marked **inference** (reasoned from what was read,
 not observed).
 
+> **Checked by hand:** [spike-wasmer.md](spike-wasmer.md) corrects three
+> claims below. A third-party OpenSSH 9.9p2 package (`icedcoffee/openssh`)
+> exists on the Wasmer registry and works. Sockets can be backed by our own
+> carriers without editing the SDK's files. The current wasix-libc has no
+> `openpty`. It also confirms no UDP, no `/dev/ptmx`, no idle loop and the
+> `new Function` conflict with the IWA policy, which a one-line change fixes.
+
 ## What the app needs
 
 From PLAN.md, DESIGN.md and [power.md](power.md):
