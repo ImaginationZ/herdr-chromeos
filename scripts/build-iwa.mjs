@@ -102,6 +102,9 @@ if (args.has("--sign")) {
   run("node", [join(root, "scripts/bundle.mjs"), out, "--out", bundle]);
   cpSync(bundle, join(root, "dist/herdr-chromeos.swbn"));
   appendFileSync(record, pkg.version + "\n");
+  // The IWA update manifest the release publishes beside the bundle (README, Install).
+  const src = `https://github.com/ImaginationZ/herdr-chromeos/releases/download/v${pkg.version}/herdr-chromeos-${pkg.version}.swbn`;
+  writeFileSync(join(root, "dist/update.json"), JSON.stringify({ versions: [{ version: pkg.version, src }] }, null, 2) + "\n");
   console.log(`signed ${pkg.version}: ${bundle}`);
 }
 

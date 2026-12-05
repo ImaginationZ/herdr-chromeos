@@ -20,13 +20,30 @@ or Android on the Chromebook, which saves battery: an idle Linux costs about
 - [In-app core](docs/in-app-core.md)
 - [Glossary](docs/glossary.md)
 
-Status (2026-12-04): the app (0.3.0, Doriterm v0.1.35) runs in native
-Chrome on the HP Elite Dragonfly. It connects to `crosbox` and to `devbox`
-over Direct Sockets with its device key, shows the agents in the sidebar,
-takes typing and voice input, and keeps its key across updates. Still to
-confirm there: switching between the two machines, and recovery after lid
-close and a network change ([docs/milestones.md](docs/milestones.md), M3).
-The Pixelbook Go is the eventual daily-use target.
+Status (2026-12-05): 0.4.0 draws the Herdr app's window (Herdr's mods over
+the in-app core), with Add machine, Settings, Files, Changes and worktrees.
+It is published for the owner to test from a fresh install; the 0.3.0
+install that came before showed Doriterm's interface. The Pixelbook Go is
+the eventual daily-use target.
+
+## Install
+
+Each version is a signed web bundle on this repository's
+[releases](https://github.com/ImaginationZ/herdr-chromeos/releases), with an
+IWA update manifest beside it. Installed from the manifest, Chrome checks it
+for newer versions and updates the app in place, keeping its data:
+
+1. In Chrome on ChromeOS, open `chrome://flags/#enable-isolated-web-app-dev-mode`
+   and enable it, then restart Chrome.
+2. Open `chrome://web-app-internals`, and under *Isolated Web Apps*, install
+   from the update manifest URL
+   `https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update.json`.
+3. Open Herdr. The welcome opens; its Add a machine adds the first machine.
+   Add the device key's line, which Add machine shows, to that machine's
+   `~/.ssh/authorized_keys`.
+
+Uninstalling deletes the app's data and its device key, which each machine
+must then authorize again.
 
 ## Build and test
 
@@ -51,11 +68,12 @@ The e2e tests run on the test build: build it again after a change. They
 save screenshots in `dist/e2e-shots/`; `tests/workspace/size-control.test.ts`
 saves its own in `dist/size-control-shots/`.
 
-To update the installed app, keep it installed: bump `package.json`'s
-version, sign, and install the new bundle over the old one from
-`chrome://web-app-internals`. An update keeps the app's data, its device key
-among it; uninstalling deletes the key, which each machine must then
-authorize again. `--sign` refuses a version not above every one signed before
+To release a version: bump `package.json`'s version, add its notes to
+`CHANGELOG.md`, sign, then publish the bundle and an update manifest that
+names it as a release tagged `v<version>` (`gh release create`, with
+`dist/herdr-chromeos-<version>.swbn` and `dist/update.json`, which
+`--sign` writes). Installed apps then update themselves and keep their
+data, the device key among it. `--sign` refuses a version not above every one signed before
 (`~/.config/herdr-chromeos/signed-versions`), since Chrome takes only a
 higher version as an update.
 
