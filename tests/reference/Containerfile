@@ -1,0 +1,28 @@
+# The Herdr desktop app as a reference to compare with (docs/reference.md).
+# A trial under fleet's rule 11: rootless Podman, the image pinned by digest,
+# its packages by version, the downloads by SHA-256; no network when it runs.
+FROM docker.io/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates=20250419+deb13u1 curl=8.14.1-2+deb13u7 \
+    libxcb1=1.17.0-2+b1 libxkbcommon0=1.7.0-2 libxkbcommon-x11-0=1.7.0-2 libx11-xcb1=2:1.8.12-1 \
+    libxcursor1=1:1.2.3-1 libxrandr2=2:1.5.4-1+b3 libxi6=2:1.8.2-1 libwayland-client0=1.23.1-3 \
+    libvulkan1=1.4.309.0-1 mesa-vulkan-drivers=25.0.7-2+deb13u1 \
+    libfontconfig1=2.15.0-2.3 libfreetype6=2.13.3+dfsg-1+deb13u2 fonts-dejavu-core=2.37-8 fonts-noto-mono=20201225-2 \
+    xvfb=2:21.1.16-1.3+deb13u4 xauth=1:1.1.2-1.1 x11-apps=7.7+11+b1 x11-xserver-utils=7.7+11 \
+    xdotool=1:3.20160805.1-5.1 imagemagick=8:7.1.1.43+dfsg1-1+deb13u14 zsh=5.9-8+b25 procps=2:4.0.4-9 \
+ && rm -rf /var/lib/apt/lists/*
+# herdr-app 0.1.20 and herdr-core 0.1.23, as their installers fetch them
+# (releases' latest.json, 2026-12-05), checked against the listed SHA-256.
+ARG APP_URL=https://releases.herdr.dev/app/0.1.20/herdr-app-linux-x86_64.tar.gz
+ARG APP_SHA=d52ba97b72b319e0457bccf97489cbea5b636fdbfbf8e50732fb7d17c2bcd2d4
+ARG CORE_URL=https://releases.herdr.dev/core/0.1.23/herdr-core-linux-x86_64.tar.gz
+ARG CORE_SHA=c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d
+RUN set -e; cd /tmp; \
+    curl -fsSL "$APP_URL" -o app.tgz; echo "$APP_SHA  app.tgz" | sha256sum -c; \
+    curl -fsSL "$CORE_URL" -o core.tgz; echo "$CORE_SHA  core.tgz" | sha256sum -c; \
+    mkdir -p /opt/herdr-app /opt/core; tar -xzf app.tgz -C /opt/herdr-app; tar -xzf core.tgz -C /opt/core; rm app.tgz core.tgz; \
+    ln -s /opt/core/herdr-core /usr/local/bin/herdr-core; ln -s /opt/core/herdr-core /usr/local/bin/hc; \
+    ln -s /opt/herdr-app/herdr-app/herdr-app /usr/local/bin/herdr-app; \
+    useradd -m -s /bin/zsh herdr
+USER herdr
+WORKDIR /home/herdr
