@@ -225,6 +225,11 @@ gives:
    `P` is `{"generation":1}` plus the caller's params.
 2. Skip lines that are not JSON with `id` 1 (a login banner). No reply in
    20 s: `unreachable` "cannot reach T: no answer within 20 s".
+   **[hub]** The 20 s start before `openLink`, and an `openLink` that has
+   not opened by then gets the same answer (its link is closed if it opens
+   later). hc spawns ssh at once, so its 20 s cover ssh's own connect; a
+   link that never opens must not leave the machine `connecting`. The
+   oracle test found this.
 3. A reply error of kind `unsupported_generation` becomes `incompatible`;
    any other error passes through. Every byte after the reply's newline is
    framed.
@@ -510,3 +515,43 @@ as a hub (an isolated hc that added the same two machines with
 `hc machine add --via`) and against the in-app core, and compares replies,
 events and streams with ids and times normalized. What it found is
 recorded here.
+
+Run against hc 0.1.23 as released (`hc --version`), on 2026-12-04. The
+test normalizes core and machine ids, numbers named `*_ms`, `seq`, `pid`
+and `since`, scratch paths and `127.0.0.1` ports, `target`, and `via` (the
+hub reaches its machines by a command, the in-app core by an ssh target).
+
+**Equal.** Every call through a machine: `machine.list`; `terminal.run`
+with `on`; `terminal.list`, also by label; `terminal.get` by machine name
+and by machine id; `send`, `read`, `label`, `keys` and `wait`;
+`machine.exec`; `file.write`, `file.read` and `file.edit`, and their errors;
+`doc.get` and `doc.set` on a machine and on the core, with their conflicts
+and bad names; `machine.add` with a taken or bad name; `machine.rename`, and
+the terminals under the new name; `terminal.attach` and its echo and resize;
+`kill`, `rm` and `machine.rm`. Also every error checked: `machine_unknown`,
+`not_found`, `name_taken`, `invalid_params` with serde's wording,
+`unknown_method`. The events a client hears, in order, are the same too
+(`created`, `foreground`, `labels`, `doc`, `removed` and `created` on a
+rename, `size`, `finished`, `removed`).
+
+**Different, by design:**
+
+| What | hc as a hub | In-app core | Why |
+| --- | --- | --- | --- |
+| `hello` `features` | has `restart_environment`, `put_chunks` | has neither; has `size_control` | **[hub]** neither is served here (*A client connection*). `size_control` is in `0b968a2f4218`, not yet in the 0.1.23 release; each attach still confirms it with the machine, which a 0.1.23 machine does not. |
+| `hello` `methods` | also `server.stop`, `server.restart`, the `terminal.put_*` pieces, `rpc.discover` | without them | **[hub]** *Local answers*. |
+| `server.status` `core.name` | the host's name | the app's (`startCore`'s `name`) | each core's own name; the rest is equal once `pid` and `uptime_ms` are normalized. |
+| `terminal.run`, `machine.exec`, `file.*` without `on` | runs on the hub | `needs_target` | **[hub]** nothing runs on the in-app core. |
+| `terminal.get` or `wait` on a bare or core-named address; `terminal.list`'s `terminals` and `hidden_finished` | the hub's own terminals | `not_found`; none | the same: it has no terminals. |
+| `why` of an unreachable machine | "cannot reach `<ssh command>`: `<ssh's stderr>`" | "cannot reach ssh://host:port: `<the link's error>`" | the link's own words; state, `since_ms`, the error kind and the message around `why` are equal. |
+
+**Found and fixed.** A dial whose `openLink` never settled left the machine
+`connecting` and every call to it waiting (*Dialing*). The test's own TCP
+carrier also failed to report a refused connect; both are fixed.
+
+**Source and release.** herdr-core `0b968a2f4218` is four commits past the
+`v0.1.23` tag: it adds streamed size changes (`size_control`), cancelling
+waits whose callers disconnect, a history fix for `terminal.read`, and Home.
+The port follows the commit; the machines it meets today run the release.
+Where the two differ on the wire, the per-attach confirmation decides
+(*Attach relay*).
