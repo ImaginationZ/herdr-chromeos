@@ -302,6 +302,39 @@ DESIGN.md, *Following upstream*, says.
 The key: since 2026-12-03, the app's device key only (DESIGN.md,
 *Credentials*).
 
+### After M5: This computer, terminal only
+
+Agreed with the owner, 2026-12-05; it comes before the networks below,
+which it gives a place to be set up. The app has a This computer again
+(herdr-app's `null`), as a machine that runs terminals only: no agent can
+run in ChromeOS, so `knownAgents()` there lists none installed. Its
+terminals run a small shell of the app's own, with only the commands the
+Herdr app's connections need, so the mods' own paths work again where they
+tell the person to run something in a terminal (`hc machine login <m>`,
+`hc machine add`), and those patches go.
+
+1. **The in-app core runs This computer's terminals** (its glossary entry
+   changes: it runs terminals for This computer only): hc's terminal
+   methods for `null` (create, attach, input, resize, status, end, the
+   events), its `herdr-app` document in the app's storage, as a laptop's
+   core keeps its own.
+2. **The shell**, in Go in the same WebAssembly as the SSH layer:
+   `ssh <host> [command]` (an interactive session with a pty, resolved
+   through `~/.ssh/config` as the app's SSH does), `hc` (the in-app core's
+   `machine add|login|ls|rm|rename|update` and `label`, as hc prints them),
+   `ssh-keygen -lf`, `cat`, `ls`, a small editor for `~/.ssh/config`,
+   `help`, `clear`, `exit`. Later `tailscale`, `xray` and `wg` (the
+   networks below).
+3. **Logins in the terminal, as hc's**: `hc machine login <m>` asks there
+   for a host key, a password or a code, as ssh would, and the in-app core
+   keeps that connection for the machine's lines (hc's shared login,
+   ControlPersist 600). Password and keyboard-interactive logins become
+   possible this way: the earlier "no password login" is the owner's to
+   confirm or keep.
+4. **Deviations revisited** (docs/herdr-parity.md, *Proposed*): 2 (This
+   computer, terminal only), 3 and 5 (back to the Herdr app's paths, in
+   this terminal), 9 (This computer's files are the app's home).
+
 ### After M5: networks and personal mods
 
 Proposed 2026-12-05, agreed with the owner to plan; each step starts only
