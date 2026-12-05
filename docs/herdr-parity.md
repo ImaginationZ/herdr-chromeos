@@ -71,10 +71,10 @@ deviation.
 
 | Mod or frame | Placed by `main.json` | Status |
 | --- | --- | --- |
-| `sheet-side` | Yes: the sidebar | Not started (deviations 1, 2, 3) |
-| `sheet-tabs` | Yes: the tab row | Runs unchanged on `src/kit/` against a fake model (`tests/kit/`) |
+| `sheet-side` | Yes: the sidebar | Runs unchanged on `src/kit/` and the herdr module (`src/herdr/`) over the in-app core (`tests/herdr/`), with deviation 1's machines menu. Not yet matched: 2 (the mod draws its own This computer group, `sheet-side/spaces.js:434`) and 3 |
+| `sheet-tabs` | Yes: the tab row | Runs unchanged on `src/kit/` and the herdr module over the in-app core with two machines (`tests/herdr/`), and against a fake model (`tests/kit/`) |
 | `sheet-pane` | Yes: pane headers | Not started (7) |
-| `confirm` | Opened by others | Runs unchanged on `src/kit/` against a fake model (`tests/kit/`) |
+| `confirm` | Opened by others | Runs unchanged on `src/kit/` and the herdr module over the in-app core (`tests/herdr/`), and against a fake model (`tests/kit/`) |
 | `agents`, `menu`, `new-menu`, `toast`, `peek`, `picker`, `prompt`, `help` | Opened by others | Not started (1, 3, 13) |
 | `machine-add` | Opened by others | Not started (4, 5, 6) |
 | `changes`, `files`, `worktree` | `panel`, dialogs | Not started |

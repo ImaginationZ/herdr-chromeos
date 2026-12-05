@@ -181,6 +181,19 @@ DESIGN.md, *Following upstream*, says.
    components (`Input`, `Editor`, `TextView`) are written for the DOM.
    Still to check against a real herdr-app window: text truncation inside a
    flex row.
+   The `herdr` module is in (2026-12-04, `src/herdr/`, about 4,300 lines):
+   a TypeScript port of `window.rs` without the drawing, and of `model.rs`,
+   `layout.rs`, `mirror.rs`, `mirror_sync.rs`, `commands.rs`, `programs.rs`
+   and the settings, over Doriterm's `HcConnection` to the in-app core. Its
+   exports type-check against `herdr.d.ts`. Tests (`tests/herdr/`): the Rust
+   tests ported; two screens over the in-app core with two test machines;
+   and Chromium with herdr-app's own `sheet-tabs`, `sheet-side` and
+   `confirm` on real spaces and tabs, where a command on one screen changes
+   the machine's `herdr-app` document and the other screen shows it. Not
+   yet: the commands that need the drawn layout or terminal views
+   (`pane.go`, `pane.resize`, swap by direction, the selection, scrolling,
+   keys and paste), which come with step 4's panes; the mods' key commands
+   (`nextCommand`); and deviation 2, which `sheet-side` draws itself.
 4. **The workspace.** `workspace-chrome`, `spaces`, `tabs`, `pane`,
    `agents`, `terminals-bar`, `workspace-status`, `menu`, `new-menu`,
    `confirm`, `toast`, `peek`, with Doriterm's ghostty terminal in the panes.
