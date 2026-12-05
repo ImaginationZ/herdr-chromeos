@@ -25,6 +25,12 @@
 //   herdr-app's `reattach` does; input typed while the connection was
 //   being checked or replaced is held and sent once, to the stream that
 //   is up afterwards;
+// - a view whose stream was lost, or whose attach failed while the core or
+//   the machine's line was down (`lost`), or whose stream the core ended,
+//   attaches again once the core lists its terminal as running
+//   (`reattachIfNeeded`, from the window's tend_terminals, as herdr-app's
+//   `reattach_if_needed`), so a reattach that came too early (the lines
+//   still down after a wake) is not the last;
 // - unlike herdr-app, which keeps every tab's terminals attached, a view
 //   whose pane has not been drawn for IDLE_DETACH_MS lets go of its stream
 //   and attaches again, as a reattach, when its pane is drawn
@@ -44,6 +50,8 @@ export interface Attacher {
   attach(params: any, options?: { autoCredit?: boolean }): Promise<TerminalStream>;
   /** The core's hello features; `size_control` is negotiated only when it is there. */
   readonly features?: ReadonlySet<string>;
+  /** False while the connection to the core is down (it reattaches every view once back). */
+  readonly connected?: boolean;
 }
 
 /** What herdr-app hands its terminal view from the theme and settings. */
@@ -54,6 +62,8 @@ export interface TerminalLook {
   selection: string;
   /** ansi0 … ansi15. */
   palette: string[];
+  /** The theme's `raised`: the background of the notice that says why no output comes. */
+  raised?: string;
   fontFamily: string;
   fontSize: number;
   /** terminal_line_height: a share of the font's own line height. */
@@ -112,6 +122,12 @@ const hex = (c: string) => (/^#[0-9a-f]{6}/i.test(c) ? c.slice(0, 7) : null);
 
 export class TerminalPane {
   readonly element: HTMLElement;
+  /**
+   * Why the view shows no live output, drawn by the pane over its bottom
+   * right corner (terminal.rs render: `[why]`, or `[reconnecting to core…]`
+   * while lost); hidden otherwise.
+   */
+  readonly notice: HTMLElement;
   readonly address: string;
   wt: WTerm | null = null;
   stream: TerminalStream | null = null;
@@ -135,6 +151,12 @@ export class TerminalPane {
   #resumed = false;
   /** Why the core ended the stream (`exited`, `finished` …): such a terminal is not reattached. */
   ended: string | null = null;
+  /** The stream was lost, or the attach failed, with the connection down (terminal.rs `lost`): it attaches again once its terminal is listed. */
+  lost = false;
+  /** Bumped when an attach in flight is given up (a reattach, an idle detach): its stream is closed when it comes (terminal.rs replaces `_reader`). */
+  #generation = 0;
+  /** The last attach failure, so a retry that fails the same way is not logged again. */
+  #failed: string | null = null;
   /** Input held while the connection is checked (`hold`) or while no stream is up. */
   #held: (string | Uint8Array)[] = [];
   #holding = false;
@@ -152,6 +174,12 @@ export class TerminalPane {
     this.element.className = "wterm herdr-terminal";
     this.element.dataset.terminal = o.address;
     Object.assign(this.element.style, { position: "absolute", inset: "0", borderRadius: "0", boxShadow: "none", boxSizing: "border-box" });
+    this.notice = document.createElement("div");
+    this.notice.className = "herdr-terminal-notice";
+    Object.assign(this.notice.style, {
+      position: "absolute", bottom: "8px", right: "12px", padding: "4px 8px", borderRadius: "6px",
+      fontSize: "12px", lineHeight: "16px", pointerEvents: "none", display: "none",
+    });
     this.setLook(o.look);
     this.#kitty = new KittyPngTranscoder((bytes) => this.wt?.write(bytes));
     this.#pacer = new OutputPacer((bytes) => this.#kitty.push(bytes));
@@ -255,6 +283,8 @@ export class TerminalPane {
   #attach(): void {
     if (this.#attaching || this.closed || this.detached || !this.wt) return;
     const wt = this.wt;
+    const generation = this.#generation;
+    const current = () => generation === this.#generation;
     this.#attaching = (async () => {
       const offer = this.#o.connection.features?.has("size_control") === true;
       const resumed = this.#resumed;
@@ -269,9 +299,14 @@ export class TerminalPane {
         stream = active;
         params.size_control = false;
       }
-      if (this.closed) return void stream.close();
+      // Closed, or given up (a reattach, an idle detach) while the attach was answered.
+      if (this.closed || !current()) return void stream.close();
       this.#resumed = true;
       this.ended = null;
+      this.lost = false;
+      this.#mark();
+      if (this.#failed !== null) console.info(`terminal ${this.address}: attached again`);
+      this.#failed = null;
       this.sizeControl = params.size_control === true && (stream.attachResult as unknown as Record<string, unknown>).size_control === true;
       this.element.dataset.sizeControl = String(this.sizeControl);
       this.#fitted = this.sizeControl ? fit : null;
@@ -284,8 +319,11 @@ export class TerminalPane {
           this.stream = null;
           this.sizeControl = false;
           this.#attaching = null;
-          // A stream the core ended for size control lost comes back on the next reattach; a program that ended does not.
+          // A stream the core ended for size control lost, or one whose connection went, comes back
+          // (terminal.rs `ingest`: Stream::Lost); a program that ended does not.
           if (info.by === "core" && info.reason !== "size_control_lost") this.ended = info.reason;
+          else if (info.by !== "viewer") this.lost = true;
+          this.#mark();
         }
         this.#o.onClosed?.();
       });
@@ -302,8 +340,17 @@ export class TerminalPane {
       }
       this.#flush();
     })().catch((e) => {
+      if (!current()) return;
       this.#attaching = null;
-      console.warn(`terminal ${this.address}: attach failed: ${(e as Error).message}`);
+      const message = (e as Error).message ?? String(e);
+      const kind = (e as { kind?: unknown }).kind;
+      // terminal.rs `attached`: a connection problem is retried once the terminal is listed again; gone for good ends it.
+      if (kind === "unavailable" || /lost the core|no reply/.test(message) || ["HcConnectionClosedError", "HcTimeoutError"].includes((e as Error).name)) this.lost = true;
+      else this.ended = kind === "finished" ? "finished" : message;
+      this.#mark();
+      // Retried each tick while the machine is down: said once per reason.
+      if (message !== this.#failed) console.warn(`terminal ${this.address}: attach failed: ${message}`);
+      this.#failed = message;
     });
   }
 
@@ -337,16 +384,35 @@ export class TerminalPane {
    */
   reattach(): void {
     // A detached view attaches when its pane is drawn again (setShown).
-    if (this.closed || this.detached ||this.ended === "exited" || this.ended === "killed" || this.ended === "finished") return;
+    if (this.closed || this.detached || this.ended === "exited" || this.ended === "killed" || this.ended === "finished") return;
     const old = this.stream;
     this.stream = null;
     this.sizeControl = false;
+    this.ended = null;
+    this.lost = false;
+    this.#mark();
     if (old && old.state === "open") void old.close();
     this.#attaching = null;
+    this.#generation++;
     this.#pacer.drop();
     // RIS, and the history erased: the core paints both again.
     this.wt?.write("\x1bc\x1b[3J");
     this.#attach();
+  }
+
+  #mark(): void {
+    const why = this.ended ?? (this.lost ? "reconnecting to core…" : null);
+    this.notice.textContent = why === null ? "" : `[${why}]`;
+    this.notice.style.display = why === null ? "none" : "";
+  }
+
+  /**
+   * The core lists the terminal as running (terminal.rs `reattach_if_needed`):
+   * attach again if the stream was lost or ended. A detached view waits to be drawn.
+   */
+  reattachIfNeeded(): void {
+    if (this.#attaching || this.stream || !this.wt || this.#o.connection.connected === false) return;
+    if (this.lost || this.ended !== null) this.reattach();
   }
 
   /**
@@ -390,6 +456,8 @@ export class TerminalPane {
     s.setProperty("--term-font-size", `${l.fontSize * z}px`);
     s.setProperty("--term-line-height", String(FONT_LINE * l.lineHeight));
     s.padding = `${l.padding[1] * z}px ${l.padding[0] * z}px`;
+    this.notice.style.background = l.raised ?? l.selection;
+    this.notice.style.color = l.foreground;
     this.stream?.facts(this.#display());
   }
 
@@ -424,14 +492,16 @@ export class TerminalPane {
   #detach(): void {
     this.#idleTimer = null;
     const stream = this.stream;
-    if (this.closed || this.#shown || !stream) return;
+    // Without a stream too (lost, waiting to be listed): it must not attach again until drawn.
+    if (this.closed || this.#shown) return;
     this.detached = true;
     this.element.dataset.detached = "true";
     this.stream = null;
     this.sizeControl = false;
     this.#attaching = null;
+    this.#generation++;
     this.#pacer.drop();
-    void stream.close();
+    void stream?.close();
   }
 
   selectionText(): string | null {
@@ -543,5 +613,6 @@ export class TerminalPane {
       queueMicrotask(() => core?.dispose?.());
     }
     this.element.remove();
+    this.notice.remove();
   }
 }
