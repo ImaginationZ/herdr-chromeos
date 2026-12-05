@@ -25,11 +25,10 @@ import { mountCopy } from "../kit/host.js";
 import * as L from "../herdr/layout.ts";
 import type { Node } from "../herdr/layout.ts";
 import type { AppWindow } from "../herdr/window.ts";
-import type { HcConnection } from "../../upstream/doriterm/packages/client/src/connection.ts";
 import { eventKeystroke, label, parseBindings, parseKeystroke, resolve, type Binding, type KeyContext } from "./bindings.ts";
 import * as G from "./geometry.ts";
 import { projectOptions } from "./options.ts";
-import { TerminalPane, type TerminalLook } from "./terminal.ts";
+import { TerminalPane, type Attacher, type TerminalLook } from "./terminal.ts";
 
 type Json = any;
 
@@ -48,7 +47,8 @@ export interface WorkspaceOptions {
   root: HTMLElement;
   app: AppWindow;
   herdr: HerdrModule;
-  connection: HcConnection;
+  /** The connection to the core the panes' terminals attach through. */
+  connection: Attacher;
   /** The mods' default exports, loaded before the window draws. */
   views: Record<string, any>;
   modJson(name: string): Json | null;
@@ -153,6 +153,22 @@ export class Workspace {
     addEventListener("mouseup", () => this.finishDrag());
     addEventListener("keydown", (e) => this.onKey(e), true);
     addEventListener("resize", () => this.schedule());
+  }
+
+  // ---- the core's connection -------------------------------------------------------
+
+  #holding = false;
+
+  /** The core's connection came back (window.rs `reconnected`): every pane's terminal attaches again. */
+  reconnected(): void {
+    for (const t of this.terminals.values()) t.reattach();
+    this.schedule();
+  }
+
+  /** Holds typing while the connection is checked (wake, a network change), or lets it go. */
+  hold(on: boolean): void {
+    this.#holding = on;
+    for (const t of this.terminals.values()) t.hold(on);
   }
 
   // ---- what to draw ----------------------------------------------------------
@@ -539,6 +555,7 @@ export class Workspace {
           if (this.o.herdr.settings()?.clipboard_write !== false) void navigator.clipboard?.writeText(text).catch(() => {});
         },
       });
+      if (this.#holding) t.hold(true);
       this.terminals.set(key, t);
     } else t.setLook(this.terminalLook());
     t.programTakesRightClick = this.app.live.get(address)?.labels?.["herdr.right-click"] === "program";
