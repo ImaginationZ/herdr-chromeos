@@ -135,7 +135,7 @@ label (`devbox`), with the pinned host key, and Doriterm shows it as a
 machine group. If the machine cannot be reached then, the setup screen
 shows its saved values and the error; Connect tries again. 0.3.0's
 localStorage entries are left in place, and read no more once a machine is
-saved. Doriterm also lists the in-app core itself (`chromebook`, no
+saved. Doriterm also lists the in-app core itself (`herdr-chromeos`, no
 terminals) as a machine with New space there, which cannot work: the in-app core runs
 no terminals (`needs_target`). The ported sidebar leaves it out (docs/herdr-parity.md,
 deviation 2).

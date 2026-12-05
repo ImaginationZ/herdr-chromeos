@@ -195,7 +195,7 @@ describe("ssh_config", () => {
     });
     expect((await resolveTarget(home, "ok")).identityFiles).toEqual([DEVICE_KEY]);
     expect((await resolveTarget(home, "ok2")).identityFiles).toEqual([DEVICE_KEY]);
-    await expect(resolveTarget(home, "bad")).rejects.toThrow(/IdentityFile ~\/.ssh\/id_rsa: the app's SSH signs only with this Chromebook's key/);
+    await expect(resolveTarget(home, "bad")).rejects.toThrow(/IdentityFile ~\/.ssh\/id_rsa: the app's SSH signs only with this app's key/);
   });
 
   test("the named Hosts, as Add machine lists them, with Includes", async () => {

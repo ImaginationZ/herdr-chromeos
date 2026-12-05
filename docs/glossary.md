@@ -3,7 +3,7 @@
 Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
 
 - **App's home**: the files the app keeps as a home of its own, under
-  `/home/chromebook` in IndexedDB: `~/.ssh/config`, `~/.ssh/known_hosts`
+  `/home/herdr-chromeos` in IndexedDB: `~/.ssh/config`, `~/.ssh/known_hosts`
   and the device key's two files ([ssh-home.md](ssh-home.md)). It is what
   `home()` gives mods. Avoid *virtual filesystem* and *this computer's
   home*: the app has no computer of its own (*This computer*).

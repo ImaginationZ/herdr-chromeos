@@ -79,7 +79,7 @@ function copyButton(device: DeviceKey): HTMLButtonElement {
 }
 
 function keyLine(device: DeviceKey): HTMLElement {
-  return el("code", { className: "line", textContent: device.line, title: "This Chromebook's public key" });
+  return el("code", { className: "line", textContent: device.line, title: "This app's public key" });
 }
 
 export class SetupScreen {
@@ -113,9 +113,9 @@ export class SetupScreen {
       "form",
       { ariaLabel: opts.another ? "Add machine" : "Herdr on ChromeOS" },
       el("h1", { textContent: opts.another ? "Add machine" : "Herdr on ChromeOS" }),
-      el("p", { textContent: opts.another ? "Another machine to open, over SSH, with this Chromebook's key." : "The machine to open, over SSH." }),
+      el("p", { textContent: opts.another ? "Another machine to open, over SSH, with this app's key." : "The machine to open, over SSH." }),
       el("div", { className: "row" }, el("label", {}, "Host", host), el("label", {}, "Port", port), el("label", {}, "User", user)),
-      el("h2", { textContent: "This Chromebook's key" }),
+      el("h2", { textContent: "This app's key" }),
       el("p", {}, "Add this line to ", el("code", { textContent: "~/.ssh/authorized_keys" }), " on the machine:"),
       keyLine(device),
       el("div", { className: "row" }, copyButton(device)),
@@ -179,8 +179,8 @@ export class SetupScreen {
     const where = config ? `${config.user}@${addressOf(config)}` : name;
     const card = el(
       "div",
-      { className: "card", role: "alertdialog", ariaLabel: `${name} did not accept this Chromebook's key` },
-      el("h1", { textContent: `${name} did not accept this Chromebook's key` }),
+      { className: "card", role: "alertdialog", ariaLabel: `${name} did not accept this app's key` },
+      el("h1", { textContent: `${name} did not accept this app's key` }),
       el("p", {}, "Add this line to ", el("code", { textContent: "~/.ssh/authorized_keys" }), ` for ${where}, then try again:`),
       keyLine(device),
       el("div", { className: "row" }, copyButton(device)),
