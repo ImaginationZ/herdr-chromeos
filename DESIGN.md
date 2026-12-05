@@ -218,12 +218,14 @@ source control.
 - `~/.ssh/id_ed25519` and `id_ed25519.pub`: the device key. The public file
   is its `authorized_keys` line. The private file is a handle: the key stays
   a non-extractable WebCrypto key, so reading the file gives no key bytes.
-- Logins in This computer's terminal (built 2026-12-05, for the owner to
-  confirm; it replaces "no password login"): the device key first, then a
-  password or a code where the machine asks, never stored. The connection
-  is shared with the machine's lines for 10 minutes. Where the machine
-  refuses the device key and asks nothing else, the terminal shows the
-  device key's line to add there (docs/ssh-home.md, *Logins*).
+- Logins in This computer's terminal (the owner, 2026-12-05; it replaces
+  "no password login"): the device key first, then a password or a code
+  where the machine asks, never stored. The connection is shared with the
+  machine's lines for 10 minutes. Where the machine refuses the device key
+  and asks nothing else, the terminal shows the device key's line to add
+  there (docs/ssh-home.md, *Logins*). After a typed login, `ssh` behaves as
+  OpenSSH's does on Linux: it offers nothing; adding the key there is a
+  command of its own, as `ssh-copy-id` (the owner, 2026-12-05).
 
 The home is read-only to mods (docs/herdr-parity.md, 9); the app's SSH,
 Settings and the shell write it.
