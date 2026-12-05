@@ -145,7 +145,12 @@ describe("two screens over the in-app core with two machines", () => {
 
   beforeAll(async () => {
     ms = await startMachines();
-    core = await startCore({ storage: memoryStorage(), openLink: ms.openLink, name: "Test Chromebook", log: () => {} });
+    // This computer's terminals run a stand-in for the app's shell: a prompt that echoes.
+    const spawn = (_spec: unknown, io: { output(b: Uint8Array): void; exit(c: number | null, s: number | null): void }) => {
+      queueMicrotask(() => io.output(new TextEncoder().encode("~ $ ")));
+      return { input: (b: Uint8Array) => io.output(b), resize: () => {}, kill: () => {} };
+    };
+    core = await startCore({ storage: memoryStorage(), openLink: ms.openLink, name: "Test Chromebook", log: () => {}, spawn, home: "/home/herdr-chromeos" });
   }, 60_000);
   afterAll(async () => {
     for (const s of screens) s.w.stop();
@@ -154,12 +159,21 @@ describe("two screens over the in-app core with two machines", () => {
     await ms?.stop();
   });
 
-  test("with no machine, a person's new space opens Add machine; a script's is an error", async () => {
-    const a = await screen();
+  /** A space on this computer, made and closed: no later test sees it. */
+  async function onThisComputer(a: (typeof screens)[number], script = false) {
+    const made = script ? await a.w.runScript("space.new") : await a.w.run("space.new");
+    expect(made.error).toBeUndefined();
+    expect(made.terminal).toMatch(/^t\d+$/);
+    expect(a.w.value("spaces").find((s: any) => s.id === made.space).machine).toBeNull();
+    expect(await a.w.run("space.close", { id: made.space, confirmed: true })).toMatchObject({ ok: true });
     await a.w.idle();
-    expect(await a.w.run("space.new")).toEqual({ asked: "machine" });
-    expect(a.overlays.at(-1)).toEqual(["mod-machine-add", { kind: "dialog", width: 560, mod: "machine-add" }]);
-    expect((await a.w.runScript("space.new")).error).toContain("No machine yet");
+  }
+
+  test("with no machine, a new space goes on this computer, as herdr-app's does", async () => {
+    const a = await screen();
+    await until(() => JSON.stringify(a.w.value("machines")) === JSON.stringify([{ name: null, layout: "ready" }]), "this computer ready");
+    await onThisComputer(a);
+    await onThisComputer(a, true);
   });
 
   test("hc machine add through the mods' hc(): both machines connect and show as ready", async () => {
@@ -175,13 +189,14 @@ describe("two screens over the in-app core with two machines", () => {
     const ls = JSON.parse((await hc(a.w.core, ["machine", "ls", "--json"])).stdout);
     expect(ls.machines.map((m: any) => m.name)).toEqual(["m1", "m2"]);
     expect((await hc(a.w.core, ["status"])).code).toBe(2);
-    await until(() => JSON.stringify(a.w.value("machines")) === JSON.stringify([{ name: "m1", layout: "ready" }, { name: "m2", layout: "ready" }]), "both ready");
+    await until(
+      () => JSON.stringify(a.w.value("machines")) === JSON.stringify([{ name: null, layout: "ready" }, { name: "m1", layout: "ready" }, { name: "m2", layout: "ready" }]),
+      "both ready",
+    );
   });
 
-  test("with two machines and no space shown, a person is asked which", async () => {
-    const a = screens[0]!;
-    expect(await a.w.run("space.new")).toEqual({ asked: "machine" });
-    expect(a.overlays.at(-1)![1]).toEqual({ mod: "sheet-side", kind: "popup", width: 220, height: 320, props: { menu: "machines" } });
+  test("with two machines and no space shown, a new space still goes on this computer", async () => {
+    await onThisComputer(screens[0]!);
   });
 
   test("space.new on m1 writes m1's document; a second screen shows it", async () => {

@@ -12,7 +12,7 @@ else changes; applies after 0010.
 
 --- a/defaults/frame/welcome/main.js
 +++ b/defaults/frame/welcome/main.js
-@@ -332,14 +332,13 @@
+@@ -330,14 +330,13 @@
    pageOne(t) {
      return v_flex()
        .gap(18)
@@ -29,7 +29,7 @@ else changes; applies after 0010.
    }
  
    machineRow(t, icon, name, note, ok) {
-@@ -495,9 +494,6 @@
+@@ -483,9 +482,6 @@
              ),
          ),
        )

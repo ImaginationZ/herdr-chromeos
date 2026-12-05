@@ -10,15 +10,17 @@ else changes.
 
 --- a/defaults/frame/settings/main.js
 +++ b/defaults/frame/settings/main.js
-@@ -1,7 +1,7 @@
+@@ -1,8 +1,8 @@
  // App-owned settings mod. Writes changes immediately; no Save step.
  
  import { View, div, svg, image } from "gpui-kit";
 -import { v_flex, h_flex, Scrollbar, InputState, Input, Popup } from "gpui-base";
+-import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, unavailableLayoutOptions, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window } from "herdr";
 +import { v_flex, h_flex, Scrollbar, InputState, Input, Popup, TextareaState, Textarea } from "gpui-base";
- import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, unavailableLayoutOptions, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window, home } from "herdr";
++import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, unavailableLayoutOptions, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window, home } from "herdr";
  
  const I = (name) => `frame/settings/${name}.svg`;
+ 
 @@ -57,6 +57,8 @@
      this.machineNotice = null;
      this.wslDistros = [];
@@ -27,8 +29,8 @@ else changes.
 +    this.sshInput = TextareaState.new({ placeholder: "Host example\n  HostName example.com\n  User me" });
      this.handle = cx.focus_handle();
      this.handle.focus();
-     // The device key's authorized_keys line, for a machine that refuses it.
-@@ -715,6 +717,7 @@
+     cx.spawn(async (cx) => {
+@@ -713,6 +715,7 @@
            .filter((s, i, all) => s && !["docker-desktop", "docker-desktop-data"].includes(s.toLowerCase()) && all.findIndex((d) => d.toLowerCase() === s.toLowerCase()) === i);
        } catch (e) { this.wslListError = `Couldn't list WSL distros: ${String(e)}`; }
      }
@@ -36,7 +38,7 @@ else changes.
      try {
        const r = await hc(["machine", "ls", "--json"]);
        if (r.code !== 0) throw new Error(r.stderr || r.stdout || "Couldn't read machines.");
-@@ -928,6 +931,80 @@
+@@ -915,6 +918,80 @@
        );
    }
  
@@ -117,7 +119,7 @@ else changes.
    machines(t) {
      const version = updates().core.version;
      const activeWsl = settings()?.wsl ?? null;
-@@ -967,7 +1044,9 @@
+@@ -956,7 +1033,9 @@
        .when(Boolean(this.machineError), (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.machineError)))
        .when(Boolean(this.machineNotice), (el) => el.child(div().text_size(12).text_color(t.ansi2).child(this.machineNotice)))
        .child(h_flex().child(this.button(t, "st-m-add", "Add a machine", () => run("mod.open", { name: "machine-add" }))));
