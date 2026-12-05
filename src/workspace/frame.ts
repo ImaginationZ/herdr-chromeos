@@ -28,7 +28,7 @@ import type { AppWindow } from "../herdr/window.ts";
 import { eventKeystroke, label, parseBindings, parseKeystroke, resolve, type Binding, type KeyContext } from "./bindings.ts";
 import * as G from "./geometry.ts";
 import { projectOptions } from "./options.ts";
-import { fontFamily, TerminalPane, type Attacher, type TerminalLook } from "./terminal.ts";
+import { fontFamily, IDLE_DETACH_MS, TerminalPane, type Attacher, type TerminalLook } from "./terminal.ts";
 
 type Json = any;
 
@@ -54,6 +54,8 @@ export interface WorkspaceOptions {
   modJson(name: string): Json | null;
   /** keys.json's text. */
   keysText(): string;
+  /** How long an unshown pane's terminal stays attached (IDLE_DETACH_MS; shorter in a test build). */
+  idleDetachMs?: number;
 }
 
 interface Copy {
@@ -138,9 +140,12 @@ export class Workspace {
   private theme: Record<string, string> = {};
   private shown: Node | null = null;
   problems: string[] = [];
+  /** How long an unshown pane's terminal stays attached (deviation 15); a test may change it. */
+  idleDetachMs: number;
 
   constructor(o: WorkspaceOptions) {
     this.o = o;
+    this.idleDetachMs = o.idleDetachMs ?? IDLE_DETACH_MS;
     this.app = o.app;
     Object.assign(o.root.style, { position: "absolute", inset: "0", overflow: "hidden", ...ROOT_TEXT });
     Object.assign(this.frameLayer.style, { position: "absolute", inset: "0", display: "flex" });
@@ -288,7 +293,8 @@ export class Workspace {
       c.copy.close();
       this.copies.delete(slot);
     }
-    // A pane's terminal stays attached while its pane is in any tab, as herdr-app's sync() keeps them.
+    // A pane's terminal is kept while its pane is in any tab, as herdr-app's sync() keeps them;
+    // one not drawn lets go of its stream after a while (TerminalPane.setShown, deviation 15).
     const wanted = new Set<string>();
     for (const tab of this.app.model.tabs()) for (const n of L.visibleBlocks(tab.root)) if (L.isPane(n)) {
       const a = this.address(n.id);
@@ -567,6 +573,7 @@ export class Workspace {
         address,
         look: this.terminalLook(),
         onPress: () => pane && this.focusPaneByClick(pane),
+        idleDetachMs: () => this.idleDetachMs,
         onReady: () => {
           if (pane && pane === this.app.model.focusedPane() && !this.modalOpen() && !this.keyboardElsewhere()) t!.focus();
         },

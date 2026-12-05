@@ -17,6 +17,14 @@ import type { Questions } from "./questions.ts";
 import { DEFAULTS, FRAMES, MODS } from "./mods.ts";
 import type { AppCore } from "./session.ts";
 
+declare const HERDR_CARRIERS: string;
+
+/** ?idleDetachMs= shortens deviation 15's wait in a test build (as ?hiddenReleaseMs= in app/boot.ts). */
+function idleDetachMs(): number | undefined {
+  const asked = Number(new URLSearchParams(location.search).get("idleDetachMs"));
+  return HERDR_CARRIERS.includes("websocket-relay") && asked > 0 ? asked : undefined;
+}
+
 export interface AppWindowHandle {
   app: AppWindow;
   ws: Workspace;
@@ -79,6 +87,7 @@ export async function startWindow(o: { core: AppCore; home: AppHome; questions: 
     views,
     modJson: (name) => modJson[name] ?? null,
     keysText: () => app.home.read("keys.json") ?? keysText,
+    idleDetachMs: idleDetachMs(),
   });
   ws.render();
   link.onReconnected = () => {

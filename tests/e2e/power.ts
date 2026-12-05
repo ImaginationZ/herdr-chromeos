@@ -6,6 +6,10 @@
 // The two terminals are spaces' shells on the machine: one at its prompt,
 // one running a loop the test types there.
 //
+// With `--query '&idleDetachMs=2000'` the streaming terminal lets go of its
+// stream 2 s after its space is no longer shown (deviation 15), so the idle
+// rows read what an idle window costs once a background terminal is detached.
+//
 //   node scripts/build-iwa.mjs --test && bun tests/e2e/power.ts [--seconds N] [--json out.json] [--query '&x=y']
 
 import { writeFileSync } from "node:fs";
@@ -63,6 +67,12 @@ try {
   await phase("visible, streaming terminal", false, stream);
   await phase("hidden, streaming terminal", true, stream);
   await phase("hidden, idle terminal", true, idle);
+  if (query.includes("idleDetachMs")) {
+    // Deviation 15: with the streaming space not shown, its view has let go of its stream.
+    for (const r of rows.filter((r) => String(r.phase).endsWith("idle terminal"))) {
+      if (Number(r.kbDownPerS) > 2) problems.push(`${r.phase}: ${r.kbDownPerS} KB/s down, want the streaming terminal detached`);
+    }
+  }
   if (query.includes("hiddenReleaseMs")) {
     await phase("hidden, after release", true, stream);
     if (rows.at(-1)!.sockets !== 0) problems.push("the connection was not let go while hidden");

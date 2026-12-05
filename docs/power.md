@@ -53,10 +53,31 @@ shells, one at its prompt and one printing 100 lines/s):
 | Hidden, after the connection is let go | 0.6% | 0 | 0 | 0 |
 
 The idle rows are higher than before because the other space's terminal
-keeps streaming: the window keeps a terminal attached while its pane is
-in a tab (docs/herdr-parity.md, *The window*), and its output is written
-to the view only when it is drawn. The last row is from a 5 s run with
+keeps streaming: the window kept a terminal attached while its pane was
+in a tab, as herdr-app does, and its output is written to the view only
+when it is drawn. The last row is from a 5 s run with
 `--query '&hiddenReleaseMs=1500'`.
+
+**Idle detach** (deviation 15, docs/herdr-parity.md): a terminal whose
+pane has not been drawn for 2 minutes lets go of its stream
+(`IDLE_DETACH_MS`, `src/workspace/terminal.ts`), and attaches again when
+its pane is drawn. Measured 2026-12-05 in `devbox`, the same two spaces,
+30 s per state; before is the build without it (`e4b6814`), after is
+with `--query '&idleDetachMs=2000'`, so the streaming terminal is
+detached 2 s after its space stops being shown:
+
+| State | Main thread before | after | Down before | after | Up messages before | after |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Visible, the idle space shown | 8.0% | 3.5% | 10.1 KB/s | 0.85 KB/s | 5.2/s | 5.0/s |
+| Visible, the streaming space shown | 31% | 33% | 10.5 KB/s | 10.6 KB/s | 91/s | 92/s |
+| Hidden, the streaming space, not released | 15% | 14% | 9.7 KB/s | 9.9 KB/s | 83/s | 86/s |
+| Hidden, the idle space, not released | 7.8% | 3.0% | 9.7 KB/s | 0.78 KB/s | 4.9/s | 4.8/s |
+
+The streaming rows do not change: that terminal is shown, so it stays
+attached. Two minutes is long enough that going back and forth between
+spaces or tabs keeps the live view without a repaint, and short enough
+that a terminal left printing elsewhere stops costing within a couple of
+minutes; shown again, its screen comes back as after a reconnect.
 
 - **Idle costs almost nothing**: hc's heartbeat and the SSH keepalive, each
   every 15 s. On the in-app core a little more: as hc does for each
@@ -67,7 +88,8 @@ to the view only when it is drawn. The last row is from a 5 s run with
   decrypted, parsed and acknowledged (hc's credit), whether the window shows
   or not. Chrome throttles a hidden page's timers, not its network events,
   so this part stays. A terminal opened earlier keeps streaming after
-  another is selected.
+  another is selected, until its pane has not been drawn for 2 minutes
+  (idle detach, above).
 - **So the app lets go of the connection after the window has been hidden
   for 10 minutes** (`app/boot.ts`, `HIDDEN_RELEASE_MS`; PLAN.md's starting
   value), and connects again when it is shown: output flows again about
