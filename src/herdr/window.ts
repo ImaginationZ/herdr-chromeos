@@ -412,14 +412,15 @@ export class AppWindow {
         replaceIt = true;
         conflict = !same(capture(this.model, on), result.document);
       } else if (result.kind !== "written") {
+        const error = "error" in result ? result.error : "";
         const blocked = result.kind !== "unavailable";
-        const notify = slot.connected && blocked && slot.notifiedError !== result.error;
+        const notify = slot.connected && blocked && slot.notifiedError !== error;
         slot.available = false;
         slot.blocked = blocked;
-        if (slot.connected || slot.error === null) slot.error = result.error;
+        if (slot.connected || slot.error === null) slot.error = error;
         if (notify) {
-          slot.notifiedError = result.error;
-          this.layoutNotice("Layout unavailable", `${machine === "" ? "This machine" : machine}: ${result.error}`);
+          slot.notifiedError = error;
+          this.layoutNotice("Layout unavailable", `${machine === "" ? "This machine" : machine}: ${error}`);
         }
         continue;
       }
