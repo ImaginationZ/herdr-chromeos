@@ -5,9 +5,11 @@
 // the style methods the target mods call (sizes, padding, margin, position,
 // flex, colors, text, borders, corners, opacity, overflow, cursor); state
 // styles (`hover`, `focus`); `spin`; `tooltip`, `accessibility_label`;
-// `track_focus`, `track_scroll`; a scrollbar's `mode`; and the handlers
-// `on_click`, `on_mouse_down`, `on_mouse_up`, `on_mouse_move`, `on_key_down`,
-// `on_scroll_wheel`, `on_size_change`, `on_window_mouse_move`.
+// `track_focus`, `track_scroll`; a scrollbar's `mode`; `frames`; and the
+// handlers `on_click`, `on_mouse_down`, `on_mouse_up`, `on_mouse_move`,
+// `on_hover`, `on_key_down`, `on_scroll_wheel`, `on_size_change`,
+// `on_window_mouse_move`. gpui-base's `Input` draws an InputState's
+// retained <input> (gpui-base.js).
 //
 // How GPUI's layout maps (vendor/gpui-pre/src/style.rs `Style::default`,
 // crates/herdr-shell/src/style.rs):
@@ -70,6 +72,7 @@ const STYLES = {
   rounded: one("borderRadius"),
   rounded_t: one("borderTopLeftRadius", "borderTopRightRadius"),
   rounded_b: one("borderBottomLeftRadius", "borderBottomRightRadius"),
+  rounded_bl: one("borderBottomLeftRadius"),
   // No argument (GPUI's reflected Styled methods, vendor/gpui-pre/src/styled.rs).
   flex: fixed({ display: "flex" }),
   flex_row: fixed({ display: "flex", flexDirection: "row" }),
@@ -77,6 +80,10 @@ const STYLES = {
   flex_1: fixed({ flexGrow: "1", flexShrink: "1", flexBasis: "0%" }),
   flex_initial: fixed({ flexGrow: "0", flexShrink: "1", flexBasis: "auto" }),
   flex_none: fixed({ flexGrow: "0", flexShrink: "0", flexBasis: "auto" }),
+  flex_auto: fixed({ flexGrow: "1", flexShrink: "1", flexBasis: "auto" }),
+  rounded_full: fixed({ borderRadius: "9999px" }),
+  text_right: fixed({ textAlign: "right" }),
+  text_center: fixed({ textAlign: "center" }),
   size_full: fixed({ width: "100%", height: "100%" }),
   w_full: fixed({ width: "100%" }), h_full: fixed({ height: "100%" }),
   items_center: fixed({ alignItems: "center" }), items_start: fixed({ alignItems: "flex-start" }),
@@ -115,6 +122,7 @@ class NativeElement {
     this.hoverCss = this.focusCss = this.focusHandle = this.scrollHandle = null;
     this.spinMs = 0;
     this.barMode = null;
+    this.frameList = null;
   }
   child(c) {
     if (c instanceof NativeElement) {
@@ -136,6 +144,12 @@ class NativeElement {
   hover(declare) { this.hoverCss = stateStyle(declare); return this; }
   focus(declare) { this.focusCss = stateStyle(declare); return this; }
   spin(ms) { this.spinMs = Math.max(100, ms); return this; }
+  /** Shows each string in turn as the element's text, `ms` apart, on one clock for every view. */
+  frames(list, ms) {
+    if (!Array.isArray(list) || !list.length) throw new Error("frames: a list of strings");
+    this.frameList = { list: list.map(String), ms: Math.max(16, Number(ms) || 16) };
+    return this;
+  }
   track_focus(handle) { this.focusHandle = handle; return this; }
   track_scroll(handle) { this.scrollHandle = handle; return this; }
   /** "always" keeps the bar; "hover" and "scrolling" show it while the pointer is over the area. */
@@ -149,6 +163,8 @@ class NativeElement {
   on_mouse_down(button, h) { return this.on("mousedown", h, button); }
   on_mouse_up(button, h) { return this.on("mouseup", h, button); }
   on_mouse_move(h) { return this.on("mousemove", h); }
+  /** Reports the pointer's entry (true) and exit (false), once per change. */
+  on_hover(h) { return this.on("hover", h); }
   on_key_down(h) { return this.on("keydown", h); }
   on_scroll_wheel(h) { return this.on("wheel", h); }
   on_size_change(h) { return this.on("size", h); }
@@ -245,6 +261,19 @@ function listen(node, el, h, copy, path) {
     case "keydown":
       node.addEventListener("keydown", (e) => run(e, keyEvent(e)));
       break;
+    case "hover": {
+      // Keyed by element path and order, so a render that replaces the node doesn't report again.
+      const key = `hover:${path}:${copy.mounted.hover.length}`;
+      const set = (e, on) => {
+        if (Boolean(copy.state.get(key)) === on) return;
+        copy.state.set(key, on);
+        run(e, on);
+      };
+      node.addEventListener("pointerenter", (e) => set(e, true));
+      node.addEventListener("pointerleave", (e) => set(e, false));
+      copy.mounted.hover.push({ node, key, set });
+      break;
+    }
     case "wheel":
       node.addEventListener("wheel", (e) => run(e, wheelEvent(e)), { passive: true });
       break;
@@ -277,7 +306,7 @@ const BASE = { boxSizing: "border-box", position: "relative", display: "block", 
 
 /** Builds DOM for one render's tree. `copy.mounted` gathers what runs after the nodes are in the page. */
 export function materialize(tree, copy) {
-  copy.mounted = { observe: [], cleanup: [], focus: [], scroll: [], bars: [], hover: [] };
+  copy.mounted = { observe: [], cleanup: [], focus: [], scroll: [], bars: [], hover: [], hoverCss: [], inputs: [] };
   return build(tree, copy, { path: "", ellipsis: false });
 }
 
@@ -306,11 +335,17 @@ function build(el, copy, ctx) {
   }
   if (el.kind === "image") node.src = `${config.assets}${el.arg}`;
   if (el.kind === "button") { node.setAttribute("role", "button"); node.tabIndex = 0; }
+  if (el.kind === "input") {
+    if (!css.display) Object.assign(node.style, { display: "flex", alignItems: "center" });
+    node.append(el.arg.mount(copy));
+    copy.mounted.inputs.push(el.arg);
+  }
+  if (el.frameList) copy.mounted.cleanup.push(frames(node, el.frameList));
   if (el.spinMs) copy.mounted.cleanup.push(spinner(node, el.spinMs));
   if (el.hoverCss) {
     node.addEventListener("pointerenter", () => applyState(node, el.hoverCss, true));
     node.addEventListener("pointerleave", () => applyState(node, el.hoverCss, false));
-    copy.mounted.hover.push({ node, css: el.hoverCss });
+    copy.mounted.hoverCss.push({ node, css: el.hoverCss });
   }
   if (el.focusHandle) {
     node.tabIndex = -1;
@@ -336,6 +371,14 @@ function build(el, copy, ctx) {
   return node;
 }
 
+// The text frame of a shared clock, set again at each step.
+function frames(node, { list, ms }) {
+  const show = () => (node.textContent = list[Math.floor(performance.now() / ms) % list.length]);
+  show();
+  const id = setInterval(show, ms);
+  return () => clearInterval(id);
+}
+
 // Turns at a steady clock shared by every spinner, so a re-render doesn't restart one.
 function spinner(node, ms) {
   const anim = node.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }],
@@ -347,6 +390,7 @@ function spinner(node, ms) {
 /** Before a render replaces the nodes: keep scroll offsets by element id path, drop listeners. */
 export function beforeUnmount(copy) {
   for (const { node, path } of copy.mounted?.scroll ?? []) copy.state.set(`scroll:${path}`, [node.scrollLeft, node.scrollTop]);
+  for (const input of copy.mounted?.inputs ?? []) input.detach();
   for (const f of copy.mounted?.cleanup ?? []) f();
   copy.observer?.disconnect();
 }
@@ -360,7 +404,9 @@ export function afterMount(copy) {
     node.scrollTop = y;
   }
   for (const handle of m.focus) if (handle.wanted && document.activeElement !== handle.element) handle.focus();
-  for (const { node, css } of m.hover) if (node.matches(":hover")) applyState(node, css, true);
+  for (const { node, css } of m.hoverCss) if (node.matches(":hover")) applyState(node, css, true);
+  for (const { node, set } of m.hover) set(null, node.matches(":hover"));
+  for (const input of m.inputs) input.attached();
   for (const bar of m.bars) config.wireBar?.(bar.node, copy.container, bar.target);
   for (const handle of copy.scrollHandles ?? []) handle.flush();
   if (m.observe.length) {

@@ -1,9 +1,9 @@
 // The "gpui-base" module the mods import, for the DOM: `h_flex`, `v_flex`,
-// `Button`, `Scrollbar` (horizontal), `ScrollHandle` (api/gpui-kit.d.ts at
+// `Button`, `Scrollbar` (horizontal), `ScrollHandle`, `InputState`, `Input` (api/gpui-kit.d.ts at
 // herdr-app a5b0c75000d0, `declare module "gpui-base"`).
 
 import { config, element } from "./element.js";
-import { currentCopy } from "./host.js";
+import { currentCopy, currentPhase, within } from "./host.js";
 
 /** A row with its children centered on the cross axis (vendor/gpui-kit/crates/base/src/styled.rs:105). */
 export const h_flex = () => element("div").flex().flex_row().items_center();
@@ -97,3 +97,131 @@ class Handle {
 
 /** `ScrollHandle.new()`: a plain scroll area's position; attach with `track_scroll`. */
 export const ScrollHandle = { new: () => new Handle() };
+
+// ---- Input ----------------------------------------------------------------
+//
+// `InputState.new({placeholder, value})` is retained text state; `Input.new(state)`
+// is the frame a render draws around it. The state keeps one <input> for its
+// whole life: a render moves it into the new frame, so typing, the caret and
+// the selection survive renders, as GPUI's retained InputState does. Events
+// (`change`, `submit`, `focus`, `blur`) run as the copy that made the state,
+// and none fire while a render moves the node.
+
+let placeholderStyle = null;
+
+class TextState {
+  constructor(copy, options) {
+    this.copy = copy;
+    this.handlers = { change: [], submit: [], focus: [], blur: [], paste_other: [] };
+    this.el = document.createElement("input");
+    this.el.type = "text";
+    this.el.spellcheck = false;
+    this.el.className = "gk-input";
+    this.el.placeholder = options?.placeholder ?? "";
+    this.el.value = options?.value ?? "";
+    Object.assign(this.el.style, { all: "unset", flex: "1 1 0%", minWidth: "0", width: "100%", height: "100%",
+      font: "inherit", color: "inherit", background: "transparent", caretColor: "currentColor" });
+    this.moving = false;
+    this.wanted = false;
+    this.released = false;
+    this.restore = null;
+    const emit = (name, event) => {
+      if (this.moving || this.released) return;
+      for (const h of this.handlers[name]) within(this.copy, "event", () => h(event, this.copy.cx));
+    };
+    this.el.addEventListener("input", () => emit("change", {}));
+    this.el.addEventListener("focus", () => emit("focus", {}));
+    this.el.addEventListener("blur", () => emit("blur", {}));
+    this.el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        emit("submit", { secondary: e.ctrlKey || e.metaKey, shift: e.shiftKey });
+      }
+    });
+    this.el.addEventListener("paste", (e) => {
+      if (!e.clipboardData?.types.includes("text/plain")) emit("paste_other", {});
+    });
+    if (!placeholderStyle && typeof document !== "undefined") {
+      placeholderStyle = document.createElement("style");
+      placeholderStyle.textContent = ".gk-input::placeholder { color: var(--gk-placeholder, currentColor); opacity: var(--gk-placeholder-opacity, 0.5); }";
+      document.head.append(placeholderStyle);
+    }
+  }
+  // The frame (element.js build) takes the node; detach/attached bracket a render.
+  mount() {
+    const tokens = config.tokens;
+    if (tokens.muted_foreground) this.el.style.setProperty("--gk-placeholder", tokens.muted_foreground);
+    if (tokens.muted_foreground) this.el.style.setProperty("--gk-placeholder-opacity", "1");
+    return this.el;
+  }
+  detach() {
+    this.moving = true;
+    this.restore = document.activeElement === this.el ? [this.el.selectionStart, this.el.selectionEnd, this.el.selectionDirection] : null;
+  }
+  attached() {
+    // A copy renders into its block before the block is in the page: focus once it is.
+    if (!this.el.isConnected) {
+      if (this.wanted || this.restore) setTimeout(() => this.el.isConnected && this.attached());
+      queueMicrotask(() => (this.moving = false));
+      return;
+    }
+    if (this.restore || this.wanted) {
+      this.el.focus({ preventScroll: true });
+      if (this.restore) this.el.setSelectionRange(...this.restore);
+    }
+    this.wanted = false;
+    this.restore = null;
+    // Focus events from the move are queued as tasks in some cases: let them pass first.
+    queueMicrotask(() => (this.moving = false));
+  }
+  content() { return { text: this.el.value, tokens: [] }; }
+  tokens() { return []; }
+  set_selected_range(r) {
+    const n = this.el.value.length;
+    const [a, b] = [Math.max(0, Math.min(n, r?.start ?? 0)), Math.max(0, Math.min(n, r?.end ?? 0))];
+    this.el.setSelectionRange(Math.min(a, b), Math.max(a, b), a > b ? "backward" : "forward");
+  }
+  selected_range() { return { start: this.el.selectionStart ?? 0, end: this.el.selectionEnd ?? 0 }; }
+  replace(text) { this.el.setRangeText(String(text), this.el.selectionStart ?? 0, this.el.selectionEnd ?? 0, "end"); }
+  value() { return this.el.value; }
+  set_value(next) { this.el.value = typeof next === "string" ? next : String(next?.text ?? ""); }
+  on(event, handler) {
+    if (!(event in this.handlers)) throw new Error(`InputState.on: no event ${JSON.stringify(event)}`);
+    this.handlers[event].push(handler);
+    return true;
+  }
+  focus() {
+    this.wanted = true;
+    if (this.el.isConnected) {
+      this.el.focus({ preventScroll: true });
+      this.wanted = false;
+    }
+  }
+  blur() { this.el.blur(); }
+  set_masked(masked) { this.el.type = masked ? "password" : "text"; }
+  set_loading() {}
+  set_step() {}
+  set_min() {}
+  set_max() {}
+  release() {
+    this.released = true;
+    this.el.remove();
+    return true;
+  }
+}
+
+/** `InputState.new(options)`: in `init` or a handler, never in `render` (a live host call). */
+export const InputState = {
+  new(options) {
+    const copy = currentCopy();
+    if (!copy) throw new Error("InputState.new needs a mod copy: call it in init or a handler");
+    if (currentPhase() === "render") throw new Error("InputState.new in render: create it in init");
+    return new TextState(copy, options);
+  },
+};
+
+/** `Input.new(state)`: the frame around the state's text; style it like any element. */
+export const Input = { new: (state) => {
+  if (!(state instanceof TextState)) throw new Error("Input.new(state): state is an InputState");
+  return element("input", state);
+} };
