@@ -385,6 +385,208 @@ describe("the main layout with herdr-app's mods over the in-app core, on two scr
   });
 });
 
+// herdr-app's own frames (defaults/frame), with patches 0004 to 0010, on a
+// third screen over the same machines: the welcome, Settings, the palette
+// and What's new.
+describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
+  let c: Page;
+  const CONFIG = "/home/herdr-chromeos/.ssh/config";
+  const overlayOf = async (page: Page, mod: string) =>
+    (await e2e(page, "s.opened")).findLast(([, spec]: any) => spec.mod === mod)?.[0] as string | undefined;
+  const text = (page: Page, sel: string) => page.locator(sel).first().innerText();
+  const click = (page: Page, id: string) => page.locator(`[data-gk-id="${id}"]`).first().click();
+  const shown = (page: Page, id: string) => until(async () => (await page.locator(`[data-gk-id="${id}"]`).count()) > 0, `${id} shown`);
+  const settingsJson = async (page: Page) => JSON.parse((await e2e(page, `s.app.home.read("settings.json")`)) ?? "{}");
+
+  test("the welcome opens on a first install, as herdr-app's window does, with deviations 2, 3, 11 and 14", async () => {
+    c = await screen();
+    expect(await e2e(c, "s.app.openAtStart()")).toBe("welcome");
+    const id = await until(() => overlayOf(c, "frame-welcome"), "the welcome window");
+    expect((await e2e(c, "s.opened")).find(([i]: any) => i === id)[1]).toEqual({ mod: "frame-welcome", kind: "window", width: 660, height: 600 });
+    await shown(c, "welcome");
+    const w = c.locator('[data-gk-id="welcome"]');
+    expect(await w.innerText()).toContain("Herdr runs your terminals in the background");
+    const wb = (await c.locator(`[data-overlay-body="${id}"]`).boundingBox())!;
+    expect([Math.round(wb.width), Math.round(wb.height)]).toEqual([660, 600]);
+    await c.screenshot({ path: join(SHOTS, "welcome-1.png") });
+    // Page 2: the machines added, no This computer (deviation 2), Add a machine.
+    await click(c, "w-next");
+    await until(async () => (await w.innerText()).includes("Add your other machines"), "page 2");
+    await until(async () => (await w.innerText()).includes("m2"), "the machines listed");
+    expect(await w.innerText()).toContain("m1");
+    expect(await w.innerText()).toContain("Add a machine");
+    await noThisComputer(c);
+    await c.screenshot({ path: join(SHOTS, "welcome-2.png") });
+    // Page 4: no feedback line (11), no Herdr 98 card (14); the palette's key is Ctrl ⇧ P.
+    await click(c, "w-next");
+    await click(c, "w-next");
+    await until(async () => (await w.innerText()).includes("Make it yours"), "page 4");
+    expect(await w.innerText()).toContain("Ctrl ⇧ P");
+    expect(await w.innerText()).not.toContain("Send feedback");
+    expect(await w.innerText()).not.toContain("Herdr 98");
+    await c.screenshot({ path: join(SHOTS, "welcome-4.png") });
+    // The header drags the window.
+    const head = (await c.locator('[data-gk-id="welcome"] > div').first().boundingBox())!;
+    await c.mouse.move(head.x + 200, head.y + 20);
+    await c.mouse.down();
+    await c.mouse.move(head.x + 100, head.y + 60, { steps: 4 });
+    await c.mouse.up();
+    const moved = (await c.locator(`[data-overlay-body="${id}"]`).boundingBox())!;
+    expect([Math.round(moved.x - wb.x), Math.round(moved.y - wb.y)]).toEqual([-100, 40]);
+    // Escape skips it: frame.welcomed is set, and the next start opens nothing.
+    await c.keyboard.press("Escape");
+    await until(async () => !(await e2e(c, "s.overlays()")).includes(id), "the welcome closes");
+    expect(await e2e(c, `s.herdr.shared("frame.welcomed")`)).toBe("skipped");
+    expect(await e2e(c, "s.app.openAtStart()")).toBe(null);
+    expect(JSON.parse(await e2e(c, `s.app.home.read("update-notes.json")`))).toEqual({ last_run: "0.3.0", presented: [] });
+  }, 60_000);
+
+  test("Settings opens as herdr-app's dialog, its sections render, and Privacy and Send feedback are not there", async () => {
+    await e2e(c, `s.herdr.run("app.settings", {})`);
+    await shown(c, "settings");
+    expect((await e2e(c, "s.opened")).findLast(([i]: any) => i === "settings")[1]).toEqual({ mod: "frame-settings", kind: "dialog", width: 880, props: { section: null } });
+    const s = c.locator('[data-gk-id="settings"]');
+    const nav = await text(c, '[data-gk-id="st-nav"]');
+    expect(nav.split("\n").filter(Boolean)).toEqual(["Settings", "Look", "Machines", "Alerts", "Updates"]);
+    expect(await s.innerText()).toContain("Size and fonts");
+    await c.screenshot({ path: join(SHOTS, "settings-look.png") });
+    await click(c, "st-s-alerts");
+    await until(async () => (await s.innerText()).includes("Play sounds"), "Alerts");
+    await c.screenshot({ path: join(SHOTS, "settings-alerts.png") });
+    // Updates (deviation 10): this project's version, What's new, no herdr-core group.
+    await click(c, "st-s-updates");
+    await until(async () => (await s.innerText()).includes("Herdr 0.3.0"), "Updates");
+    expect(await s.innerText()).not.toContain("herdr-core");
+    expect(await s.innerText()).not.toContain("build from source");
+    expect(await s.innerText()).toContain("What's new");
+    await c.screenshot({ path: join(SHOTS, "settings-updates.png") });
+    // The sidebar's gear and app.settings with a section.
+    await e2e(c, `s.herdr.run("app.settings", { section: "machines" })`);
+    await until(async () => (await s.innerText()).includes("ssh config"), "Machines from app.settings { section }");
+    await noThisComputer(c);
+  }, 60_000);
+
+  test("Look: zoom, a font, a size and the appearance go to settings.json and apply at once", async () => {
+    const s = c.locator('[data-gk-id="settings"]');
+    await click(c, "st-s-look");
+    await shown(c, "st-zoom-plus");
+    await click(c, "st-zoom-plus");
+    await until(async () => (await settingsJson(c)).zoom === 1.1, "zoom 1.1 in settings.json");
+    await until(async () => (await e2e(c, "s.ws.frameLayer.style.zoom")) === "1.1", "the layers zoomed");
+    expect(await text(c, '[data-gk-id="st-zoom-plus"]')).toBe("+");
+    expect(await s.innerText()).toContain("110%");
+    await click(c, "st-zoom-reset");
+    await until(async () => (await settingsJson(c)).zoom === 1, "zoom reset");
+    // The terminal font: the bundled fonts and the system's monospace (deviation 8).
+    await click(c, "st-f-font");
+    await shown(c, "st-font-list-font");
+    const list = (await text(c, '[data-gk-id="st-fl-font"]')).split("\n").filter(Boolean);
+    expect(list).toEqual(["Default (JetBrains Mono)", "Geist", "Geist Mono", "JetBrains Mono", "monospace"]);
+    await c.screenshot({ path: join(SHOTS, "settings-fonts.png") });
+    await click(c, "st-fi-font-1");
+    await until(async () => (await settingsJson(c)).font === "Geist Mono", "font in settings.json");
+    await until(async () => (await e2e(c, "s.herdr.settings().font_family")) === "Geist Mono", "settings() takes it");
+    await click(c, "st-font_size-plus");
+    await until(async () => (await settingsJson(c)).font_size === 15, "font_size 15");
+    // The page's system appearance is dark: Light changes the theme at once.
+    const dark = await e2e(c, "s.herdr.theme().background");
+    await click(c, "st-ap-Light");
+    await until(async () => (await settingsJson(c)).appearance === "light", "appearance light");
+    await until(async () => (await e2e(c, "s.herdr.theme().background")) !== dark, "the light theme applies");
+    await c.screenshot({ path: join(SHOTS, "settings-look-light.png") });
+    // Back as it was; settings.json keeps herdr-app's format.
+    await click(c, "st-ap-System");
+    await click(c, "st-font_size-minus");
+    await click(c, "st-f-font");
+    await click(c, "st-fd-font");
+    await until(async () => { const p = await settingsJson(c); return p.font === undefined && p.font_size === 14 && p.appearance === undefined; }, "back to the defaults");
+  }, 60_000);
+
+  test("Machines: rename and remove over the in-app core, as herdr-app's hc calls", async () => {
+    const s = c.locator('[data-gk-id="settings"]');
+    await click(c, "st-s-machines");
+    await shown(c, "st-m-rename-m2");
+    expect(await s.innerText()).toContain("m1");
+    await c.screenshot({ path: join(SHOTS, "settings-machines.png") });
+    await click(c, "st-m-rename-m2");
+    const input = c.locator('[data-gk-id="settings"] input').first();
+    await input.fill("m3");
+    await click(c, "st-m-save-m2");
+    await until(async () => (await s.innerText()).includes("Renamed m2 to m3."), "the rename's notice");
+    const names = async () => JSON.parse((await hc(node, ["machine", "ls", "--json"])).stdout).machines.map((m: any) => m.name);
+    expect(await names()).toEqual(["m1", "m3"]);
+    await click(c, "st-m-rm-m3");
+    await until(async () => (await s.innerText()).includes("Remove m3? Its terminals keep running there."), "Remove asks");
+    await click(c, "st-m-confirm-m3");
+    await until(async () => (await s.innerText()).includes("Removed m3; its terminals keep running there."), "the removal's notice");
+    expect(await names()).toEqual(["m1"]);
+    // m2 again, for what follows.
+    const r = await hc(node, ["machine", "add", ms.fixtures[1]!.address, "--name", "m2", "--json"]);
+    expect(r.code).toBe(0);
+    await until(async () => (await s.innerText()).includes("m2"), "m2 listed again", 10_000);
+  }, 60_000);
+
+  test("Machines: the app home's ~/.ssh/config, edited with compare-and-swap (deviation 4)", async () => {
+    const s = c.locator('[data-gk-id="settings"]');
+    await until(async () => (await s.innerText()).includes("1 Host. Add machine lists them."), "the file's Hosts");
+    expect(await s.innerText()).toContain("HostName box.example");
+    await click(c, "st-ssh-edit");
+    const area = c.locator('[data-gk-id="st-ssh-input"] textarea');
+    await until(async () => (await area.inputValue()) === "Host box\n  HostName box.example\n", "the file in the editor");
+    await area.fill("Host box\n  HostName box.example\n  User me\n");
+    // Changed outside meanwhile (Add machine writing a Host): the save is refused, the draft kept.
+    await e2e(c, `s.homeStore.files.set(${JSON.stringify(CONFIG)}, "Host other\\n  HostName other.example\\n")`);
+    await click(c, "st-ssh-save");
+    await until(async () => (await s.innerText()).includes("The file changed outside Herdr. Reload before saving; your draft is still here."), "the conflict");
+    expect(await area.inputValue()).toBe("Host box\n  HostName box.example\n  User me\n");
+    expect(await e2e(c, `s.homeStore.files.get(${JSON.stringify(CONFIG)})`)).toBe("Host other\n  HostName other.example\n");
+    await c.screenshot({ path: join(SHOTS, "settings-ssh-conflict.png") });
+    await click(c, "st-ssh-reload");
+    await until(async () => (await area.inputValue()) === "Host other\n  HostName other.example\n", "the file as it is now");
+    await area.fill("Host other\n  HostName other.example\n\nHost box\n  HostName box.example\n");
+    await click(c, "st-ssh-save");
+    await until(async () => (await s.innerText()).includes("Saved."), "saved");
+    expect(await e2e(c, `s.homeStore.files.get(${JSON.stringify(CONFIG)})`)).toBe("Host other\n  HostName other.example\n\nHost box\n  HostName box.example\n");
+    await c.keyboard.press("Escape");
+    await until(async () => !(await e2e(c, "s.overlays()")).includes("settings"), "Settings closes on Escape");
+  }, 60_000);
+
+  test("the palette lists the commands the app runs, with ChromeOS key names", async () => {
+    await c.keyboard.press("Control+Shift+P");
+    await shown(c, "palette");
+    const p = c.locator('[data-gk-id="palette"]');
+    await until(async () => (await p.innerText()).includes("New tab"), "the commands");
+    await until(() => c.evaluate(() => document.activeElement?.tagName === "INPUT"), "the palette's input has the keyboard");
+    await c.keyboard.type("settings");
+    await until(async () => (await p.innerText()).includes("Settings"), "filtered");
+    expect(await p.innerText()).not.toMatch(/feedback|Check for updates|Quit/i);
+    await c.screenshot({ path: join(SHOTS, "palette.png") });
+    await c.keyboard.press("Enter");
+    await until(async () => JSON.stringify(await e2e(c, "s.overlays()")) === '["settings"]', "the palette ran app.settings and closed");
+    await shown(c, "settings");
+    await c.keyboard.press("Escape");
+    await until(async () => (await e2e(c, "s.overlays()")).length === 0, "all closed");
+  }, 60_000);
+
+  test("What's new shows this project's notes (deviation 10)", async () => {
+    await e2e(c, `s.herdr.run("app.whats_new", {})`);
+    await shown(c, "whatsnew");
+    const n = c.locator('[data-gk-id="whatsnew"]');
+    await until(async () => (await n.innerText()).includes("Your own device key"), "0.3.0's notes");
+    expect(await n.innerText()).toContain("Also fixed");
+    expect(await n.innerText()).not.toContain("Send feedback");
+    await c.screenshot({ path: join(SHOTS, "whatsnew.png") });
+    await click(c, "wn-done");
+    await until(async () => (await e2e(c, "s.overlays()")).length === 0, "closed");
+  }, 60_000);
+
+  test("no page errors, CSP violations, frame errors or missing kit methods", async () => {
+    expect(await e2e(c, "s.errors()")).toEqual([]);
+    expect(await e2e(c, "s.missing()")).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
 test("hc() from node agrees with the screens", async () => {
   const ls = JSON.parse((await hc(node, ["machine", "ls", "--json"])).stdout);
   expect(ls.machines.map((m: any) => m.name)).toEqual(["m1", "m2"]);
