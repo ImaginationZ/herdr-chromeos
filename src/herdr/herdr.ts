@@ -37,13 +37,23 @@ export interface HerdrOptions {
   tickMs?: number;
   window?: Record<string, unknown>;
   systemDark?: boolean;
+  /** Rows of an attached terminal view (the page's terminals), for terminalRows(). */
+  terminalRows?: (terminal: string, from: number, count: number) => TerminalRows | null;
 }
+
+export interface TerminalRows {
+  total: number;
+  rows: { cells: { text: string; wide: boolean }[]; wrapped: boolean }[];
+}
+
+let rowsOf: HerdrOptions["terminalRows"] = undefined;
 
 /** Starts the module's window over the core. The mods' readers serve it from then on. */
 export function startHerdr(o: HerdrOptions): AppWindow {
   const core = o.core ?? coreOver(o.connection!);
   const kv: KeyValue = !o.storage ? memoryKeyValue() : "getItem" in o.storage ? browserKeyValue(o.storage as Storage) : (o.storage as KeyValue);
   files = new AppHome(kv);
+  rowsOf = o.terminalRows;
   const hooks = o.hooks ?? {};
   app = new AppWindow({
     core,
@@ -196,7 +206,12 @@ export const agents = () => live("agents") ?? [];
 export const panes = () => live("panes") ?? [];
 export const terminals = () => live("terminals") ?? [];
 export const focused = () => live("focused");
-export const terminalRows = (_terminal: string, _from: number, _count: number) => null;
+export function terminalRows(terminal: string, from: number, count: number): TerminalRows | null {
+  const whole = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0;
+  if (typeof terminal !== "string") throw new TypeError("terminalRows(terminal, from, count): terminal is a string");
+  if (!whole(from) || !whole(count)) throw new TypeError("terminalRows: from and count are nonnegative whole numbers");
+  return rowsOf?.(terminal, from, Math.min(count, 128)) ?? null;
+}
 
 export function setAgentOrder(addresses: string[]): null {
   w().agentOrder = Array.isArray(addresses) ? addresses.filter((a) => typeof a === "string") : null;
@@ -287,8 +302,43 @@ export function setShared(key: string, value: unknown): null {
   return null;
 }
 
-/** `<mod>.<command>` from keys.json: not delivered yet (keys are the app's), so it never resolves. */
-export const nextCommand = (): Promise<string> => new Promise(() => {});
+// `<mod>.<command>` (keys.json, run) for one copy: mods.rs COMMANDS, a queue
+// per copy. A copy's loop awaits nextCommand() in cx.spawn; after the first
+// await it runs outside the copy, so a call with no current copy belongs to
+// the copy whose command just resolved (its loop's continuation runs next).
+interface Commands {
+  queue: string[];
+  waiting: ((c: string) => void) | null;
+}
+const commandQueues = new Map<object, Commands>();
+let resumed: object | null = null;
+
+export function nextCommand(): Promise<string> {
+  const copy = currentCopy() ?? resumed;
+  if (!copy) return new Promise(() => {});
+  let q = commandQueues.get(copy);
+  if (!q) commandQueues.set(copy, (q = { queue: [], waiting: null }));
+  const next = q.queue.shift();
+  if (next !== undefined) return Promise.resolve(next);
+  return new Promise((ok) => (q.waiting = ok));
+}
+
+/** Delivers `command` to `copy`'s nextCommand(): true when the copy listens (mods.rs send_command_to). */
+export function deliverCommand(copy: object, command: string): boolean {
+  const q = commandQueues.get(copy);
+  if (!q) return false;
+  if (q.waiting) {
+    const ok = q.waiting;
+    q.waiting = null;
+    resumed = copy;
+    ok(command);
+    setTimeout(() => resumed === copy && (resumed = null));
+  } else q.queue.push(command);
+  return true;
+}
+
+/** A copy that closed takes no more commands. */
+export const forgetCopy = (copy: object): boolean => commandQueues.delete(copy);
 
 /** No folder watch here: it resolves with [] when cancelled (mods poll on a timer too). */
 export function watchFolder(_path: string) {

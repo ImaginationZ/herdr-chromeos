@@ -39,6 +39,15 @@ export interface WindowHooks {
   changed?(key: string): void;
   /** The mods in mods/: their mod.json, for mod.open and tab.new/pane.split with a mod. */
   modJson?(name: string): Json | null;
+  /**
+   * A command that needs the drawn window (DRAWN: pane.go, pane.resize, the
+   * terminal views' selection, copy, paste, scroll and keys): the page that
+   * draws the window runs it. Its reply as dispatch's (null for ok, or an
+   * `error`). Without this hook those commands fail.
+   */
+  drawn?(name: string, args: Json): Json | Promise<Json>;
+  /** `<mod>.<command>`: delivers `command` to the shown copies of `mod` (mods.rs send_command); false when none took it. */
+  modCommand?(mod: string, command: string): boolean;
 }
 
 export interface WindowOptions {
@@ -60,7 +69,7 @@ interface Overlay {
 const SHIPPED_LAYOUTS = ["main"];
 const STRUCTURAL = new Set(["space.new", "space.close", "space.rename", "space.move", "tab.new", "tab.close", "tab.rename", "tab.move", "pane.split", "pane.close", "pane.swap", "pane.rename", "pane.resize", "terminal.keep", "terminal.park"]);
 /** Commands that need a drawn terminal view or the OS, which this window doesn't have (the app's). */
-const DRAWN = new Set(["pane.go", "pane.resize", "terminal.select_all", "terminal.select", "terminal.adjust_selection", "terminal.clear_selection", "terminal.copy", "terminal.scroll", "terminal.send_key", "terminal.paste", "terminal.paste_image", "terminal.search", "terminal.right_click"]);
+const DRAWN = new Set(["pane.go", "pane.resize", "terminal.select_all", "terminal.select", "terminal.adjust_selection", "terminal.clear_selection", "terminal.copy", "terminal.scroll", "terminal.send_key", "terminal.paste", "terminal.paste_image", "terminal.search"]);
 const CUT = new Set(["layout.switch", "layout.clone", "mod.clone", "layout.reset", "app.welcome", "app.whats_new", "app.feedback", "app.check_updates", "app.update_core", "app.update", "app.restart", "app.quit", "app.hide", "app.hide_others", "app.show_all", "window.close", "window.minimize", "window.maximize", "app.zoom_in", "app.zoom_out", "app.zoom_reset"]);
 
 const str = (v: unknown) => (typeof v === "string" ? v : null);
@@ -824,7 +833,7 @@ export class AppWindow {
       if (o?.kind === "choice") {
         const values = (o.choices ?? []).map((c: Json) => c?.value);
         out[key] = values.includes(saved[key]) ? saved[key] : o.default;
-      } else if (o?.kind === "toggle" || o?.kind === "boolean") {
+      } else if (o?.kind === "switch") {
         out[key] = typeof saved[key] === "boolean" ? saved[key] : Boolean(o.default);
       }
     }
@@ -997,6 +1006,11 @@ export class AppWindow {
       }
     }
     const command = C.find(name);
+    if (!command) {
+      // `<mod>.<command>` goes to that mod's nextCommand() (window.rs run_as).
+      const dot = name.indexOf(".");
+      if (dot > 0 && this.hooks.modCommand?.(name.slice(0, dot), name.slice(dot + 1))) return { ok: true };
+    }
     if (!command) return { error: `unknown command ${JSON.stringify(name)}: see \`herdr-app commands\`; a mod's are <mod>.<command> and need the mod loaded` };
     const e = C.validateArgs(command, args);
     if (e) return { error: e };
@@ -1296,7 +1310,13 @@ export class AppWindow {
     const m = this.model;
     const activeCtx = m.activeTab()?.id ?? null;
     let reply: Json = null;
-    if (DRAWN.has(name)) return fail(`${name} needs the terminal views, which the app draws: not available through the herdr module yet`);
+    if (DRAWN.has(name)) {
+      if (!this.hooks.drawn) return fail(`${name} needs the terminal views, which the app draws: not available through the herdr module yet`);
+      reply = await answer(() => this.hooks.drawn!(name, a));
+      if (reply?.error) return reply;
+      this.sync();
+      return reply;
+    }
     if (CUT.has(name)) return fail(`${name} is not available in Herdr for ChromeOS (see docs/herdr-parity.md)`);
     switch (name) {
       case "space.new": {
@@ -1524,6 +1544,15 @@ export class AppWindow {
         if (!this.live.has(t)) return fail(`no running terminal ${JSON.stringify(t)}`);
         this.kill(killTargets([t], m, this.live, () => true));
         break;
+      }
+      case "terminal.right_click": {
+        const to = a.to === "program" ? "program" : a.to === "menu" ? "" : null;
+        if (to === null) return fail(`terminal.right_click to is "program" or "menu", not ${JSON.stringify(a.to ?? null)}`);
+        const fp = m.focusedPane();
+        const t = arg(a, "terminal") ?? (fp ? m.addressOf(fp) : null);
+        if (t === null || !this.live.has(t)) return fail("no such running terminal");
+        void this.core.call("terminal.label", { terminal: t, labels: { "herdr.right-click": to } }).catch(() => {});
+        return null;
       }
       case "terminal.peek": {
         const t = arg(a, "terminal") ?? "";
