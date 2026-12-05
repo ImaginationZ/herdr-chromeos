@@ -48,6 +48,8 @@ export interface Fixture {
   address: string;
   fingerprint: string;
   key: Uint8Array;
+  /** The client key's file (OpenSSH format, mode 600). */
+  keyPath: string;
   /** testsshd's authorized_keys, read on each login. */
   authorizedKeys: string;
   stop(): Promise<void>;
@@ -69,6 +71,7 @@ export async function startTestSshd(): Promise<Fixture> {
     address: info.address,
     fingerprint: info.fingerprint,
     key: new Uint8Array(await readFile(info.key)),
+    keyPath: info.key,
     authorizedKeys: info.authorizedKeys,
     async stop() {
       void child.stdin.end();
