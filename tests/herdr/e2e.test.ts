@@ -420,7 +420,8 @@ describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
     // Page 4: no feedback line (11), no Herdr 98 card (14); the palette's key is Ctrl ⇧ P.
     await click(c, "w-next");
     await click(c, "w-next");
-    await until(async () => (await w.innerText()).includes("Make it yours"), "page 4");
+    await until(async () => (await w.innerText()).includes("One key opens everything"), "page 4");
+    expect(await w.innerText()).not.toContain("Make it yours");
     expect(await w.innerText()).toContain("Ctrl ⇧ P");
     expect(await w.innerText()).not.toContain("Send feedback");
     expect(await w.innerText()).not.toContain("Herdr 98");
@@ -438,7 +439,7 @@ describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
     await until(async () => !(await e2e(c, "s.overlays()")).includes(id), "the welcome closes");
     expect(await e2e(c, `s.herdr.shared("frame.welcomed")`)).toBe("skipped");
     expect(await e2e(c, "s.app.openAtStart()")).toBe(null);
-    expect(JSON.parse(await e2e(c, `s.app.home.read("update-notes.json")`))).toEqual({ last_run: "0.3.0", presented: [] });
+    expect(JSON.parse(await e2e(c, `s.app.home.read("update-notes.json")`))).toEqual({ last_run: "0.4.0", presented: [] });
   }, 60_000);
 
   test("Settings opens as herdr-app's dialog, its sections render, and Privacy and Send feedback are not there", async () => {
@@ -455,7 +456,7 @@ describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
     await c.screenshot({ path: join(SHOTS, "settings-alerts.png") });
     // Updates (deviation 10): this project's version, What's new, no herdr-core group.
     await click(c, "st-s-updates");
-    await until(async () => (await s.innerText()).includes("Herdr 0.3.0"), "Updates");
+    await until(async () => (await s.innerText()).includes("Herdr 0.4.0"), "Updates");
     expect(await s.innerText()).not.toContain("herdr-core");
     expect(await s.innerText()).not.toContain("build from source");
     expect(await s.innerText()).toContain("What's new");
@@ -572,8 +573,7 @@ describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
     await e2e(c, `s.herdr.run("app.whats_new", {})`);
     await shown(c, "whatsnew");
     const n = c.locator('[data-gk-id="whatsnew"]');
-    await until(async () => (await n.innerText()).includes("Your own device key"), "0.3.0's notes");
-    expect(await n.innerText()).toContain("Also fixed");
+    await until(async () => (await n.innerText()).includes("The Herdr app's window"), "0.4.0's notes");
     expect(await n.innerText()).not.toContain("Send feedback");
     await c.screenshot({ path: join(SHOTS, "whatsnew.png") });
     await click(c, "wn-done");

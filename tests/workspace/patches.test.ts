@@ -14,7 +14,7 @@ test("the patches apply to a copy and leave the submodule as it is", () => {
     "0001-sheet-side-no-this-computer.patch", "0002-search-key-name.patch", "0003-device-key-line.patch",
     "0004-frames-search-key-name.patch", "0005-frames-no-this-computer.patch", "0006-frames-device-key-line.patch",
     "0007-settings-ssh-config.patch", "0008-settings-own-updates.patch", "0009-frames-no-feedback-telemetry.patch",
-    "0010-welcome-main-layout-only.patch",
+    "0010-welcome-main-layout-only.patch", "0011-welcome-no-own-computer.patch",
   ]);
   const out = mkdtempSync(join(tmpdir(), "herdr-app-"));
   try {
@@ -40,7 +40,7 @@ test("the patches apply to a copy and leave the submodule as it is", () => {
     const toast = read(dir, "mods/toast/main.js");
     expect(toast).toContain("toast-login-retry");
     expect(read(UPSTREAM, "mods/toast/main.js")).not.toContain("toast-login-retry");
-    // The frames (0004 to 0010).
+    // The frames (0004 to 0011).
     const settings = read(dir, "frame/settings/main.js");
     const welcome = read(dir, "frame/welcome/main.js");
     const whatsnew = read(dir, "frame/whatsnew/main.js");
@@ -73,6 +73,11 @@ test("the patches apply to a copy and leave the submodule as it is", () => {
     expect(settings).not.toContain('{ id: "privacy"');
     // 14: no Herdr 98 card in the welcome.
     expect(welcome).not.toContain("Herdr 98");
+    // 9 and 14: the welcome names no computer of the app's own, no herdr setup to carry over, no agent to edit mods.
+    expect(read(UPSTREAM, "frame/welcome/main.js")).toContain("background program on your computer");
+    expect(welcome).toContain("They run in herdr-core on the machines you add.");
+    expect(welcome).not.toContain("this.comingFromHerdr(t)");
+    expect(welcome).not.toContain('"Make it yours"');
   } finally {
     rmSync(out, { recursive: true, force: true });
   }

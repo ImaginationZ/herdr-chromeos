@@ -4,6 +4,21 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
+## [0.4.0] - 2026-12-05
+<!-- spotlight -->
+
+### New
+
+- **The Herdr app's window.** The sidebar, tabs, panes, menus, the command palette, Settings, the welcome and What's new are the Herdr app's own, and behave as they do there.
+- **Add machine as in Herdr.** It lists the hosts in the app's ~/.ssh/config, and writes one for a machine you type. A new host key is shown in the page to confirm; a machine that refuses the device key shows the line to add there, and Try again.
+- **Files, Changes and worktrees.** Browse a space's folder, read its files, see its git changes and commit, and start a worktree in a space of its own.
+- **Settings.** Look, Machines (rename, remove, update, and the app's ~/.ssh/config), Alerts and Updates.
+
+### Changed
+
+- **Your machines carry over.** Each machine becomes a host in the app's ~/.ssh/config and its host key moves to ~/.ssh/known_hosts; the device key stays. Nothing is asked.
+- Voice input and Keep screen awake went with the earlier interface.
+
 ## [0.3.0] - 2026-12-03
 
 ### New
