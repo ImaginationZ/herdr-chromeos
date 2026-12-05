@@ -61,6 +61,7 @@ node scripts/build-iwa.mjs --test     # the test build in dist/iwa/
 node scripts/csp-check.mjs dist/iwa   # the built app under the IWA's policy, no violation
 bun tests/e2e/iwa.ts                  # the whole app in Chromium: Add machine, two machines, updates
 bun tests/e2e/sleep.ts                # typing after a sleep arrives once
+bun tests/e2e/away.ts                 # live output again after being away, network late
 bun tests/e2e/power.ts                # what the app costs, visible and hidden
 node scripts/build-iwa.mjs --sign     # the IWA: dist/herdr-chromeos-<version>.swbn
 ```

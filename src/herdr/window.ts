@@ -49,6 +49,12 @@ export interface WindowHooks {
   drawn?(name: string, args: Json): Json | Promise<Json>;
   /** `<mod>.<command>`: delivers `command` to the shown copies of `mod` (mods.rs send_command); false when none took it. */
   modCommand?(mod: string, command: string): boolean;
+  /**
+   * The core lists `address` as running (a pid) on this tick: the page's
+   * views of it that lost their stream or ended attach again
+   * (window.rs:2576-2579, terminal.rs `reattach_if_needed`).
+   */
+  terminalRunning?(address: string): void;
 }
 
 export interface WindowOptions {
@@ -619,6 +625,7 @@ export class AppWindow {
     changed = this.shareSeen() || changed;
     if (this.listedOnce) for (const [addr, alert, looking] of alerts) this.alert(addr, alert, looking);
     this.trackFolders();
+    for (const [addr, rec] of this.live) if (typeof rec.pid === "number") this.hooks.terminalRunning?.(addr);
     this.listedOnce = true;
     if (changed) this.sync();
     else if (listed) this.publish();

@@ -31,18 +31,24 @@ export function openRelay(host: string, port: number, { relayUrl, relayToken }: 
       const bytes = new Uint8Array(m.data);
       for (const l of data) l(bytes);
     };
+    // A refused handshake fires error and close with the socket already CLOSED: the opening fails, as a refused TCP connect does.
+    let opened = false;
+    const refused = () => reject(new Error("the relay refused the connection"));
     ws.onclose = (e) => {
+      if (!opened) return refused();
       if (ws.readyState === WebSocket.CLOSED && !ended && e.code !== 1000) finish(`the relay closed (${e.code}${e.reason ? `: ${e.reason}` : ""})`);
       else finish();
     };
-    ws.onerror = () => (ws.readyState === WebSocket.CONNECTING ? reject(new Error("the relay refused the connection")) : finish("relay error"));
-    ws.onopen = () =>
+    ws.onerror = () => (opened ? finish("relay error") : refused());
+    ws.onopen = () => {
+      opened = true;
       resolve({
         write: (b) => ws.send(b),
         close: () => ws.close(1000),
         onData: (l) => void data.push(l),
         onEnd: (l) => void end.push(l),
       });
+    };
   });
 }
 
