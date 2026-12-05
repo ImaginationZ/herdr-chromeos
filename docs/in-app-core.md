@@ -39,7 +39,31 @@ difference; each gives its reason.
 - `timing` overrides hc's constants in tests (*Timing*).
 
 `core.connect()` returns the client end of a new in-memory link;
-`core.serve(link)` serves any `ByteLink`.
+`core.serve(link)` serves any `ByteLink`. **[hub]** `core.release()` lets
+go of every line and keeps the machines, and `core.resume()` keeps each
+line up again, as at start. hc has neither: they are for the app's hidden
+window (docs/power.md).
+
+### In the app
+
+`app/session.ts` runs the in-app core for Doriterm's interface (PLAN.md,
+M5, 2):
+
+- **Lines.** `openLink` is `SshLines.openLink` (`app/machine.ts`): one SSH
+  connection per machine address, with the device key, and an exec channel
+  on it for each line. A target is `ssh://user@host:port`. A host key not
+  pinned yet is shown for confirmation once; a changed one fails closed,
+  and the line is `unreachable` with that reason. A refused key is
+  `needs_login`.
+- **Storage.** IndexedDB, database `herdr-chromeos` version 2, store
+  `core`: `identity`, `machines`, `docs`, and `known-hosts` (the pins), beside
+  the device key in `keys` (`app/store.ts`).
+- **Adding a machine.** The app connects once itself, so the host key
+  question and a refused key are answered before `machine.add`, whose
+  probe would otherwise give up after hc's 20 s.
+- **Clients.** `window.doriface.openHcLink` returns `core.connect()`, after
+  waiting at most 6 s for machines still `connecting`, so Doriterm's first
+  `terminal.list` has them.
 
 ## Wire
 

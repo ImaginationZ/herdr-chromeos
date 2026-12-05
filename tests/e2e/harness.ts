@@ -57,8 +57,8 @@ export interface Rig {
   unstall(): void;
   /** Ends every open socket at once: the network changed. */
   dropAll(): void;
-  /** A connection of the test's own to the same isolated core. */
-  fixture(): Promise<{ hc: HcConnection; close(): void }>;
+  /** A connection of the test's own to the same isolated core (or to another testsshd's). */
+  fixture(f?: Fixture): Promise<{ hc: HcConnection; close(): void }>;
   stop(): Promise<void>;
 }
 
@@ -173,8 +173,8 @@ export async function startRig(opts: { headed?: boolean; args?: string[] } = {})
         ws.close(1011);
       }
     },
-    async fixture() {
-      const { machine } = await machineFor(sshd);
+    async fixture(f = sshd) {
+      const { machine } = await machineFor(f);
       const hc = await within(HcConnection.open(await SshByteLink.open(machine)), STEP, "fixture hello");
       return { hc, close: () => (hc.close(), machine.close()) };
     },
@@ -200,6 +200,7 @@ export function watch(page: Page, problems: string[]): void {
  * machine) and trusts the host key; resolves once Doriterm's UI shows `terminalName`.
  */
 export async function openApp(rig: Rig, page: Page, terminalName: string, query = ""): Promise<void> {
+  await watchSetup(page);
   await page.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (e) =>
       console.error(`CSP ${e.effectiveDirective} blocked ${e.blockedURI || "(inline)"} at ${e.sourceFile}:${e.lineNumber} sample=${e.sample}`),
@@ -222,6 +223,56 @@ export async function openApp(rig: Rig, page: Page, terminalName: string, query 
   await page.getByRole("button", { name: "Trust this key" }).click();
   await page.locator(".hc-setup").waitFor({ state: "detached", timeout: STEP });
   await page.getByText(terminalName, { exact: false }).first().waitFor({ timeout: STEP });
+}
+
+/** Counts, per page load, each time the setup screen asks for a machine, so a test can show it never did. */
+export async function watchSetup(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    Reflect.set(window, "herdrSetupAsked", 0);
+    new MutationObserver((records) => {
+      for (const r of records)
+        for (const n of r.addedNodes)
+          if (n instanceof Element && (n.matches(".hc-setup form") || (n.matches(".hc-setup") && n.querySelector("form"))))
+            Reflect.set(window, "herdrSetupAsked", Number(Reflect.get(window, "herdrSetupAsked")) + 1);
+    }).observe(document, { childList: true, subtree: true });
+  });
+}
+
+/** How often the setup screen asked for a machine since the page loaded. */
+export const setupAsked = (page: Page): Promise<number> => page.evaluate(() => Number(Reflect.get(window, "herdrSetupAsked") ?? 0));
+
+export interface SavedCore {
+  machines: Array<{ name: string; target: string }>;
+  pins: Record<string, { type: string; fingerprint: string }>;
+  /** The database's version: 2 once the core's store is there. */
+  version: number;
+  key: boolean;
+}
+
+/** The in-app core's saved machines and pins, read from the app's IndexedDB (app/store.ts). */
+export function savedCore(page: Page): Promise<SavedCore> {
+  return page.evaluate(
+    () =>
+      new Promise<SavedCore>((resolve, reject) => {
+        const r = indexedDB.open("herdr-chromeos");
+        r.onerror = () => reject(r.error);
+        r.onsuccess = () => {
+          const db = r.result;
+          const get = (store: string, key: string) =>
+            new Promise<unknown>((res, rej) => {
+              if (!db.objectStoreNames.contains(store)) return res(undefined);
+              const q = db.transaction(store).objectStore(store).get(key);
+              q.onsuccess = () => res(q.result);
+              q.onerror = () => rej(q.error);
+            });
+          void Promise.all([get("core", "machines"), get("core", "known-hosts"), get("keys", "device-key")]).then(([machines, pins, key]) => {
+            const version = db.version;
+            db.close();
+            resolve({ machines: (machines as SavedCore["machines"]) ?? [], pins: (pins as SavedCore["pins"]) ?? {}, version, key: key !== undefined });
+          }, reject);
+        };
+      }),
+  );
 }
 
 /**

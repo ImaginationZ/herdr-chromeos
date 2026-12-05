@@ -22,6 +22,14 @@ export interface InAppCore {
   serve(link: ByteLink): void;
   /** Lets go of every line (the app is closing). Saved machines stay saved. */
   stop(): Promise<void>;
+  /**
+   * Lets go of every line until `resume`, keeping the machines (the app's
+   * window has been hidden for long). Clients should go too: their streams
+   * are closed, and mirrored terminals leave as `removed`.
+   */
+  release(): void;
+  /** Keeps every machine's line up again, as at start. */
+  resume(): void;
   /** For tests: the state the port keeps. */
   readonly core: Core;
 }
@@ -84,6 +92,12 @@ export async function startCore(opts: CoreOptions): Promise<InAppCore> {
         forget(core, m.id);
       }
       await core.saved();
+    },
+    release() {
+      for (const m of [...core.machines]) forget(core, m.id);
+    },
+    resume() {
+      startAll(core);
     },
   };
 }
