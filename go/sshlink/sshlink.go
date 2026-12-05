@@ -4,7 +4,11 @@
 // transport as a net.Conn, so the same code runs natively (tests, the
 // link-check command) and in WebAssembly over Chrome's Direct Sockets.
 //
-// It never requests a PTY, a shell, agent forwarding or port forwarding.
+// The lines never request a PTY, a shell, agent forwarding or port
+// forwarding. The app's shell (go/shell) also opens interactive sessions on
+// it (Session, with a PTY), and may log in with a password or
+// keyboard-interactive answers a person types (Config.Password,
+// Config.Challenge), as ssh would ask for them in a terminal.
 package sshlink
 
 import (
@@ -43,6 +47,35 @@ type Config struct {
 	Signer       ssh.Signer // a key held elsewhere (the app's device key in WebCrypto)
 	CheckHostKey HostKeyCheck
 	KeepAlive    time.Duration // how often to probe; 0 disables
+
+	// Password asks a person for User's password; nil: no password login.
+	Password func() (string, error)
+	// Challenge answers keyboard-interactive questions (a code, a password);
+	// nil: no keyboard-interactive login.
+	Challenge ssh.KeyboardInteractiveChallenge
+	// Tries is how often a password or a challenge is asked, as ssh's
+	// NumberOfPasswordPrompts (default 3).
+	Tries int
+}
+
+// methods are the authentication methods in OpenSSH's order: the key first,
+// then keyboard-interactive, then password.
+func (cfg Config) methods(signer ssh.Signer) []ssh.AuthMethod {
+	tries := cfg.Tries
+	if tries <= 0 {
+		tries = 3
+	}
+	var m []ssh.AuthMethod
+	if signer != nil {
+		m = append(m, ssh.PublicKeys(signer))
+	}
+	if cfg.Challenge != nil {
+		m = append(m, ssh.RetryableAuthMethod(ssh.KeyboardInteractive(cfg.Challenge), tries))
+	}
+	if cfg.Password != nil {
+		m = append(m, ssh.RetryableAuthMethod(ssh.PasswordCallback(cfg.Password), tries))
+	}
+	return m
 }
 
 // ErrHostKeyRejected wraps the reason CheckHostKey gave.
@@ -84,7 +117,7 @@ func Open(ctx context.Context, conn net.Conn, cfg Config) (*Client, error) {
 	}
 	signer := cfg.Signer
 	var err error
-	if signer == nil {
+	if signer == nil && (len(cfg.PrivateKey) > 0 || (cfg.Password == nil && cfg.Challenge == nil)) {
 		signer, err = parseKey(cfg.PrivateKey, cfg.Passphrase)
 	}
 	if err != nil {
@@ -93,7 +126,7 @@ func Open(ctx context.Context, conn net.Conn, cfg Config) (*Client, error) {
 	}
 	sc := &ssh.ClientConfig{
 		User: cfg.User,
-		Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		Auth: cfg.methods(signer),
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			hk := HostKey{Address: cfg.Address, Type: key.Type(), Fingerprint: Fingerprint(key), Key: key.Marshal()}
 			if err := cfg.CheckHostKey(hk); err != nil {
@@ -318,3 +351,87 @@ func (e *Exec) Stderr() string {
 	defer e.stderrMu.Unlock()
 	return e.stderr.String()
 }
+
+// Pty is the terminal an interactive session asks for.
+type Pty struct {
+	Term       string // TERM there, for example xterm-256color
+	Cols, Rows int
+}
+
+// Session is an interactive session: a PTY, and a shell or a command, as
+// `ssh host [command]` runs them in a terminal.
+type Session struct {
+	session *ssh.Session
+	stdin   io.WriteCloser
+	stdout  io.Reader
+	stderr  io.Reader
+}
+
+// Session starts command (empty: the login shell) with a PTY of that size.
+func (c *Client) Session(ctx context.Context, command string, pty Pty) (*Session, error) {
+	type result struct {
+		s   *Session
+		err error
+	}
+	res := make(chan result, 1)
+	go func() {
+		s, err := c.client.NewSession()
+		if err != nil {
+			res <- result{nil, err}
+			return
+		}
+		out := &Session{session: s}
+		if out.stdin, err = s.StdinPipe(); err == nil {
+			if out.stdout, err = s.StdoutPipe(); err == nil {
+				out.stderr, err = s.StderrPipe()
+			}
+		}
+		if err == nil {
+			modes := ssh.TerminalModes{ssh.ECHO: 1, ssh.TTY_OP_ISPEED: 38400, ssh.TTY_OP_OSPEED: 38400}
+			err = s.RequestPty(pty.Term, pty.Rows, pty.Cols, modes)
+		}
+		if err == nil {
+			if command == "" {
+				err = s.Shell()
+			} else {
+				err = s.Start(command)
+			}
+		}
+		if err != nil {
+			s.Close()
+			res <- result{nil, err}
+			return
+		}
+		res <- result{out, nil}
+	}()
+	select {
+	case r := <-res:
+		return r.s, r.err
+	case <-ctx.Done():
+		go func() {
+			if r := <-res; r.s != nil {
+				r.s.Close()
+			}
+		}()
+		return nil, ctx.Err()
+	case <-c.done:
+		return nil, c.Err()
+	}
+}
+
+// Write sends typed bytes to the session.
+func (s *Session) Write(p []byte) (int, error) { return s.stdin.Write(p) }
+
+// Stdout and Stderr are what the program there writes.
+func (s *Session) Stdout() io.Reader { return s.stdout }
+func (s *Session) Stderr() io.Reader { return s.stderr }
+
+// Resize tells the PTY there its new size.
+func (s *Session) Resize(cols, rows int) error { return s.session.WindowChange(rows, cols) }
+
+// Close ends the session.
+func (s *Session) Close() error { return s.session.Close() }
+
+// Wait waits for the program there to end: nil for status 0, else an
+// *ssh.ExitError or why it ended without one.
+func (s *Session) Wait() error { return s.session.Wait() }
