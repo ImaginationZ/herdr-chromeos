@@ -335,6 +335,27 @@ tell the person to run something in a terminal (`hc machine login <m>`,
    computer, terminal only), 3 and 5 (back to the Herdr app's paths, in
    this terminal), 9 (This computer's files are the app's home).
 
+### Spike: herdr-core and OpenSSH in Wasmer
+
+Proposed by the owner, 2026-12-05: This computer as a real small Linux in
+the page, through Wasmer's WASIX (`@wasmer/sdk`): herdr-core itself, OpenSSH
+and bash, so the in-app core's port and the app's own SSH could give way
+to upstream's code, and `~/.ssh/config` would apply in full. The key may be
+an ordinary OpenSSH key file in that home, as on a laptop (the owner,
+2026-12-05: no more risk than the desktop); the home is kept by copying it
+to IndexedDB on each write. A spike, in a rootless Podman container
+(fleet's rule 11), answers first:
+
+1. **Network**: does a WASIX ssh client (OpenSSH or Dropbear) reach a test
+   sshd through Chrome's Direct Sockets, with no relay?
+2. **pty and processes**: does WASIX give herdr-core its pty and child
+   shells? Does herdr-core at its pin build for WASIX, and what fails?
+3. **The home**: does a copy to IndexedDB on each write keep hc's state and
+   `~/.ssh` across a reload, with nothing half written?
+
+Only if 1 and 2 hold is the path worth taking. The Go shell of *This
+computer, terminal only* goes on meanwhile.
+
 ### After M5: networks and personal mods
 
 Proposed 2026-12-05, agreed with the owner to plan; each step starts only
