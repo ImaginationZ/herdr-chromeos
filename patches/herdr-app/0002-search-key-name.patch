@@ -1,0 +1,49 @@
+Deviation 13 (docs/herdr-parity.md): ChromeOS key names.
+
+Each mod's copy of formatShortcut labels the platform key "Super" off
+macOS. ChromeOS calls that key Search. Nothing else changes.
+
+--- a/defaults/mods/help/main.js
++++ b/defaults/mods/help/main.js
+@@ -17,7 +17,7 @@
+ function formatShortcut(keys, mac) {
+   const labels = mac
+     ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
+-    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
++    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Search", function: "Fn" };
+   const modifier = new Map([
+     ["ctrl", "control"], ["alt", "alt"], ["shift", "shift"], ["fn", "function"],
+     ["cmd", "platform"], ["super", "platform"], ["win", "platform"],
+--- a/defaults/mods/new-menu/main.js
++++ b/defaults/mods/new-menu/main.js
+@@ -8,7 +8,7 @@
+ function formatShortcut(keys, mac) {
+   const labels = mac
+     ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
+-    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
++    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Search", function: "Fn" };
+   const modifier = new Map([
+     ["ctrl", "control"], ["alt", "alt"], ["shift", "shift"], ["fn", "function"],
+     ["cmd", "platform"], ["super", "platform"], ["win", "platform"],
+--- a/defaults/mods/menu/main.js
++++ b/defaults/mods/menu/main.js
+@@ -88,7 +88,7 @@
+ function formatShortcut(keys, mac) {
+   const labels = mac
+     ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
+-    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
++    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Search", function: "Fn" };
+   const modifier = new Map([
+     ["ctrl", "control"], ["alt", "alt"], ["shift", "shift"], ["fn", "function"],
+     ["cmd", "platform"], ["super", "platform"], ["win", "platform"],
+--- a/defaults/mods/sheet-side/menus.js
++++ b/defaults/mods/sheet-side/menus.js
+@@ -6,7 +6,7 @@
+ export function formatShortcut(keys, mac) {
+   const labels = mac
+     ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
+-    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
++    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Search", function: "Fn" };
+   const modifier = new Map([
+     ["ctrl", "control"], ["alt", "alt"], ["shift", "shift"], ["fn", "function"],
+     ["cmd", "platform"], ["super", "platform"], ["win", "platform"],
