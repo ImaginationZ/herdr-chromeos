@@ -1,8 +1,9 @@
 // The herdr module end to end in Chromium, under the IWA's content security
 // policy: the in-app core with two testsshd machines, and two screens (two
 // browser contexts, each its own page, WebSocket to the core, HcConnection and
-// src/herdr/herdr.ts). Each screen runs herdr-app's own sheet-tabs, sheet-side
-// and confirm mods, unchanged, on the real spaces and tabs. A command on one
+// src/herdr/herdr.ts). Each screen draws the main layout (src/workspace) with
+// herdr-app's own mods from the patched copy of its defaults, and Doriterm's
+// terminal in each pane, on real spaces, tabs and shells. A command on one
 // screen changes the machine's herdr-app document; the other screen shows it.
 //
 //   bun test tests/herdr/e2e.test.ts
@@ -235,8 +236,12 @@ describe("the main layout with herdr-app's mods over the in-app core, on two scr
     const two = await until(async () => { const p = await panesOf(a); return p.length === 2 ? p : null; }, "two panes");
     const [left, right] = [two.find((p) => p.terminal === term)!, two.find((p) => p.terminal !== term)!];
     await until(async () => (await panesOf(a)).find((p) => p.focused)?.pane === right.pane, "the new pane is focused");
-    const [bl, br] = [await box(a, `[data-pane="${left.pane}"]`), await box(a, `[data-pane="${right.pane}"]`)];
-    expect(bl.x + bl.width).toBeLessThanOrEqual(br.x);
+    // Drawn at the next frame.
+    const [bl, br] = await until(async () => {
+      if ((await a.locator(`[data-pane="${right.pane}"]`).count()) === 0) return null;
+      const bs = [await box(a, `[data-pane="${left.pane}"]`), await box(a, `[data-pane="${right.pane}"]`)];
+      return bs[0].x + bs[0].width <= bs[1].x ? bs : null;
+    }, "the split drawn side by side");
     expect(Math.abs(bl.width - br.width)).toBeLessThanOrEqual(2);
     // The new pane's terminal has the keyboard, and its own shell.
     await a.waitForSelector(`[data-terminal="${right.terminal}"] .term-grid`, { timeout: STEP });

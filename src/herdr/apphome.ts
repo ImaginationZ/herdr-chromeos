@@ -15,7 +15,8 @@ import WIN98 from "../../upstream/herdr-app/defaults/themes/win98.json" with { t
 import { DEFAULT_KEYS } from "./keys.ts";
 
 export const APP_HOME = "/herdr-app";
-export const HOME = "/home";
+/** home(): the app's home, the same path as app/home.ts HOME (its reader is wired at boot integration). */
+export const HOME = "/home/herdr-chromeos";
 export const LIMIT = 1024 * 1024;
 
 export interface KeyValue {
