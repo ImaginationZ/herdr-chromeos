@@ -16,7 +16,9 @@ Done 2026-11-30 with the owner, recorded in `ImaginationZ/ovis-chromeos`,
 does not install ("Primary URL must not be present"), so this project's
 bundles carry none; a signed probe IWA's Direct Sockets reach `github.com:22`
 and `crosbox`'s sshd on `127.0.0.1:2223`. ChromeOS does not forward port
-2222. The update manifest path is not tried yet.
+2222. The update manifest path: 0.4.0 installed from the release's
+update manifest URL in `chrome://iwa-dev` (the owner, 2026-12-05); an update
+through it is not seen yet.
 
 ## M1.5: checks before building
 
