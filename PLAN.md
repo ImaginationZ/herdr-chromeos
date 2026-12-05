@@ -158,9 +158,14 @@ DESIGN.md, *Following upstream*, says.
    with `crosbox` and `devbox` as its machines. Doriterm's interface runs on
    it meanwhile, so this step is usable on its own: several machines, and
    connecting without the setup screen once a machine is saved.
-3. **The `herdr.d.ts` layer.** Spaces, tabs, panes, agents, commands, theme,
-   settings and keys over the in-app core, as herdr-app's Rust does them;
-   the cuts for this computer return what docs/herdr-parity.md says.
+3. **The `herdr.d.ts` layer and the mods' UI kit.** Spaces, tabs, panes,
+   agents, commands, theme, settings and keys over the in-app core, as
+   herdr-app's Rust does them; the cuts for this computer return what
+   docs/herdr-parity.md says. First a spike: herdr-app's own `confirm` and
+   `sheet-tabs` sources, unchanged, drawn in Chromium by a DOM
+   implementation of the `gpui-kit` and `gpui-base` parts they import. If
+   it works, that implementation grows with each mod; if not, mods are
+   ported by hand.
 4. **The workspace.** `workspace-chrome`, `spaces`, `tabs`, `pane`,
    `agents`, `terminals-bar`, `workspace-status`, `menu`, `new-menu`,
    `confirm`, `toast`, `peek`, with Doriterm's ghostty terminal in the panes.
