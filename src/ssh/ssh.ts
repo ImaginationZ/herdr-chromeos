@@ -45,7 +45,8 @@ interface WasmExec {
   stderr(): string;
 }
 
-interface WasmClient {
+/** A client the Go side made (This computer's shell logging in: go/shell, app/shell-host.ts). */
+export interface WasmClient {
   exec(command: string, callbacks: { onData(bytes: Uint8Array): void; onClose(error: string | null, status: number): void }): Promise<WasmExec>;
   probe(timeoutMs?: number): Promise<void>;
   close(): void;
@@ -100,10 +101,10 @@ export function loadSsh(wasm: BufferSource | URL | string): Promise<HerdrSshGlob
 export class SshMachine {
   readonly address: string;
   readonly #client: WasmClient;
-  readonly #carrier: TcpCarrier;
+  readonly #carrier: TcpCarrier | undefined;
   readonly done: Promise<string>;
 
-  private constructor(address: string, client: WasmClient, carrier: TcpCarrier) {
+  private constructor(address: string, client: WasmClient, carrier: TcpCarrier | undefined) {
     this.address = address;
     this.#client = client;
     this.#carrier = carrier;
@@ -132,6 +133,11 @@ export class SshMachine {
     return new SshMachine(options.address, client, carrier);
   }
 
+  /** A connection made in Go (a login typed in This computer's shell); closing the client closes its carrier. */
+  static adopt(address: string, client: WasmClient): SshMachine {
+    return new SshMachine(address, client, undefined);
+  }
+
   /** An exec channel; the target may force its own command. */
   exec(command: string, onData: (bytes: Uint8Array) => void, onClose: (error: string | null, status: number) => void): Promise<WasmExec> {
     return this.#client.exec(command, { onData, onClose });
@@ -144,6 +150,6 @@ export class SshMachine {
 
   close(): void {
     this.#client.close();
-    this.#carrier.close();
+    this.#carrier?.close();
   }
 }

@@ -141,14 +141,26 @@ func (s *Shell) newRunner(env map[string]string, cwd string) (*interp.Runner, er
 		// terminal gets a cooked reader (exec).
 		interp.StdIO(nil, crlf{s.tty}, crlf{s.tty}),
 		interp.Interactive(true),
+		// The interpreter's own `help` lists its builtins: this shell's lists its commands.
+		interp.CallHandler(func(_ context.Context, args []string) ([]string, error) {
+			if args[0] == "help" {
+				args = append([]string{ours + "help"}, args[1:]...)
+			}
+			return args, nil
+		}),
 		interp.ExecHandlers(func(interp.ExecHandlerFunc) interp.ExecHandlerFunc { return s.exec }),
 	}
 	opts = append(opts, s.fs.handlers()...)
 	return interp.New(opts...)
 }
 
+// ours marks a command name the interpreter has a builtin for, where this
+// shell's command runs instead (CallHandler): a NUL no typed name holds.
+const ours = "\x00"
+
 // exec runs one simple command that is not a builtin of the interpreter.
 func (s *Shell) exec(ctx context.Context, args []string) error {
+	args[0] = strings.TrimPrefix(args[0], ours)
 	hc := interp.HandlerCtx(ctx)
 	c, ok := commands[args[0]]
 	if !ok {

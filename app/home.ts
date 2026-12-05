@@ -6,7 +6,9 @@
 // a handle that says where the key is and holds none of it.
 //
 // Mods get `homeReader`: read only (docs/herdr-parity.md, 9). The app's SSH
-// and Settings get the AppHome itself, which also writes.
+// and Settings get the AppHome itself, which also writes under ~/.ssh. This
+// computer's shell (app/shell-host.ts) writes anywhere in the home but the
+// device key's two files, and keeps an empty folder as a path ending in `/`.
 
 /** The home's path, as `home()` gives it to mods. */
 export const HOME = "/home/herdr-chromeos";
@@ -29,8 +31,8 @@ export interface DeviceKeyFiles {
 export interface HomeStore {
   get(path: string): Promise<string | undefined>;
   paths(): Promise<string[]>;
-  /** Writes `text` if the file now holds `expected` (`undefined`: no file), in one transaction; false if it did not. */
-  swap(path: string, expected: string | undefined, text: string): Promise<boolean>;
+  /** Writes `text` (`undefined`: removes the file) if the file now holds `expected` (`undefined`: no file), in one transaction; false if it did not. */
+  swap(path: string, expected: string | undefined, text: string | undefined): Promise<boolean>;
 }
 
 export function memoryHomeStore(initial: Record<string, string> = {}): HomeStore & { files: Map<string, string> } {
@@ -41,7 +43,8 @@ export function memoryHomeStore(initial: Record<string, string> = {}): HomeStore
     paths: async () => [...files.keys()],
     swap: async (path, expected, text) => {
       if (files.get(path) !== expected) return false;
-      files.set(path, text);
+      if (text === undefined) files.delete(path);
+      else files.set(path, text);
       return true;
     },
   };
@@ -110,9 +113,46 @@ export class AppHome implements HomeReader {
 
   /** Every file's absolute path, the device key's two among them (for Include's patterns). */
   async files(): Promise<string[]> {
+    return (await this.entries()).filter((p) => !p.endsWith("/"));
+  }
+
+  /** As `files`, with each empty folder the shell made, as its path ending in `/`. */
+  async entries(): Promise<string[]> {
     const paths = new Set(await this.store.paths());
     if (this.device) for (const p of [DEVICE_KEY, DEVICE_KEY_PUB]) paths.add(p);
     return [...paths].sort();
+  }
+
+  /** This computer's shell only: which paths take a write there: the home's, not the device key's two. */
+  #shellWritable(path: string): string {
+    const full = homePath(path);
+    if (!full || full === HOME) throw new Error(`${path}: not a file in the app's home`);
+    if (full === DEVICE_KEY || full === DEVICE_KEY_PUB) throw new Error(`${path} is the device key's: the app makes it, and it cannot be written`);
+    return full;
+  }
+
+  /**
+   * This computer's shell: writes `text` (null: removes the file) if the
+   * file still holds `expected` (null: none), as writeTextFile does, anywhere
+   * in the home. A folder the file is in no longer needs its `/` marker.
+   */
+  async shellWrite(path: string, text: string | null, expected: string | null): Promise<void> {
+    const full = this.#shellWritable(path);
+    if (text !== null && new TextEncoder().encode(text).length > MAX_FILE) throw new Error("Text file exceeds 1 MiB");
+    if (!(await this.store.swap(full, expected ?? undefined, text ?? undefined))) throw new Error(CHANGED_OUTSIDE);
+    if (text === null) return;
+    for (let dir = full.slice(0, full.lastIndexOf("/")); dir.length > HOME.length; dir = dir.slice(0, dir.lastIndexOf("/"))) {
+      await this.store.swap(`${dir}/`, "", undefined);
+    }
+  }
+
+  /** This computer's shell: an empty folder, kept as its path ending in `/` until a file is in it. */
+  async mkdir(path: string): Promise<void> {
+    const full = this.#shellWritable(path);
+    const all = await this.store.paths();
+    if (all.some((p) => p.startsWith(`${full}/`))) return;
+    if (all.includes(full)) throw new Error(`${path}: a file is there`);
+    await this.store.swap(`${full}/`, undefined, "");
   }
 
   /** The app's SSH and Settings only. Which paths take a write: under `~/.ssh`, not the device key's two. */
