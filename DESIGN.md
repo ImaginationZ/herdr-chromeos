@@ -7,7 +7,9 @@ window, in an interface close to the Herdr app's: spaces, tabs, panes and an
 agents sidebar. Keep SSH private keys on the Chromebook, and let each target
 machine hold only its own authorized public key. Run in native Chrome on
 ChromeOS, without Linux (Crostini) or Android on the Chromebook, to save
-battery. Follow upstream as it evolves.
+battery: an idle Linux with its usual services costs about 1.6 W, about a
+quarter of the Chromebook's draw with the screen on (measured 2026-12-04:
+[docs/power.md](docs/power.md), *Owner checks*, 5). Follow upstream as it evolves.
 
 An Isolated Web App (IWA) is Chrome's signed application package. Its Direct
 Sockets API supplies raw TCP. A target machine is a machine whose terminals the
@@ -235,4 +237,4 @@ supports the install and networking path.
 | --- | --- |
 | Doriterm's client, SSH `ByteLink` to `hc connect` | The Herdr app's model on a laptop, nothing to run on the target machines. This is the initial design. |
 | Ovis UI and stock Ovis on each target over SSH | Ovis's chat view and approval UI matter. Needs Ovis on each target machine and HTTP and WebSocket carried over SSH. Explored in `ImaginationZ/ovis-chromeos`. |
-| Ovis or the Herdr app inside ChromeOS's Linux | Battery matters less than no development. Works today, but keeps the Linux VM and its services running. |
+| Ovis or the Herdr app inside ChromeOS's Linux | Battery matters less than no development. Works today, but keeps the Linux VM and its services running; about 1.6 W idle, measured ([docs/power.md](docs/power.md), *Owner checks*, 5). |

@@ -95,5 +95,67 @@ sleeps), so a sleep does not run down the 10-minute release.
 4. **Lid closed for an hour, then opened**: how long until the terminal
    works, and whether anything typed right away arrives once. The log's gap
    also shows the charge the sleep cost.
+5. **What Linux costs.** This tests the design's premise that running
+   without Linux saves battery (it does: results below, 2026-12-04). It is
+   measured on the ChromeOS side, since
+   `battery-log.ts` runs inside Linux and stops with it (and so does any
+   agent session in `crosbox`).
+
+   **Every round**: on battery, starting at 80% or less, Android apps and
+   spare tabs closed. Switch the state, wait 3 minutes, then in crosh
+   (Ctrl+Alt+T) run `battery_test 600` and leave the Chromebook untouched
+   for the 10 minutes, lid open (a closed lid sleeps it, and a sleeping
+   Chromebook suspends Linux too). Record the percentage used. Afterwards,
+   look in the notification center: if a notification arrived or the
+   screen woke, discard the round and run it again. Leave Google Play on:
+   turning it off deletes every Android app and its data.
+
+   **Rounds A and B** (Linux in the background), in the order A, B, A, B, A, B:
+   - Screen off but awake: press brightness down to the bottom, which turns
+     the backlight off without sleeping. The screen is the largest and
+     noisiest load, and the difference sought is in watts, which the
+     screen does not change.
+   - Airplane mode and Do not disturb on, so Android's push messages and
+     Chrome's sync do not wake anything. The app is closed.
+   - **A, Linux shut down**: right-click Terminal in the shelf, **Shut down
+     Linux**.
+   - **B, Linux running**: open Terminal to start Linux, then close its
+     window. Its usual services (`herdr-core`, `ovis-server`) run; no
+     agent, since this project runs agents on target machines.
+
+   **Rounds C1 and C2** (optional: a Linux terminal compared with the app;
+   A and B alone settle the premise), another day if need be, again from
+   80%:
+   - Screen on, automatic brightness off, one fixed brightness. Network
+     on, Do not disturb on, notifications off for Android apps that send
+     them (Settings, Apps, Manage your apps).
+   - The output comes from another target machine, not `crosbox`, which
+     C2 shuts down: there, `while :; do date; sleep 0.01; done`.
+   - **C1**: Linux running, that terminal followed over SSH in a Linux
+     terminal window.
+   - **C2**: Linux shut down, the same terminal followed in the app.
+
+   **Working it out**: the battery holds about 43 Wh (5.6 Ah at a
+   nominal 7.7 V; crosh reports its health as 84%), so watts = percentage
+   used / 100 x 43 x 6. A 60-second trial on 2026-12-04, screen on and
+   Linux running, used 0.25%: about 6.5 W. `battery_test` reports the
+   charge to 0.01% (its `cros_ec` permission errors are harmless), about
+   0.25 W over 10 minutes; three of each average out the gauge's noise. B minus A is what an idle
+   Linux costs; compare it with the Chromebook's usual draw with the screen
+   on (about 8-10 W). Under 5% of that: drop battery as the reason and
+   argue memory and fewer parts instead. Over 10%: the premise holds;
+   restore the claim with the figure. If B minus A is smaller than the
+   spread between the A rounds, Linux's cost cannot be told apart.
+   C2 against C1 compares the app with the alternative it replaces
+   (DESIGN.md, *Alternatives*).
+
+   Seen in `crosbox` on 2026-12-03, not a measurement: CPU 97% idle,
+   `herdr-core` averaging about 2% of a core over 3.6 days, the whole
+   Chromebook drawing about 10.6 W with the screen on and agents running.
 
 Results go here, with the date.
+
+**5, 2026-12-04**: an idle Linux costs about 1.6 W (1.59 W shut down,
+3.21 W running, the screen off), about a quarter of the 6.5 W with the
+screen on: the premise holds. The rounds and what Linux ran: fleet,
+`hosts/dragonfly/STATE.md`, layer 1, *What it costs in battery*.

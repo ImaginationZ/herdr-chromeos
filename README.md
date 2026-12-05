@@ -8,16 +8,19 @@ an Isolated Web App, with an SSH transport in place of Doriterm's relay.
 Doriterm was chosen over Ovis after tests in `crosbox` (2026-11-30;
 [DESIGN.md](DESIGN.md), *Why Doriterm*). The
 Chromebook holds the SSH keys and connects to each machine directly. The app uses ChromeOS's own browser and runs without Linux
-or Android on the Chromebook, which saves battery.
+or Android on the Chromebook, which saves battery: an idle Linux costs about
+1.6 W ([docs/power.md](docs/power.md), *Owner checks*, 5).
 
 - [Design](DESIGN.md)
 - [Execution plan](PLAN.md)
 
-Status (2026-11-30): native Chrome on the HP Elite Dragonfly installs a
-signed IWA whose Direct Sockets reach SSH; the whole app works end to end in
-automated tests in `crosbox`; it waits for its first run in native Chrome
-([docs/milestones.md](docs/milestones.md)). The Pixelbook Go is the eventual
-daily-use target.
+Status (2026-12-04): the app (0.3.0, Doriterm v0.1.35) runs in native
+Chrome on the HP Elite Dragonfly. It connects to `crosbox` and to `devbox`
+over Direct Sockets with its device key, shows the agents in the sidebar,
+takes typing and voice input, and keeps its key across updates. Still to
+confirm there: switching between the two machines, and recovery after lid
+close and a network change ([docs/milestones.md](docs/milestones.md), M3).
+The Pixelbook Go is the eventual daily-use target.
 
 ## Build and test
 
