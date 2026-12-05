@@ -310,6 +310,27 @@ export class AppWindow {
     this.feed = null;
   }
 
+  /**
+   * `reconnected` (window.rs:992-1009): the core's connection was lost and is
+   * back. Every machine's document is read again before anything is written
+   * to it, and the event feed is subscribed again on the next tick; the
+   * panes stay, and the page reattaches their terminals.
+   */
+  reconnected(): void {
+    for (const slot of this.documents.values()) {
+      slot.available = false;
+      slot.connected = false;
+      slot.readAttempted = false;
+      slot.pending = null;
+      slot.blocked = false;
+    }
+    this.feed?.close();
+    this.feed = null;
+    this.refresh = true;
+    this.terminalsChanged = true;
+    this.publish();
+  }
+
   /** Done when the commands and document rounds queued now have finished. */
   async idle(): Promise<void> {
     for (let i = 0; i < 20; i++) {

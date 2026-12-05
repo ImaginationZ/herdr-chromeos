@@ -4,6 +4,7 @@
 //   hc machine ls --json                                   machine.list
 //   hc machine add <target> [--via] [--name N] [--session S] [--temp] --json   machine.add
 //   hc machine rm <name> --json                            machine.rm
+//   hc machine login <name> --json                         machine.connect
 //   hc label <terminal> key=value...                       terminal.label
 // An error is `{"error":{kind,message,hint}}` with code 1, as `--json` prints
 // it; anything else answers code 2 and says it isn't available here.
@@ -18,7 +19,7 @@ export interface ExecResult {
 }
 
 const ok = (value: unknown): ExecResult => ({ code: 0, stdout: JSON.stringify(value) + "\n", stderr: "" });
-const usage = (args: string[]): ExecResult => ({ code: 2, stdout: "", stderr: `hc ${args.join(" ")}: not available in Herdr for ChromeOS (only machine ls, machine add, machine rm and label)\n` });
+const usage = (args: string[]): ExecResult => ({ code: 2, stdout: "", stderr: `hc ${args.join(" ")}: not available in Herdr for ChromeOS (only machine ls, machine add, machine rm, machine login and label)\n` });
 
 function flags(rest: string[]): { positional: string[]; named: Map<string, string | true>; json: boolean } {
   const positional: string[] = [];
@@ -52,6 +53,13 @@ export async function hc(core: Core, args: string[]): Promise<ExecResult> {
       const { positional } = flags(rest);
       if (!positional[0]) return { code: 2, stdout: "", stderr: "hc machine rm: a machine name is needed\n" };
       return ok(await core.call("machine.rm", { machine: positional[0] }));
+    }
+    if (verb === "machine" && sub === "login") {
+      // hc's login reconnects once the machine takes the key; the app's SSH has
+      // only the device key, so a login here is a reconnect (deviation 3).
+      const { positional } = flags(rest);
+      if (!positional[0]) return { code: 2, stdout: "", stderr: "hc machine login: a machine name is needed\n" };
+      return ok(await core.call("machine.connect", { machine: positional[0] }, 60_000));
     }
     if (verb === "label" && sub) {
       const labels: Record<string, string> = {};
