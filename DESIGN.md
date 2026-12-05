@@ -29,10 +29,15 @@ and could only come close to the Herdr app's. Now:
   (`defaults/layouts/main.json`), and the API they call (`defaults/herdr.d.ts`),
   implemented in its Rust (`src/model.rs`, `src/layout.rs`,
   `src/mirror_sync.rs`). Its mods draw with GPUI (`gpui-kit`), which no
-  browser runs, so this project ports them: a DOM view per mod, its logic
-  kept in the mod's own structure, and the `herdr.d.ts` API in TypeScript.
-  Each port records the herdr-app commit it matches, so an update is that
-  commit's diff, carried over.
+  browser runs. The mods, though, use a small part of it: about 20
+  components (`div`, `h_flex`, `v_flex`, `View`, `svg`, `Input`,
+  `Scrollbar` …) and builder methods that are mostly flexbox styles. So the
+  first choice is to run herdr-app's own mod sources on a DOM implementation
+  of that part and of `herdr.d.ts`, changing a mod only for a deviation; a
+  spike checks it (PLAN.md, M5, 3). Where that fails, a mod is ported by hand,
+  its logic kept in its own structure. Either way each mod records the
+  herdr-app commit it matches, so an update is that commit's diff, carried
+  over.
 - **The in-app core.** On a laptop the Herdr app talks to the laptop's core,
   and that core reaches other machines with `hc machine add`. The Chromebook
   has no core and no `ssh` command, so the app runs an in-app core: the part
