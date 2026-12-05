@@ -1,9 +1,9 @@
 // Port of herdr-core crates/herdr-core/src/events.rs at 0b968a2f4218
 // (hc 0.1.23): every fact change, in order, to anyone subscribed. A
 // subscriber that falls behind gets `missed` plus a fresh snapshot instead of
-// a backlog. The in-app core has no terminals of its own: its records are the
-// machines' mirrors. Plain and waiter sinks are not ported (no plain feeds,
-// no local waits).
+// a backlog. The in-app core's records are its own terminals (This
+// computer's, local.ts), then the machines' mirrors. Plain and waiter sinks
+// are not ported (no plain feeds; local waits live in local.ts).
 // herdr-core is Apache-2.0, by its authors; this port is part of herdr-chromeos.
 
 import type { JsonObject, Json } from "./rpc.ts";
@@ -73,11 +73,12 @@ export function sorted(mirror: Map<string, JsonObject>): [string, JsonObject][] 
   return [...mirror.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/** Terminals the filter matches: those mirrored from machines. */
+/** Terminals the filter matches: this core's own, then those mirrored from machines. */
 export function matching(core: Core, filter: Filter): JsonObject[] {
   if (!filter.wantsTerminals()) return [];
+  const here = core.local?.records() ?? [];
   const afar = filter.hereOnly ? [] : [...core.mirrors.values()].flatMap((m) => sorted(m).map(([, r]) => r));
-  return afar.filter((r) => filter.matches(r));
+  return [...here, ...afar].filter((r) => filter.matches(r));
 }
 
 export function snapshot(core: Core, filter: Filter): JsonObject {

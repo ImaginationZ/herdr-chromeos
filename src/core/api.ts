@@ -1,8 +1,9 @@
 // Port of herdr-core crates/herdr-core/src/api.rs at 0b968a2f4218 (hc 0.1.23):
-// the method table and the handlers a core with no terminals answers itself
-// (hello, server.status, terminal.list, events.subscribe, machine.*,
-// api.rs:194-264, 287-333, 606-827). Calls that name a machine never get here:
-// server.ts routes them first.
+// the method table and the handlers the in-app core answers itself (hello,
+// server.status, terminal.list, events.subscribe, machine.*, api.rs:194-264,
+// 287-333, 606-827), and the terminal methods for This computer's terminals
+// (local.ts). Calls that name a machine never get here: server.ts routes them
+// first.
 // herdr-core is Apache-2.0, by its authors; this port is part of herdr-chromeos.
 
 import { checkName, local, splitOnce } from "./addr.ts";
@@ -13,6 +14,7 @@ import { forget, keepUp, renameMirror, view, Dropped, type CallCtx } from "./rem
 import { dialed, forward } from "./remote/route.ts";
 import { Params, RpcError, isObject, q, type Json, type JsonObject } from "./rpc.ts";
 import { GENERATION, VERSION, sleep, type Core } from "./runtime.ts";
+import type { LocalTerminals } from "./local.ts";
 import type { Conn } from "./wire.ts";
 
 /**
@@ -94,6 +96,9 @@ export async function dispatch(call: Call, method: string, params: Json): Promis
     case "machine.rm":
       return machineRm(core, params);
     case "terminal.run":
+      if (core.local) return core.local.run(new Params(params));
+      new Params(params);
+      throw needsTarget(core);
     case "machine.exec":
     case "file.read":
     case "file.write":
@@ -101,34 +106,75 @@ export async function dispatch(call: Call, method: string, params: Json): Promis
       new Params(params);
       throw needsTarget(core);
     case "terminal.wait":
-      return localWait(core, params);
+      return localWait(call, params);
     default:
+      if (core.local && (METHODS as readonly string[]).includes(method)) return here(call, core.local, method, params);
       if ((METHODS as readonly string[]).includes(method)) return localTerminal(core, params);
       throw RpcError.unknownMethod(method);
   }
 }
 
-/** [hub] This core runs nothing itself: a call that would run here names a machine instead. */
+/** This computer's terminals (local.ts): the methods that name one. */
+async function here(call: Call, local: LocalTerminals, method: string, params: Json): Promise<Json> {
+  const p = new Params(params);
+  switch (method) {
+    case "terminal.get":
+      return local.get(p);
+    case "terminal.kill":
+      return local.kill(p);
+    case "terminal.rm":
+      return local.rm(p);
+    case "terminal.keep":
+      return local.keep(p);
+    case "terminal.label":
+      return local.label(p);
+    case "terminal.read":
+      return local.read(p);
+    case "terminal.send":
+      return local.send(p);
+    case "terminal.keys":
+      return local.keys(p);
+    case "terminal.interrupt":
+      return local.interrupt(p);
+    case "terminal.attach":
+      if (!call.conn) throw RpcError.new("needs_framed", "attach needs a framed connection", "send hello with framed: true first, or use `hc attach`");
+      return local.attach(call.conn, p);
+    case "terminal.put":
+      local.resolve(p.string("terminal"));
+      // [hub] No files on this computer but the app's home (docs/ssh-home.md).
+      throw RpcError.new("needs_target", "this computer takes no files into its terminals", "put files on a machine's terminal");
+  }
+  throw RpcError.unknownMethod(method);
+}
+
+/**
+ * [hub] This core runs no commands and keeps no files of its own: a call that
+ * would run here names a machine instead. With This computer's terminals
+ * (local.ts), only terminals run here.
+ */
 function needsTarget(core: Core): RpcError {
   const names = core.machines.map((m) => m.name);
   return RpcError.new(
     "needs_target",
-    "this core has no terminals or files of its own; name a machine with on",
+    core.local ? "this computer runs terminals only; name a machine with on" : "this core has no terminals or files of its own; name a machine with on",
     names.length ? `machines: ${names.join(", ")}` : "no machines yet: hc machine add <ssh-target>",
   );
 }
 
-/** `resolve` (api.rs:198-201) on a core with no terminals: the address is checked, then not found. */
-function resolve(core: Core, address: string): never {
+/** `resolve` (api.rs:198-201): a terminal here, by its address; without terminals here, checked, then not found. */
+function resolve(core: Core, address: string): string {
+  if (core.local) return core.local.resolve(address).record["address"] as string;
   const id = local(address, core.info.id, core.info.name);
   throw RpcError.new("not_found", `no terminal ${q(id)}`, "see `hc ls --all`");
 }
 
 function localTerminal(core: Core, params: Json): never {
   resolve(core, new Params(params).string("terminal"));
+  throw RpcError.internal("unreachable");
 }
 
-function localWait(core: Core, params: Json): never {
+async function localWait(call: Call, params: Json): Promise<Json> {
+  const { core } = call;
   const p = new Params(params);
   const terminal = p.optString("terminal");
   if (p.p["children"] !== undefined && p.p["children"] !== null) {
@@ -138,6 +184,17 @@ function localWait(core: Core, params: Json): never {
   }
   if (terminal === undefined) throw RpcError.invalidParams("give a terminal, or children");
   resolve(core, terminal);
+  const local = core.local!;
+  // An aborted wait gets no reply (server.ts `cancellation`).
+  const drop = call.ctx.drop;
+  if (!drop) return local.wait(p);
+  return Promise.race([
+    local.wait(p),
+    new Promise<never>((_, reject) => {
+      if (drop.aborted) reject(new Dropped("dropped"));
+      drop.addEventListener("abort", () => reject(new Dropped("dropped")), { once: true });
+    }),
+  ]);
 }
 
 function hello(core: Core, params: Json): JsonObject {
@@ -163,6 +220,7 @@ function hello(core: Core, params: Json): JsonObject {
 
 /** [hub] There is no process or holder; the zeros are true. */
 function serverStatus(core: Core): JsonObject {
+  const { live, finished } = core.local?.counts() ?? { live: 0, finished: 0 };
   return {
     core: { ...core.info },
     version: VERSION,
@@ -170,8 +228,8 @@ function serverStatus(core: Core): JsonObject {
     uptime_ms: Date.now() - core.started,
     holder: null,
     holders: [],
-    live: 0,
-    finished: 0,
+    live,
+    finished,
     installed_by: null,
     keeps_running_after_logout: null,
     logout_linger_user: null,
@@ -186,6 +244,14 @@ async function terminalList(call: Call, params: Json): Promise<JsonObject> {
   const machines = [...core.machines];
   const terminals: Json[] = [];
   let hidden = 0;
+  if (core.local) {
+    core.local.prune();
+    const mine = core.local.records().filter((r) => Object.entries(labels).every(([k, v]) => (r["labels"] as JsonObject)[k] === v));
+    for (const r of mine) {
+      if (all || r["state"] === "live") terminals.push(r);
+      else hidden += 1;
+    }
+  }
   // Each machine at once, each given a moment: a slow one never holds up the list.
   const asks = machines.map(async (m) => {
     const drop = new AbortController();
@@ -215,7 +281,7 @@ function eventsSubscribe(call: Call, params: Json): JsonObject {
   const address = (t: string): string => {
     const split = splitOnce(t);
     if (split && core.machines.some((x) => x.name === split[0])) return t;
-    resolve(core, t);
+    return resolve(core, t);
   };
   const t = p.optString("terminal");
   const c = p.optString("children_of");
