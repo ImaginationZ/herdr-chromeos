@@ -18,7 +18,8 @@ bundles carry none; a signed probe IWA's Direct Sockets reach `github.com:22`
 and `crosbox`'s sshd on `127.0.0.1:2223`. ChromeOS does not forward port
 2222. The update manifest path: 0.4.0 installed from the release's
 update manifest URL in `chrome://iwa-dev` (the owner, 2026-12-05); an update
-through it is not seen yet.
+through it is not seen yet. The same day 0.4.0 added `devbox` at
+`localhost:2223` through Add machine, with a new device key, and connected (the owner).
 
 ## M1.5: checks before building
 
