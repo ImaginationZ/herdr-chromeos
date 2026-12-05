@@ -4,9 +4,9 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
 
 - **App's home**: the files the app keeps as a home of its own, under
   `/home/herdr-chromeos` in IndexedDB: `~/.ssh/config`, `~/.ssh/known_hosts`
-  and the device key's two files ([ssh-home.md](ssh-home.md)). It is what
-  `home()` gives mods. Avoid *virtual filesystem* and *this computer's
-  home*: the app has no computer of its own (*This computer*).
+  and the device key's two files, and whatever the shell writes there
+  ([ssh-home.md](ssh-home.md)). It is what `home()` gives mods, and This
+  computer's files. Avoid *virtual filesystem*.
 - **Deviation**: a way the app differs from the Herdr app on purpose, listed
   in [herdr-parity.md](herdr-parity.md). Avoid *difference* or *gap* for
   one that is agreed.
@@ -14,8 +14,8 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
   as a non-extractable WebCrypto key (DESIGN.md, *Credentials*).
 - **In-app core**: the part of hc (herdr-core) that the app runs itself: it
   adds machines, holds an SSH connection to each and routes calls by
-  `machine/…`, and runs no terminals (the owner, 2026-12-04). It stands in
-  for a laptop's own core. Avoid *mini hc* and *hub*, except for a real hc
+  `machine/…`, and runs This computer's terminals, each in the app's shell
+  ([in-app-core.md](in-app-core.md)). It stands in for a laptop's own core. Avoid *mini hc* and *hub*, except for a real hc
   that adds other machines.
 - **Pin**: a host key kept by its fingerprint only, as 0.3.0 and version 2
   kept them before `~/.ssh/known_hosts`. On an update each becomes a *pin
@@ -27,5 +27,10 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
   mod's structure, matched to a recorded herdr-app commit.
 - **Target machine**: a machine whose terminals the app shows. It runs sshd
   and hc, and nothing else for this app.
+- **Shell**: the app's own shell (`go/shell/`), which each of This
+  computer's terminals runs: `ssh`, `hc machine`, `hc label`, `hc ls` and a
+  few file commands over the app's home. Avoid *login shell* for it: no
+  device shell runs.
 - **This computer**: the machine the Herdr app runs on, `null` in
-  herdr-app's API. The app has none (herdr-parity.md, *This computer*).
+  herdr-app's API. In the app it runs terminals only, in the shell; no agents
+  (herdr-parity.md, *This computer*).
