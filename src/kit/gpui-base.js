@@ -1,5 +1,5 @@
 // The "gpui-base" module the mods import, for the DOM: `h_flex`, `v_flex`,
-// `Button`, `Scrollbar` (horizontal), `ScrollHandle`, `InputState`, `Input` (api/gpui-kit.d.ts at
+// `Button`, `Scrollbar` (horizontal), `ScrollHandle`, `InputState`, `Input`, `TextView` (api/gpui-kit.d.ts at
 // herdr-app a5b0c75000d0, `declare module "gpui-base"`).
 
 import { config, element } from "./element.js";
@@ -10,6 +10,11 @@ export const h_flex = () => element("div").flex().flex_row().items_center();
 
 /** A column; children stretch across (no cross-axis alignment, styled.rs:113). */
 export const v_flex = () => element("div").flex().flex_col();
+
+/** `TextView.html(id, html)`: rich text from a small HTML subset (element.js htmlNodes); `.selectable(true)` to copy it. */
+export const TextView = {
+  html: (id, html) => element("textview", html).id(String(id)),
+};
 
 /** `Button.new(id)`: activation and focus, no styling of its own. */
 export const Button = { new: (id) => element("button").id(String(id)) };

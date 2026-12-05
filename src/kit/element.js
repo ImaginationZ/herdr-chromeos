@@ -158,6 +158,8 @@ class NativeElement {
     this.barMode = value;
     return this;
   }
+  /** TextView: the text can be selected and copied. */
+  selectable(on = true) { this.css.userSelect = on ? "text" : "none"; this.css.cursor ??= on ? "text" : undefined; return this; }
   viewport_from_layout() { return this; } // the bar measures its own box anyway (gpui-base.js Scrollbar)
   on_click(h) { return this.on("click", h); }
   on_mouse_down(button, h) { return this.on("mousedown", h, button); }
@@ -334,6 +336,7 @@ function build(el, copy, ctx) {
     if (!css.width) node.style.width = node.style.height = "1em";
   }
   if (el.kind === "image") node.src = `${config.assets}${el.arg}`;
+  if (el.kind === "textview") node.append(...htmlNodes(String(el.arg ?? "")));
   if (el.kind === "button") { node.setAttribute("role", "button"); node.tabIndex = 0; }
   if (el.kind === "input") {
     if (!css.display) Object.assign(node.style, { display: "flex", alignItems: "center" });
@@ -369,6 +372,27 @@ function build(el, copy, ctx) {
   const inner = { path, ellipsis: gkEllipsis ?? ctx.ellipsis };
   for (const kid of el.kids) node.append(build(kid, copy, inner));
   return node;
+}
+
+// TextView.html's markup, built node by node (Trusted Types admits no HTML
+// string): inline tags as they are, entities decoded, any other tag's text
+// kept without the tag. GPUI's TextView renders a small HTML subset too.
+const INLINE = new Set(["span", "b", "strong", "i", "em", "code", "u", "s", "small", "p", "div"]);
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
+const decode = (t) => t.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (all, e) =>
+  e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENTITIES[e.toLowerCase()] ?? all);
+function htmlNodes(html) {
+  const top = document.createDocumentFragment();
+  const stack = [top];
+  for (const m of html.matchAll(/<(\/?)([a-z0-9]+)[^>]*?(\/?)>|([^<]+)|</gi)) {
+    const parent = stack.at(-1);
+    if (m[4] !== undefined || m[0] === "<") parent.append(decode(m[4] ?? "<"));
+    else if (m[2].toLowerCase() === "br") parent.append(document.createElement("br"));
+    else if (!INLINE.has(m[2].toLowerCase())) continue;
+    else if (m[1]) { if (stack.length > 1) stack.pop(); }
+    else if (!m[3]) { const n = document.createElement(m[2].toLowerCase()); parent.append(n); stack.push(n); }
+  }
+  return [...top.childNodes];
 }
 
 // The text frame of a shared clock, set again at each step.
