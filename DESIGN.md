@@ -3,19 +3,65 @@
 ## Goal
 
 Work with the hc terminals and agents of several machines from one Chromebook
-window, in an interface close to the Herdr app's: spaces, tabs, panes and an
-agents sidebar. Keep SSH private keys on the Chromebook, and let each target
+window, with the Herdr app's behavior: its spaces, tabs, panes, agents
+sidebar, menus, Settings and Add machine, as the Herdr app does them, except
+where the Chromebook cannot (*The Herdr app's interface*). Keep SSH private keys on the Chromebook, and let each target
 machine hold only its own authorized public key. Run in native Chrome on
 ChromeOS, without Linux (Crostini) or Android on the Chromebook, to save
 battery: an idle Linux with its usual services costs about 1.6 W, about a
 quarter of the Chromebook's draw with the screen on (measured 2026-12-04:
-[docs/power.md](docs/power.md), *Owner checks*, 5). Follow upstream as it evolves.
+[docs/power.md](docs/power.md), *Owner checks*, 5). Follow the Herdr app and
+herdr-core as they evolve.
 
 An Isolated Web App (IWA) is Chrome's signed application package. Its Direct
 Sockets API supplies raw TCP. A target machine is a machine whose terminals the
 app shows. It runs sshd and hc (herdr-core), and nothing else for this app.
 
+## The Herdr app's interface
+
+Decided with the owner, 2026-12-04. Until then the app showed Doriterm's own
+interface, which follows its own product (its machine mesh, phones first)
+and could only come close to the Herdr app's. Now:
+
+- **The Herdr app is the specification.** Its interface is public
+  (`herdrdev/herdr-app`, Apache-2.0): mods in JavaScript
+  (`defaults/mods/`, `defaults/frame/`), the window's structure
+  (`defaults/layouts/main.json`), and the API they call (`defaults/herdr.d.ts`),
+  implemented in its Rust (`src/model.rs`, `src/layout.rs`,
+  `src/mirror_sync.rs`). Its mods draw with GPUI (`gpui-kit`), which no
+  browser runs, so this project ports them: a DOM view per mod, its logic
+  kept in the mod's own structure, and the `herdr.d.ts` API in TypeScript.
+  Each port records the herdr-app commit it matches, so an update is that
+  commit's diff, carried over.
+- **The in-app core.** On a laptop the Herdr app talks to the laptop's core,
+  and that core reaches other machines with `hc machine add`. The Chromebook
+  has no core and no `ssh` command, so the app runs an in-app core: the part
+  of hc that adds machines, holds a line to each and routes calls, streams and
+  events by `machine/…` (herdr-core `crates/herdr-core/src/remote.rs`,
+  `remote/`, `machines.rs`). Each line is an SSH connection with the device
+  key (*Credentials*). The in-app core runs no terminals of its own. It is
+  tested against a real hc acting as the same hub.
+- **This computer is left out.** herdr-app marks it as `null` (a space's
+  `machine`, `machines()`, `on` omitted). The in-app core has no `null`
+  machine, and what only this computer offers is cut at the API: the folder
+  and file pickers, `home()`, `appHome()`, `fonts()`, `watchFolder`,
+  `exec`, `readTextFile` or `writeTextFile` without `on`, and the
+  `~/.ssh/config` hosts Add machine lists. Each cut is a deviation, listed in
+  [docs/herdr-parity.md](docs/herdr-parity.md) with what the app does
+  instead; nothing differs from the Herdr app without an entry there.
+- **Doriterm supplies libraries, not the interface.** Kept: its hc client
+  (`packages/client`), protocol types and layout sync (`packages/protocol`)
+  and its ghostty terminal in WebAssembly. Its mesh, pairing, relay, vault,
+  push and its own screens are not used. If one base had to go, it would be
+  Doriterm (the owner, 2026-12-04): the protocol can be generated from
+  herdr-core's `schema/hc.openrpc.json`, the client is about 3,000 lines,
+  and herdr-core has a ghostty crate of its own.
+
 ### Why Doriterm
+
+Doriterm was chosen on 2026-11-30 for its client and its interface. Since
+2026-12-04 only its libraries are used (*The Herdr app's interface*). The
+reasons below still hold for the client.
 
 The owner leans to Doriterm over Ovis (2026-11-30). The Chromebook is a laptop
 and needs no chat view built for phones, and Doriterm is the closest to the
@@ -51,12 +97,17 @@ one main author (*Following upstream*); AGPL-3.0.
 
 ```text
 ChromeOS IWA
-  Doriterm web client (apps/web, packages/client)
-    → ByteLink implementation over SSH
-    → SSH client over Chrome Direct Sockets
+  the Herdr app's mods, ported to the DOM, over the herdr.d.ts API
+    → Doriterm's hc client (packages/client), one connection
+    → the in-app core: machine list, routing by machine/…
+    → per machine: SSH over Chrome Direct Sockets, with the device key
     → sshd on the target machine, an exec channel running `hc connect`
     → hc on that machine
 ```
+
+Until the ported interface is ready, Doriterm's `apps/web` stays the
+interface (M3 and earlier), with the in-app core in place of a single SSH
+link.
 
 - **The seam is Doriterm's `ByteLink`.** `packages/client` is a
   transport-agnostic hc client (`HcConnection.open(link)`) over a 4-method
@@ -73,11 +124,12 @@ ChromeOS IWA
 - **The app's own entry point.** It replaces the pairing and relay boot of
   `apps/web` with a machine list and SSH connections. Keep changes to
   Doriterm's code small and in a few places.
-- **Several machines.** Hold one connection per machine and map each to the
-  machine's identity in the interface. Bind each attach stream and request to
+- **Several machines.** The in-app core holds one SSH connection per machine,
+  as hc holds one line per machine it added, and the interface sees one core
+  with machines, as the Herdr app does. Bind each attach stream and request to
   its machine when it starts, so a later selection change cannot redirect it.
   Doriterm's own multi-machine view comes from its host mesh, which this app
-  does not run, so check how much of it carries over.
+  does not run.
 - **Layout.** The Herdr app keeps each machine's spaces, tabs and splits in
   that machine's core, shared by every connected screen. Prefer that shared
   layout over a layout of the app's own, if Doriterm can use it.
@@ -146,6 +198,21 @@ source control.
 Hardware-backed SSH keys and PIN-based unlock are separate evaluations.
 
 ## Following upstream
+
+Three upstreams, each followed at its own layer: the Herdr app for the
+interface and behavior, herdr-core for the in-app core and the protocol, and
+Doriterm for the client libraries. For the first two:
+
+- **The Herdr app.** Each ported mod and the `herdr.d.ts` layer name the
+  herdr-app commit they match ([docs/herdr-parity.md](docs/herdr-parity.md)).
+  To update, read herdr-app's diff from that commit, carry each change over or
+  record it as a deviation, and move the recorded commit.
+- **herdr-core.** The in-app core names the herdr-core version whose routing
+  it follows. Its tests run against that hc as a hub; a new hc release is
+  read for changes to `remote.rs`, `machines.rs` and the schema before the
+  version moves.
+
+The rest of this section is about Doriterm.
 
 Doriterm moves fast (about 2,100 commits in its first four weeks, nearly all
 by one author), so the app is built to take its changes cheaply, and to give
@@ -235,6 +302,9 @@ supports the install and networking path.
 
 | Approach | Use it when |
 | --- | --- |
-| Doriterm's client, SSH `ByteLink` to `hc connect` | The Herdr app's model on a laptop, nothing to run on the target machines. This is the initial design. |
+| The Herdr app's mods ported, Doriterm's client, the in-app core over SSH | The Herdr app's behavior matters, and the device key stays on the Chromebook. Chosen 2026-12-04. |
+| Doriterm's interface, SSH `ByteLink` to `hc connect` | Doriterm's own interface is enough. The initial design, until 2026-12-04. |
+| Doriterm's interface patched toward the Herdr app's | Never chosen: every Doriterm release would conflict with the patches, and a Herdr change would mean patching Doriterm again. |
+| One hub machine's hc adds the others (`hc machine add` there) | Little code, but the other machines trust the hub's SSH key, not the device key, and all of them go when the hub does. |
 | Ovis UI and stock Ovis on each target over SSH | Ovis's chat view and approval UI matter. Needs Ovis on each target machine and HTTP and WebSocket carried over SSH. Explored in `ImaginationZ/ovis-chromeos`. |
 | Ovis or the Herdr app inside ChromeOS's Linux | Battery matters less than no development. Works today, but keeps the Linux VM and its services running; about 1.6 W idle, measured ([docs/power.md](docs/power.md), *Owner checks*, 5). |
