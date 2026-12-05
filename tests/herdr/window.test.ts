@@ -130,13 +130,13 @@ describe("two screens over the in-app core with two machines", () => {
   const conns: HcConnection[] = [];
   const screens: { w: AppWindow; home: AppHome; overlays: [string, any][]; changed: string[] }[] = [];
 
-  async function screen() {
+  async function screen(hooks: { terminalRunning?(address: string): void } = {}) {
     const conn = await within(HcConnection.open(core.connect()), STEP, "hello");
     conns.push(conn);
     const home = new AppHome(memoryKeyValue());
     const overlays: [string, any][] = [];
     const changed: string[] = [];
-    const w = new AppWindow({ core: coreOver(conn), home, tickMs: 50, hooks: { openOverlay: (id, spec) => overlays.push([id, spec]), changed: (k) => changed.push(k), modJson: (n) => (["machine-add", "confirm", "sheet-side"].includes(n) ? { overlay: { kind: "dialog", width: 560 } } : null) } });
+    const w = new AppWindow({ core: coreOver(conn), home, tickMs: 50, hooks: { openOverlay: (id, spec) => overlays.push([id, spec]), changed: (k) => changed.push(k), modJson: (n) => (["machine-add", "confirm", "sheet-side"].includes(n) ? { overlay: { kind: "dialog", width: 560 } } : null), ...hooks } });
     const s = { w, home, overlays, changed };
     screens.push(s);
     w.start();
@@ -218,6 +218,18 @@ describe("two screens over the in-app core with two machines", () => {
     const rec = await a.w.core.call("terminal.get", { terminal: made.terminal });
     expect(rec.labels).toMatchObject({ "herdr.space": made.space.slice(3), "herdr.tab": made.tab.slice(3), "herdr.seen": "0" });
     await until(async () => (await a.w.core.call("terminal.get", { terminal: made.terminal })).labels.where === "work / 1", "where label");
+  });
+
+  test("each tick offers the terminals the core lists as running to the page, which reattaches its lost views (window.rs:2576-2579)", async () => {
+    const terminal = screens[0]!.w.value("panes")[0].terminal as string;
+    const running: string[] = [];
+    const c = await screen({ terminalRunning: (a) => running.push(a) });
+    await until(() => running.includes(terminal), "the terminal offered");
+    const n = running.filter((a) => a === terminal).length;
+    // Again on later ticks, not only when the list changes: a view whose attach failed is retried.
+    await until(() => running.filter((a) => a === terminal).length > n + 1, "offered again");
+    c.w.stop();
+    screens.splice(screens.indexOf(c), 1);
   });
 
   test("a new space follows the shown space's machine; tabs, splits and renames reach the other screen", async () => {

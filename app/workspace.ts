@@ -75,6 +75,7 @@ export async function startWindow(o: { core: AppCore; home: AppHome; questions: 
       changed: () => ws?.schedule(),
       drawn: (name, args) => ws!.drawn(name, args),
       modCommand: (m, c) => ws?.modCommand(m, c) ?? false,
+      terminalRunning: (address) => ws?.terminalRunning(address),
     },
   });
   await app.idle();
