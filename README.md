@@ -35,8 +35,9 @@ for newer versions and updates the app in place, keeping its data:
 
 1. In Chrome on ChromeOS, open `chrome://flags/#enable-isolated-web-app-dev-mode`
    and enable it, then restart Chrome.
-2. Open `chrome://web-app-internals`, and under *Isolated Web Apps*, install
-   from the update manifest URL
+2. Open `chrome://iwa-dev` (Chrome's Isolated Web App developer tools, which
+   moved there from `chrome://web-app-internals`), and install from the
+   update manifest URL
    `https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update.json`.
 3. Open Herdr. The welcome opens; its Add a machine adds the first machine.
    Add the device key's line, which Add machine shows, to that machine's
