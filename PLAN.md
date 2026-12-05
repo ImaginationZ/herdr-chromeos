@@ -1,8 +1,9 @@
 # Execution plan
 
 How the design in [DESIGN.md](DESIGN.md) is built, in order. Agreed with the
-owner on 2026-11-30. Work happens in the dev machine, the owner's environment on the
-HP Chromebook (notes: `hosts/laptop/`). Follow notes's rules there for anything
+owner on 2026-11-30. Work happened in the dev machine, the owner's environment on the
+HP Chromebook (notes: `hosts/laptop/`), and since 2026-12-04 in the dev machine, which
+took over its role (notes: `hosts/server/`). Follow notes's rules there for anything
 outside this repository: installs, sudo, and `STATE.md` updates.
 
 ## What upstream already gives us
@@ -155,17 +156,21 @@ DESIGN.md, *Following upstream*, says.
    `machine/…`; attach streams with credit, size negotiation and reattach;
    `doc.get` and `doc.set` on each machine, and its own documents (for
    example the machine order) in the app. Tested against a real hc as a hub,
-   with the dev machine and the dev machine as its machines. Doriterm's interface runs on
+   with two test machines (`go/cmd/testsshd`) as its machines. Doriterm's interface runs on
    it meanwhile, so this step is usable on its own: several machines, and
    connecting without the setup screen once a machine is saved.
 3. **The `herdr.d.ts` layer and the mods' UI kit.** Spaces, tabs, panes,
    agents, commands, theme, settings and keys over the in-app core, as
    herdr-app's Rust does them; the cuts for this computer return what
-   docs/herdr-parity.md says. First a spike: herdr-app's own `confirm` and
-   `sheet-tabs` sources, unchanged, drawn in Chromium by a DOM
-   implementation of the `gpui-kit` and `gpui-base` parts they import. If
-   it works, that implementation grows with each mod; if not, mods are
-   ported by hand.
+   docs/herdr-parity.md says. The spike passed (2026-12-04,
+   `tests/kit/`): herdr-app's own `confirm` and `sheet-tabs`, byte for byte
+   from `upstream/herdr-app`, render at their own sizes and send the right
+   commands in Chromium, under the IWA's policy, on a DOM implementation of
+   the part of `gpui-kit` they import (`src/kit/`, about 640 lines). So the
+   mods run unchanged; `src/kit/` grows with each mod, and the text
+   components (`Input`, `Editor`, `TextView`) are written for the DOM.
+   Still to check against a real herdr-app window: text truncation inside a
+   flex row.
 4. **The workspace.** `workspace-chrome`, `spaces`, `tabs`, `pane`,
    `agents`, `terminals-bar`, `workspace-status`, `menu`, `new-menu`,
    `confirm`, `toast`, `peek`, with Doriterm's ghostty terminal in the panes.

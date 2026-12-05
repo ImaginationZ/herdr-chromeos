@@ -29,13 +29,14 @@ The Pixelbook Go is the eventual daily-use target.
 ## Build and test
 
 In the dev machine (Go 1.26 through `go.mod`'s toolchain, bun, Node, Playwright's
-Chromium; notes `hosts/laptop/STATE.md`):
+Chromium; notes `hosts/server/STATE.md`):
 
 ```sh
 git submodule update --init
 npm install
 bun run test                          # the SSH layer and Doriterm's client, end to end
 bun run test:go                       # go/sshlink
+bun test tests/kit                    # herdr-app's mods on the DOM kit
 node scripts/build-iwa.mjs --test     # the test build in dist/iwa/
 bun tests/e2e/iwa.ts                  # the whole app in Chromium under the IWA's policy
 node scripts/build-iwa.mjs --sign     # the IWA: dist/herdr-chromeos-<version>.swbn
