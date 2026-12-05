@@ -25,7 +25,7 @@ import type { Node } from "./layout.ts";
 import * as LS from "./layout-sync.ts";
 import { View, capture, local, machineOf, qualify, replace, same } from "./mirror.ts";
 import { Slot, round, type Outcome } from "./mirror-sync.ts";
-import { Model, Tab, addresses, pane, spaceJson } from "./model.ts";
+import { Model, Tab, addresses, pane, spaceJson, type FolderInfo } from "./model.ts";
 import * as P from "./programs.ts";
 import * as S from "./settings.ts";
 import { Launch, readRecord, type Note } from "./notes.ts";
@@ -83,6 +83,30 @@ const DRAWN = new Set(["pane.go", "pane.resize", "terminal.select_all", "termina
 export const CUT = new Set(["layout.clone", "mod.clone", "app.feedback", "app.check_updates", "app.update_core", "app.update", "app.restart", "app.quit", "app.hide", "app.hide_others", "app.show_all", "window.close", "window.minimize", "window.maximize"]);
 
 const str = (v: unknown) => (typeof v === "string" ? v : null);
+
+/** What a terminal's folder last said about its repo, and what ran there then. */
+interface FolderCheck {
+  at: number;
+  cwd: string;
+  busy: boolean;
+  /** A repo, or git couldn't say (a machine unreachable): worth a look again. */
+  repo: boolean;
+}
+
+/** Changes made outside Herdr (a commit in another app): looked for this often, in repos, while the window is in front. */
+export const FOLDER_FALLBACK_MS = 60_000;
+
+/** An agent working, or a program other than the shell in front (an agent between turns isn't). */
+export function folderBusy(rec: Json): boolean {
+  const program = (k: string) => rec?.program?.[k] === true;
+  return rec?.status === "working" || !(program("shell") || program("agent"));
+}
+
+/** Whether to ask a terminal's folder for its repo and branch again (window.rs `recheck`). */
+export function folderRecheck(last: FolderCheck | undefined, cwd: string, busy: boolean, active: boolean, now: number): boolean {
+  if (!last) return true;
+  return last.cwd !== cwd || (last.busy && !busy) || (active && last.repo && now - last.at > FOLDER_FALLBACK_MS);
+}
 const arg = (a: Json, k: string): string | null => str(a?.[k]);
 const u64 = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
 const i64 = (v: unknown) => (typeof v === "number" && Number.isInteger(v) ? v : null);
@@ -206,6 +230,8 @@ export class AppWindow {
   changingTerminals = new Set<string>();
   checkingAdoptions = new Set<string>();
   checkingClosed = false;
+  /** What each terminal's folder last said about its repo (window.rs `FolderCheck`). */
+  foldersChecked = new Map<string, FolderCheck>();
   listedOnce = false;
   writtenView = "";
   private lines = new EventLines();
@@ -598,11 +624,97 @@ export class AppWindow {
     else if (listed) this.publish();
   }
 
-  /** The live folder each terminal reports (foreground, else its record). Git facts need folder_info: not yet. */
+  /**
+   * Reads each terminal's live folder, and its repo and branch (window.rs
+   * `track_folders`): the core's live folder of what runs there, else the
+   * record's. git runs on the terminal's machine (`machine.exec`, as
+   * mods.rs `run_remote`), once per machine and folder.
+   */
   private trackFolders(): void {
+    const todo = new Map<string, { on: string | null; cwd: string; addrs: string[] }>();
+    let moved = false;
     for (const [addr, rec] of this.live) {
       const cwd = str(rec.foreground?.cwd) ?? str(rec.cwd);
-      if (cwd) this.cwds.set(addr, cwd);
+      if (!cwd) continue;
+      const busy = folderBusy(rec);
+      const last = this.foldersChecked.get(addr);
+      if (folderRecheck(last, cwd, busy, this.windowState.active !== false, this.now())) {
+        moved ||= this.cwds.get(addr) !== cwd;
+        this.cwds.set(addr, cwd);
+        const repo = !last || last.cwd !== cwd || last.repo; // until git says otherwise
+        this.foldersChecked.set(addr, { at: this.now(), cwd, busy, repo });
+        const on = machineOf(addr);
+        const key = JSON.stringify([on, cwd]);
+        const t = todo.get(key) ?? { on, cwd, addrs: [] };
+        t.addrs.push(addr);
+        todo.set(key, t);
+      } else if (last) last.busy = busy;
+    }
+    for (const a of [...this.foldersChecked.keys()]) if (!this.live.has(a)) this.foldersChecked.delete(a);
+    for (const a of [...this.model.folderInfo.keys()]) if (!this.live.has(a)) this.model.folderInfo.delete(a);
+    // Refresh unnamed spaces when a terminal moves.
+    if (moved) this.save();
+    for (const { on, cwd, addrs } of todo.values()) {
+      void this.folderInfo(cwd, on).then(([info, repo]) => {
+        if (this.stopped) return;
+        let changed = false;
+        // Not one that moved on meanwhile: its own answer is coming.
+        for (const addr of addrs.filter((a) => this.cwds.get(a) === cwd)) {
+          const check = this.foldersChecked.get(addr);
+          if (check) check.repo = repo;
+          const had = this.model.folderInfo.get(addr);
+          if (!had || had.top !== info.top || had.branch !== info.branch) {
+            this.model.folderInfo.set(addr, info);
+            changed = true;
+          }
+        }
+        if (changed) this.publish();
+      });
+    }
+  }
+
+  /**
+   * The repo a folder is in, else the folder itself, and the branch; and
+   * whether it is a repo or git couldn't say (window.rs `folder_info`). This
+   * computer runs no git: its folders are their own.
+   */
+  private async folderInfo(cwd: string, on: string | null): Promise<[FolderInfo, boolean]> {
+    const none: FolderInfo = { top: cwd, branch: null };
+    if (on === null) return [none, false];
+    let v: Json;
+    try {
+      v = await this.core.call("machine.exec", { argv: ["git", "-C", cwd, "rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"], cwd: null, on, timeout: 30 }, 35_000);
+    } catch {
+      return [none, true];
+    }
+    const text = (k: string) => {
+      try {
+        return new TextDecoder().decode(Uint8Array.from(atob(str(v?.[k]) ?? ""), (c) => c.charCodeAt(0)));
+      } catch {
+        return "";
+      }
+    };
+    if (v?.timed_out === true || v?.code !== 0) {
+      // Only git's own "no" means no repo; a failed run, a repo without commits or one git won't read are asked again.
+      return [none, !text("stderr").toLowerCase().includes("not a git repository")];
+    }
+    const out = text("stdout").split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+    if (out.length !== 2) return [none, true];
+    const [top, head] = out as [string, string];
+    return [{ top, branch: head !== "HEAD" ? head : null }, true];
+  }
+
+  /** Live folders used for unnamed spaces; not restart state (window.rs `note_pane_folders`). */
+  private notePaneFolders(): void {
+    const panes: [string, string][] = [];
+    for (const c of this.model.tabs()) for (const n of L.terminals(c.root)) {
+      const a = L.terminalOf(n);
+      if (a !== null) panes.push([n.id, a]);
+    }
+    for (const p of [...this.model.paneFolders.keys()]) if (!panes.some(([id]) => id === p)) this.model.paneFolders.delete(p);
+    for (const [pane, addr] of panes) {
+      const cwd = this.cwds.get(addr);
+      if (cwd !== undefined) this.model.paneFolders.set(pane, cwd);
     }
   }
 
@@ -946,6 +1058,7 @@ export class AppWindow {
   }
 
   save(): void {
+    this.notePaneFolders();
     const state = LS.between(this.fileChrome, this.chrome);
     const text = JSON.stringify(state, null, 2) + "\n";
     if (this.home.read(`layouts/.state/${this.layoutName}.json`) !== text) this.home.put(`layouts/.state/${this.layoutName}.json`, text);

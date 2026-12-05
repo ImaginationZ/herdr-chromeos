@@ -11,7 +11,7 @@ import { AppHome, memoryKeyValue } from "../../src/herdr/apphome.ts";
 import { CoreError, coreOver, type Core } from "../../src/herdr/core.ts";
 import { hc } from "../../src/herdr/hc-cli.ts";
 import { Model, Tab } from "../../src/herdr/model.ts";
-import { AppWindow, adoptLayouts, adoptable, killTargets, newSpaceMachine, runFollowingFolder } from "../../src/herdr/window.ts";
+import { AppWindow, FOLDER_FALLBACK_MS, adoptLayouts, adoptable, folderBusy, folderRecheck, killTargets, newSpaceMachine, runFollowingFolder } from "../../src/herdr/window.ts";
 import { within } from "../support.ts";
 import { startMachines, type Machines } from "../core/machines-ssh.ts";
 
@@ -28,6 +28,28 @@ async function until<T>(probe: () => T | undefined | false | null | Promise<T | 
 }
 
 describe("window.rs tests", () => {
+  test("a folder is asked again only when its answer could have changed", () => {
+    const now = 1_000_000;
+    const checked = (busy: boolean, repo: boolean, ago: number) => ({ at: now - ago, cwd: "/src", busy, repo });
+    const later = FOLDER_FALLBACK_MS + 1_000;
+    expect(folderRecheck(undefined, "/src", false, false, now)).toBe(true); // never asked
+    expect(folderRecheck(checked(false, true, 0), "/src", false, true, now)).toBe(false); // nothing happened
+    expect(folderRecheck(checked(false, true, 0), "/elsewhere", false, false, now)).toBe(true); // it moved
+    expect(folderRecheck(checked(true, true, 0), "/src", false, false, now)).toBe(true); // a command or turn ended
+    expect(folderRecheck(checked(false, true, 0), "/src", true, true, now)).toBe(false); // one started
+    expect(folderRecheck(checked(false, true, later), "/src", false, true, now)).toBe(true); // a repo, a minute on, in front
+    expect(folderRecheck(checked(false, true, later), "/src", false, false, now)).toBe(false); // not while the window is behind
+    expect(folderRecheck(checked(false, false, later), "/src", false, true, now)).toBe(false); // not a repo: never on a timer
+  });
+
+  test("busy is an agent working or a program in front of the shell", () => {
+    const rec = (status: string, shell: boolean, agent: boolean) => ({ status, program: { shell, agent } });
+    expect(folderBusy(rec("working", false, true))).toBe(true);
+    expect(folderBusy(rec("done", false, true))).toBe(false);
+    expect(folderBusy(rec("", false, false))).toBe(true);
+    expect(folderBusy(rec("", true, false))).toBe(false);
+  });
+
   test("new spaces follow the person's active machine but keep explicit targets", () => {
     const model = new Model();
     expect(newSpaceMachine({}, true, model)).toBeNull();
@@ -218,6 +240,18 @@ describe("two screens over the in-app core with two machines", () => {
     const rec = await a.w.core.call("terminal.get", { terminal: made.terminal });
     expect(rec.labels).toMatchObject({ "herdr.space": made.space.slice(3), "herdr.tab": made.tab.slice(3), "herdr.seen": "0" });
     await until(async () => (await a.w.core.call("terminal.get", { terminal: made.terminal })).labels.where === "work / 1", "where label");
+  });
+
+  test("an unnamed space is called after its first terminal's checkout, as git says on its machine", async () => {
+    const a = screens[0]!;
+    const repo = Bun.spawnSync(["git", "-C", import.meta.dir, "rev-parse", "--show-toplevel"]).stdout.toString().trim();
+    const made = await a.w.run("space.new", { machine: "m1", folder: `${repo}/tests/herdr` });
+    expect(made.error).toBeUndefined();
+    const name = repo.split("/").at(-1);
+    await until(() => a.w.value("spaces")?.find((s: any) => s.id === made.space)?.name === name, `the space called ${name}`);
+    await until(async () => (await a.w.core.call("terminal.get", { terminal: made.terminal })).labels.where === `${name} / 1`, "where label");
+    await a.w.run("space.close", { id: made.space, confirmed: true });
+    await a.w.idle();
   });
 
   test("a new space follows the shown space's machine; tabs, splits and renames reach the other screen", async () => {
