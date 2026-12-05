@@ -1,9 +1,29 @@
 // The "gpui-base" module the mods import, for the DOM: `h_flex`, `v_flex`,
-// `Button`, `Scrollbar` (horizontal and vertical), `ScrollHandle`, `InputState`, `Input`, `TextareaState`, `Textarea`, `Popup`, `TextView` (api/gpui-kit.d.ts at
-// herdr-app a5b0c75000d0, `declare module "gpui-base"`).
+// `Button`, `Scrollbar` (horizontal and vertical), `ScrollHandle`, `InputState`, `Input`, `TextareaState`, `Textarea`, `Popup`, `TextView`,
+// `v_virtual_list`, and the read-only `EditorState` and `Editor` (src/kit/editor.js)
+// (api/gpui-kit.d.ts at herdr-app a5b0c75000d0, `declare module "gpui-base"`).
 
 import { config, element } from "./element.js";
 import { currentCopy, currentPhase, within } from "./host.js";
+import { EditorState, EditorView } from "./editor.js";
+
+export { EditorState };
+
+/** `Editor.new(state)`: the frame around an EditorState's code; style it like any element. */
+export const Editor = { new: (state) => {
+  if (!(state instanceof EditorView)) throw new Error("Editor.new(state): state is an EditorState");
+  if (state.released) throw new Error("Editor.new(state): the state was released");
+  return element("editor", state);
+} };
+
+/**
+ * `v_virtual_list(id, item_count, item_sizes, get_key, render)`: a vertical
+ * scroll area that builds only the items on screen (element.js virtualList).
+ */
+export function v_virtual_list(id, item_count, item_sizes, get_key, render) {
+  if (typeof get_key !== "function" || typeof render !== "function") throw new Error("v_virtual_list(id, item_count, item_sizes, get_key, render)");
+  return element("vlist", { count: item_count, sizes: item_sizes, key: get_key, render }).id(String(id)).overflow_y_scroll();
+}
 
 /** A row with its children centered on the cross axis (vendor/gpui-kit/crates/base/src/styled.rs:105). */
 export const h_flex = () => element("div").flex().flex_row().items_center();

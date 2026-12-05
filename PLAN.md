@@ -268,6 +268,21 @@ DESIGN.md, *Following upstream*, says.
    the fonts' OFL). Not yet: what docs/herdr-parity.md, *The window*, lists
    for the frames.
 6. **The rest of the mods**, in the order the parity list gives.
+   In (2026-12-05, branch `herdr-panels`): herdr-app's `files`, `changes`
+   and `worktree`, unchanged and with no patch. Files and Changes open in
+   the layout's `panel` from the tab row's buttons, `layout.select` and the
+   welcome's page 3. `worktree` opens from the space menu and `new-menu`
+   and reads `worktrees.directory` from `appHome()`. Every git, sh and file
+   read goes to the space's machine with `on`. For them the kit gained a
+   read-only `Editor` with a tokenizer that names what syntect's grammars
+   name (`src/kit/editor.js`, `syntax.js`) and `v_virtual_list`. It also
+   keeps three of herdr-shell's runtime rules: QuickJS's `localeCompare`,
+   a host call's await resuming as its copy, and text that keeps its
+   spaces. `agents` and `new-menu` were checked with a program that
+   reports its status over OSC 7501. Tests: `tests/herdr/panels.test.ts`
+   on a testsshd machine with a git repository, `tests/kit/syntax.test.ts`,
+   the kit's probes, and `tests/e2e/iwa.ts` step 3c. Not yet: what
+   docs/herdr-parity.md, *The panels*, lists, and a real coding agent.
 7. **The app's SSH as OpenSSH** (DESIGN.md, *Credentials*; with step 5, as
    Add machine needs it): the app's home with `.ssh/config`,
    `known_hosts` and the device key's handle files; target resolution;

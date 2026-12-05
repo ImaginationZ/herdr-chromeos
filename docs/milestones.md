@@ -276,3 +276,55 @@ installed on the Dragonfly). herdr-app's own frames run in the window on
 shows it on a first install, over the window with 0.3.0's machine; its ×
 or Escape closes it for good. **On a first run** the welcome opens, and its
 second page's Add a machine opens Add machine.
+
+### Step 6: the panels, worktree, agents and new-menu
+
+Automated, 2026-12-05, in `devbox` (branch `herdr-panels`, not yet
+installed on the Dragonfly). herdr-app's `files`, `changes` and `worktree`
+run unchanged, with no patch (docs/herdr-parity.md, *The panels*).
+
+- `bun run test`: 255 tests in 22 files pass.
+- `bun test tests/kit tests/herdr tests/workspace`: 148 tests in 12 files
+  pass. `tests/herdr/panels.test.ts` adds 13 on a testsshd machine whose
+  home holds a git repository with a change, a deletion and a new file
+  (`tests/herdr/fixtures/proj.sh`):
+  - Files' tree with folders first, git marks M and A, and the 368 px
+    panel.
+  - Its read-only viewer, with the mod's six syntax colors, the terminal
+    font and numbered lines.
+  - Changes' three files, `+7 −5`, and old.txt's diff opened first.
+  - main.js's 16 diff rows in `v_virtual_list`, in red and green.
+  - A 400-line diff, drawn on screen only, that scrolls to its end.
+  - Commit: git's refusal with no identity, then a commit on the machine.
+  - worktree's New from the space menu, with `worktrees.directory` from
+    `appHome()`. The checkout, its branch and a space there.
+  - worktree's Open: two checkouts, a filter, and Enter shows the space.
+  - worktree's Remove: the space closed, the checkout deleted, the branch
+    kept, and the main checkout refused.
+  - `new-menu`: the machine's agents, from its login shell.
+  - A stand-in for Claude Code that reports over OSC 7501: Working with
+    the spinner, then Needs you with its tab's dot, and the `agents` sort
+    menu.
+  - The welcome's page 3: the panels picked are the tab row's buttons, and
+    one turned on shows.
+
+  `tests/kit/syntax.test.ts` (9) checks the tokenizer's names on a file per
+  language family against the Herdr app's viewer. The kit's probes add
+  `v_virtual_list`, the read-only `Editor`, and the runtime rules
+  (`localeCompare`, an await resuming as its copy, kept spaces).
+- `node scripts/csp-check.mjs dist/iwa`: no findings.
+- `bun tests/e2e/iwa.ts`: ten steps pass, with no CSP or Trusted Types
+  violation. Step 5 is new (iwa.ts 3c). It puts the repository on the first
+  machine, and the shell cds into it. Files lists the folder and opens
+  src/main.js. Changes shows its diff. New worktree from `new-menu` makes a
+  checkout in `~/.herdr/worktrees` and a space there.
+- The Herdr app 0.1.20 in its reference container (docs/reference.md),
+  compared by sight on the same files (`dist/reference/s6-ref-*.png` and
+  `s6-syn-*.png`; ours in `dist/herdr-e2e-shots/s6-*.png` and
+  `dist/e2e-shots/3c-*.png`). The tree, the viewer's gutter and rows, the
+  diff and the dialogs match. The image has no git, so there git's answers
+  came from a stand-in in copies of the mods.
+
+**What the owner sees:** the tab row's Files and Changes buttons open the
+panels beside the terminals, for the focused pane's folder on its machine.
+The space menu and `+` offer New worktree and Open worktree.
