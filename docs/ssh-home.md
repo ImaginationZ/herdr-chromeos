@@ -135,7 +135,7 @@ the key. A pin for a name the file already has a line for is not moved.
   so it gets a `Host` (for example `Host devbox`) and the in-app core keeps
   it by that alias. No question, and Add machine does not open.
   localStorage's entries stay where they are and are read no more.
-- **From version 2** (fbd586f: the core's machines and the pins in the
+- **From version 2** (e4899ed: the core's machines and the pins in the
   core's store, IndexedDB version 2): the database becomes version 3, the
   core's store stays as it is, `known-hosts` included. The pins move to
   known_hosts. The machines keep their `ssh://user@host:port` targets,
