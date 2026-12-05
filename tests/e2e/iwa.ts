@@ -6,11 +6,15 @@
 // The app's device key is authorized the way the owner does it: its line,
 // read from the setup screen, appended to testsshd's authorized_keys.
 //
-// Steps: the first run; a relaunch with no setup screen; a second machine
-// from Add machine, each terminal on its own machine; both connections let
-// go while hidden and back when shown; a machine that stops accepting the
-// key (its line, Try again); and an update from 0.3.0's saved
-// data (one machine and its pin in localStorage, the key in IndexedDB v1).
+// Steps: the first run, its machine written as a Host in the app's
+// ~/.ssh/config and its host key in ~/.ssh/known_hosts; a relaunch with no
+// setup screen; a second machine from Add machine, a Host of its own, each
+// terminal on its own machine; both connections let go while hidden and
+// back when shown; a machine that stops accepting the key (its line, Try
+// again); an update from 0.3.0's saved data (one machine and its pin in
+// localStorage, the key in IndexedDB v1); and an update from version 2's
+// (fbd586f: the machine and its pin in the core's store). Neither update
+// asks about a host key: the pins move to known_hosts.
 //
 //   node scripts/build-iwa.mjs --test && bun tests/e2e/iwa.ts [--headed] [--shot <png>]
 //
@@ -19,7 +23,7 @@
 import { appendFile, readFile, writeFile } from "node:fs/promises";
 import type { Page } from "playwright";
 import { startTestSshd, splitAddress, type Fixture } from "../support.ts";
-import { log, openApp, savedCore, setHidden, setupAsked, startRig, STEP, watch, watchSetup } from "./harness.ts";
+import { knownName, log, openApp, savedCore, setHidden, setupAsked, startRig, STEP, watch, watchSetup } from "./harness.ts";
 
 const argv = process.argv.slice(2);
 const shot = argv.includes("--shot") ? argv[argv.indexOf("--shot") + 1] : undefined;
@@ -72,9 +76,19 @@ try {
   await openApp(rig, page, "e2e-one");
   await shows(page, "e2e-one", one.marker);
   let saved = await savedCore(page);
-  if (saved.pins[rig.sshd.address]?.fingerprint !== rig.sshd.fingerprint) problems.push("the host key was not pinned in the core's store");
-  if (saved.machines.length !== 1) problems.push(`after the first run ${saved.machines.length} machines saved, want 1`);
-  step("first run: setup, the host key confirmed once, Doriterm shows the machine's terminal");
+  const [h1, p1] = splitAddress(rig.sshd.address);
+  if (!new RegExp(`^\\[${h1!.replace(/\./g, "\\.")}\\]:${p1} ssh-ed25519 AAAA\\S+$`, "m").test(saved.knownHosts)) problems.push(`known_hosts after the first run: ${saved.knownHosts}`);
+  if (saved.config !== `Host ${h1}\n  HostName ${h1}\n  User tester\n  Port ${p1}\n`) problems.push(`~/.ssh/config after the first run: ${JSON.stringify(saved.config)}`);
+  if (saved.machines.length !== 1 || saved.machines[0]?.target !== h1) problems.push(`after the first run the machines are ${JSON.stringify(saved.machines)}`);
+  const files = await page.evaluate(async () => {
+    const home = Reflect.get(window, "herdrHome") as { readTextFile(p: string): Promise<string | null>; writeTextFile?: unknown };
+    return { pub: await home.readTextFile("~/.ssh/id_ed25519.pub"), handle: await home.readTextFile("~/.ssh/id_ed25519"), writes: typeof home.writeTextFile };
+  });
+  const shownLine = (await readFile(rig.sshd.authorizedKeys, "utf8")).trim().split("\n").at(-1)!;
+  if (files.pub !== `${shownLine}\n`) problems.push(`~/.ssh/id_ed25519.pub is ${JSON.stringify(files.pub)}`);
+  if (!files.handle?.includes("a handle, not a key") || /PRIVATE KEY/.test(files.handle)) problems.push(`~/.ssh/id_ed25519 reads ${JSON.stringify(files.handle)}`);
+  if (files.writes !== "undefined") problems.push("the home's reader can write");
+  step("first run: setup, the host key confirmed once and in known_hosts, a Host written, Doriterm shows the machine's terminal");
 
   // 2. A relaunch: no setup screen, the same key (the only one authorized), the terminal again.
   const line = (await readFile(rig.sshd.authorizedKeys, "utf8")).trim().split("\n").at(-1)!;
@@ -103,8 +117,12 @@ try {
   if ((await typed(one)).includes(two.marker) || (await typed(two)).includes(one.marker)) problems.push("a marker reached the other machine");
   saved = await savedCore(page);
   if (saved.machines.length !== 2) problems.push(`with two machines ${saved.machines.length} saved, want 2`);
+  const alias2 = `${host}-2`;
+  if (!saved.config.includes(`\nHost ${alias2}\n  HostName ${host}\n  User tester\n  Port ${port}\n`)) problems.push(`~/.ssh/config with two machines: ${JSON.stringify(saved.config)}`);
+  if (!saved.machines.some((m) => m.name === alias2 && m.target === alias2)) problems.push(`the second machine is not ${alias2}: ${JSON.stringify(saved.machines)}`);
+  if (!saved.knownHosts.includes(`${knownName(f2.address)} ssh-ed25519 `)) problems.push("the second machine's key is not in known_hosts");
   if (shot) await page.screenshot({ path: shot });
-  step(`two machines: ${saved.machines.map((m) => m.name).join(", ")}, each terminal drawn from its own`);
+  step(`two machines: ${saved.machines.map((m) => m.name).join(", ")}, each a Host, each terminal drawn from its own`);
 
   // 4. Hidden for long: both machines' connections are let go, and come back when shown.
   await page.goto(`${rig.origin}/?relay=${encodeURIComponent(rig.relayUrl)}&hiddenReleaseMs=1500`);
@@ -175,17 +193,78 @@ try {
   if ((await setupAsked(old)) !== 0) problems.push("the update showed the setup screen");
   if (await old.getByRole("dialog").count()) problems.push("the update asked about the pinned host key");
   const migrated = await savedCore(old);
-  if (migrated.version !== 2 || !migrated.key) problems.push(`after the update: database version ${migrated.version}, key kept ${migrated.key}`);
-  if (migrated.machines.length !== 1 || migrated.machines[0]?.target !== `ssh://tester@${f3.address}`) problems.push(`after the update the machines are ${JSON.stringify(migrated.machines)}`);
-  if (migrated.pins[f3.address]?.fingerprint !== f3.fingerprint) problems.push("after the update the pin is not in the core's store");
+  if (migrated.version !== 3 || !migrated.key) problems.push(`after the update: database version ${migrated.version}, key kept ${migrated.key}`);
+  if (migrated.machines.length !== 1 || migrated.machines[0]?.target !== h3) problems.push(`after the update the machines are ${JSON.stringify(migrated.machines)}`);
+  if (!migrated.config.startsWith(`Host ${h3}\n`)) problems.push(`after the update ~/.ssh/config is ${JSON.stringify(migrated.config)}`);
+  // The pin moved in as a comment line, then became the full key on the first connection.
+  if (!new RegExp(`^${knownName(f3.address).replace(/[.[\]]/g, "\\$&")} ssh-ed25519 AAAA`, "m").test(migrated.knownHosts) || /^# herdr-chromeos-pin /m.test(migrated.knownHosts))
+    problems.push(`after the update known_hosts is ${JSON.stringify(migrated.knownHosts)}`);
   await old.reload();
   await shows(old, "e2e-old", three.marker);
   if ((await setupAsked(old)) !== 0) problems.push("a relaunch after the update showed the setup screen");
   if ((await savedCore(old)).machines.length !== 1) problems.push("a relaunch after the update added the machine again");
-  step("update from 0.3.0: the machine, its pin and the key carried over, no setup screen");
+  step("update from 0.3.0: the machine (now a Host), its pin (now in known_hosts) and the key carried over, no question");
   await context.close();
 
-  for (const t of [one, two, three]) {
+  // 7. An update from version 2 (fbd586f): the core's machines and pins in IndexedDB v2, no ~/.ssh yet.
+  const f4 = await newSshd();
+  const four = await terminal(f4, "e2e-v2");
+  const status = await four.fx.hc.call("server.status", {}, { timeoutMs: STEP });
+  const v2 = await rig.browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const mid = await v2.newPage();
+  watch(mid, problems);
+  await mid.goto(`${rig.origin}/herdr/build.json`);
+  const midLine = await mid.evaluate(
+    async ({ address, fingerprint, id, host }) => {
+      // fbd586f's storage, as it wrote it (app/store.ts and app/boot.ts at fbd586f).
+      const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"])) as CryptoKeyPair;
+      const machine = { name: "e2e-v2-box", target: `ssh://tester@${address}`, via: false, temporary: false, session: null, id, host, version: "", keeps_running_after_logout: null, logout_linger_user: null };
+      await new Promise<void>((resolve, reject) => {
+        const r = indexedDB.open("herdr-chromeos", 2);
+        r.onupgradeneeded = () => {
+          r.result.createObjectStore("keys");
+          r.result.createObjectStore("core");
+        };
+        r.onerror = () => reject(r.error);
+        r.onsuccess = () => {
+          const tx = r.result.transaction(["keys", "core"], "readwrite");
+          tx.objectStore("keys").put(pair, "device-key");
+          const core = tx.objectStore("core");
+          core.put({ id: "0123456789abcdef0123456789abcdef", name: "chromebook" }, "identity");
+          core.put([machine], "machines");
+          core.put({ [address]: { type: "ssh-ed25519", fingerprint } }, "known-hosts");
+          core.put(true, "migrated-from-0.3");
+          tx.oncomplete = () => (r.result.close(), resolve());
+          tx.onerror = () => reject(tx.error);
+        };
+      });
+      const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+      const str = (b: Uint8Array) => new Uint8Array([(b.length >>> 24) & 255, (b.length >>> 16) & 255, (b.length >>> 8) & 255, b.length & 255, ...b]);
+      const wire = new Uint8Array([...str(new TextEncoder().encode("ssh-ed25519")), ...str(raw)]);
+      return `ssh-ed25519 ${btoa(String.fromCharCode(...wire))} herdr-chromeos`;
+    },
+    { address: f4.address, fingerprint: f4.fingerprint, id: String(status.core.id), host: String(status.core.name) },
+  );
+  await appendFile(f4.authorizedKeys, `${midLine}\n`);
+  await watchSetup(mid);
+  await mid.goto(`${rig.origin}/?relay=${encodeURIComponent(rig.relayUrl)}`);
+  await shows(mid, "e2e-v2", four.marker);
+  if ((await setupAsked(mid)) !== 0) problems.push("the update from version 2 showed the setup screen");
+  if (await mid.getByRole("dialog").count()) problems.push("the update from version 2 asked about the pinned host key");
+  const fromV2 = await savedCore(mid);
+  if (fromV2.version !== 3 || !fromV2.key) problems.push(`after the update from version 2: database version ${fromV2.version}, key kept ${fromV2.key}`);
+  if (fromV2.machines.length !== 1 || fromV2.machines[0]?.target !== `ssh://tester@${f4.address}`) problems.push(`after the update from version 2 the machines are ${JSON.stringify(fromV2.machines)}`);
+  if (fromV2.pins[f4.address]?.fingerprint !== f4.fingerprint) problems.push("the update from version 2 lost the core store's pin");
+  if (!fromV2.knownHosts.includes(`\n${knownName(f4.address)} ssh-ed25519 AAAA`) || /^# herdr-chromeos-pin /m.test(fromV2.knownHosts))
+    problems.push(`after the update from version 2 known_hosts is ${JSON.stringify(fromV2.knownHosts)}`);
+  await mid.reload();
+  await shows(mid, "e2e-v2", four.marker);
+  if (await mid.getByRole("dialog").count()) problems.push("a relaunch after the update from version 2 asked about the host key");
+  if ((await savedCore(mid)).knownHosts !== fromV2.knownHosts) problems.push("a relaunch after the update from version 2 changed known_hosts");
+  step("update from version 2 (fbd586f): the machine, its pin (now in known_hosts) and the key carried over, no question");
+  await v2.close();
+
+  for (const t of [one, two, three, four]) {
     await t.fx.hc.call("terminal.kill", { terminal: t.term.address }, { timeoutMs: STEP }).catch(() => {});
     t.fx.close();
   }
