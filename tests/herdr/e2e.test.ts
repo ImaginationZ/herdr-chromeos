@@ -25,7 +25,7 @@ const STEP = 20_000;
 const SHOTS = process.env.SPIKE_SHOTS ?? join(import.meta.dir, "../../dist/herdr-e2e-shots");
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
-  ".svg": "image/svg+xml", ".png": "image/png", ".ttf": "font/ttf",
+  ".svg": "image/svg+xml", ".png": "image/png", ".ttf": "font/ttf", ".wasm": "application/wasm",
 };
 
 let ms: Machines;
@@ -113,17 +113,22 @@ async function until<T>(probe: () => Promise<T | undefined | false | null>, what
   }
 }
 const documentOf = async (machine: string) => (await node.call("doc.get", { name: "herdr-app", on: machine })).value;
+const box = async (page: Page, sel: string) => (await page.locator(sel).first().boundingBox())!;
+const panesOf = (page: Page) => e2e(page, "s.herdr.panes()") as Promise<any[]>;
+const screenText = (page: Page, t: string) => e2e(page, `s.screenText(${JSON.stringify(t)})`) as Promise<string | null>;
+/** Deviation 2: nothing on screen names this computer. */
+const noThisComputer = async (page: Page) => expect(await page.evaluate(() => document.body.innerText)).not.toMatch(/this computer/i);
 
 beforeAll(async () => {
   mkdirSync(SHOTS, { recursive: true });
   const dir = await buildE2e();
   ms = await startMachines();
-  core = await startCore({ storage: memoryStorage(), openLink: ms.openLink, name: "Test Chromebook", log: () => {} });
+  core = await startCore({ storage: memoryStorage(), openLink: ms.openLink, name: "herdr-chromeos", log: () => {} });
   nodeConn = await within(HcConnection.open(core.connect()), STEP, "hello");
   node = coreOver(nodeConn);
   server = serve(dir);
   browser = await chromium.launch({ args: LAUNCH_ARGS });
-}, 90_000);
+}, 120_000);
 afterAll(async () => {
   await browser?.close();
   server?.stop(true);
@@ -132,14 +137,19 @@ afterAll(async () => {
   await ms?.stop();
 });
 
-describe("two screens with herdr-app's mods over the in-app core", () => {
+describe("the main layout with herdr-app's mods over the in-app core, on two screens", () => {
   let a: Page;
   let b: Page;
   let space = "";
   let first = "";
+  let term = "";
 
   test("hc machine add from the module: both machines show in sheet-side's machines menu", async () => {
     a = await screen();
+    // No space yet: the tab area says how to make one.
+    await a.waitForSelector('[data-empty="no-space"]', { timeout: STEP });
+    expect(await a.locator('[data-empty="no-space"]').innerText()).toContain("No space open");
+    expect(await a.locator('[data-empty="no-space"]').innerText()).toContain("Ctrl ⇧ N");
     for (const [f, name] of [[ms.fixtures[0], "m1"], [ms.fixtures[1], "m2"]] as const) {
       const r = await e2e(a, `s.herdr.hc(["machine", "add", ${JSON.stringify(f.address)}, "--name", "${name}", "--json"])`);
       expect(r.code).toBe(0);
@@ -152,11 +162,13 @@ describe("two screens with herdr-app's mods over the in-app core", () => {
     const menu = a.locator(`[data-overlay="${ask[0]}"]`);
     await until(async () => (await menu.innerText()).includes("m2"), "the menu lists m2");
     expect(await menu.innerText()).toContain("m1");
+    await noThisComputer(a);
+    await a.screenshot({ path: join(SHOTS, "machines-menu.png") });
     await e2e(a, `s.herdr.closeOverlay(${JSON.stringify(ask[0])})`);
     expect(await e2e(a, "s.overlays()")).toEqual([]);
   }, 60_000);
 
-  test("space.new on m1 renders in sheet-tabs and sheet-side, and writes m1's document", async () => {
+  test("space.new on m1: the whole main layout, with a shell in its pane", async () => {
     await e2e(a, `s.herdr.run("space.new", { machine: "m1", name: "work" })`);
     const tabs = await until(async () => { const t = await tabIds(a); return t.length ? t : null; }, "a tab in sheet-tabs");
     expect(tabs).toHaveLength(1);
@@ -165,56 +177,204 @@ describe("two screens with herdr-app's mods over the in-app core", () => {
     const spaces = await e2e(a, "s.herdr.spaces()");
     expect(spaces.map((s: any) => [s.name, s.machine, s.active])).toEqual([["work", "m1", true]]);
     space = spaces[0].id;
-    await until(async () => (await a.locator('[data-block="sidebar-spaces"]').innerText()).includes("work"), "sheet-side shows the space");
-    await a.screenshot({ path: join(SHOTS, "screen-a.png") });
+    await until(async () => (await a.locator('[data-node="spaces"]').innerText()).includes("work"), "sheet-side shows the space");
+    // main.json's blocks, sized as written.
+    const vp = a.viewportSize()!;
+    expect((await box(a, '[data-node="sidebar"]')).width).toBe(268);
+    expect((await box(a, '[data-node="sidebar-top"]')).height).toBe(46);
+    expect((await box(a, '[data-node="sidebar-footer"]')).height).toBe(32);
+    expect(await box(a, '[data-node="tabs"]')).toMatchObject({ x: 268, y: 0, height: 46, width: vp.width - 268 });
+    const sheet = await box(a, '[data-node="sheet"]');
+    expect(sheet).toMatchObject({ x: 268, y: 46, width: vp.width - 268 - 8, height: vp.height - 46 - 8 });
+    expect(await a.locator('[data-node="panel"]').count()).toBe(0); // hidden
+    for (const [slot, mod] of [["sidebar-top", "sheet-side"], ["spaces", "sheet-side"], ["agents", "sheet-side"], ["sidebar-footer", "sheet-side"], ["tabs", "sheet-tabs"]]) {
+      expect(await a.locator(`[data-slot="${slot}"][data-mod="${mod}"]`).count()).toBe(1);
+    }
+    // The pane: a lone pane is framed (`lone`), its header is sheet-pane, 32 px.
+    const panes = await panesOf(a);
+    expect(panes).toHaveLength(1);
+    term = panes[0].terminal;
+    expect(term).toMatch(/^m1\/t\d+$/);
+    const pane = panes[0].pane;
+    const head = await box(a, `[data-slot="${pane}#frame"][data-mod="sheet-pane"]`);
+    expect(head.height).toBe(32);
+    expect(head.y).toBe(sheet.y + 1); // inside the frame's 1 px border
+    // The shell: type into the terminal and see the output.
+    await a.waitForSelector(`[data-terminal="${term}"] .term-grid`, { timeout: STEP });
+    await a.locator(`[data-terminal="${term}"]`).click();
+    // The machine's shell is zsh with no startup files: its first-run menu comes first, and q leaves it.
+    const greeting = await until(async () => { const t = await screenText(a, term); return t && /zsh-newuser-install|[%$#] *$/m.test(t) ? t : null; }, "the shell starts");
+    if (greeting.includes("zsh-newuser-install")) await a.keyboard.type("q");
+    await a.keyboard.type("echo herdr-$((6*7))\n");
+    await until(async () => (await screenText(a, term))?.includes("herdr-42"), "the shell's answer");
+    const grid = await e2e(a, `(() => { const t = s.ws.terminals.get(${JSON.stringify(term)}); return [t.wt.cols, t.wt.rows]; })()`);
+    await a.keyboard.type("stty size\n");
+    await until(async () => (await screenText(a, term))?.includes(`${grid[1]} ${grid[0]}`), "the pty's size is the grid's");
+    await noThisComputer(a);
+    await a.screenshot({ path: join(SHOTS, "layout.png") });
     const doc = await until(async () => { const d = await documentOf("m1"); return d?.spaces?.length ? d : null; }, "m1's document");
     expect(doc.spaces.map((s: any) => [`m1/${s.id}`, s.name, s.tabs.map((t: any) => `m1/${t.id}`)])).toEqual([[space, "work", [first]]]);
-    // The tab's terminal runs on m1.
-    const panes = await e2e(a, "s.herdr.panes()");
-    expect(panes[0].terminal).toMatch(/^m1\/t\d+$/);
+  }, 90_000);
+
+  test("a smaller window: the terminal's grid and the pty follow", async () => {
+    const before = await e2e(a, `(() => { const t = s.ws.terminals.get(${JSON.stringify(term)}); return [t.wt.cols, t.wt.rows]; })()`);
+    await a.setViewportSize({ width: 1000, height: 600 });
+    const after = await until(async () => {
+      const g = await e2e(a, `(() => { const t = s.ws.terminals.get(${JSON.stringify(term)}); return [t.wt.cols, t.wt.rows]; })()`);
+      return g[0] < before[0] && g[1] < before[1] ? g : null;
+    }, "a smaller grid");
+    await a.locator(`[data-terminal="${term}"]`).click();
+    await a.keyboard.type("clear; stty size\n");
+    await until(async () => (await screenText(a, term))?.includes(`${after[1]} ${after[0]}`), "the pty resized");
+    await a.setViewportSize({ width: 1280, height: 720 });
   }, 60_000);
 
-  test("a second screen renders the same space and tabs; a tab made there reaches the first", async () => {
+  test("keys.json: ctrl-shift-o splits right, alt-h and alt-l move between panes", async () => {
+    await a.locator(`[data-terminal="${term}"]`).click();
+    await a.keyboard.press("Control+Shift+O");
+    const two = await until(async () => { const p = await panesOf(a); return p.length === 2 ? p : null; }, "two panes");
+    const [left, right] = [two.find((p) => p.terminal === term)!, two.find((p) => p.terminal !== term)!];
+    await until(async () => (await panesOf(a)).find((p) => p.focused)?.pane === right.pane, "the new pane is focused");
+    const [bl, br] = [await box(a, `[data-pane="${left.pane}"]`), await box(a, `[data-pane="${right.pane}"]`)];
+    expect(bl.x + bl.width).toBeLessThanOrEqual(br.x);
+    expect(Math.abs(bl.width - br.width)).toBeLessThanOrEqual(2);
+    // The new pane's terminal has the keyboard, and its own shell.
+    await a.waitForSelector(`[data-terminal="${right.terminal}"] .term-grid`, { timeout: STEP });
+    await until(async () => e2e(a, `s.ws.terminals.get(${JSON.stringify(right.terminal)})?.hasFocus()`), "the right terminal has the keyboard");
+    await a.keyboard.press("Alt+H");
+    await until(async () => (await panesOf(a)).find((p) => p.focused)?.pane === left.pane, "alt-h: the left pane");
+    await until(async () => e2e(a, `s.ws.terminals.get(${JSON.stringify(term)})?.hasFocus()`), "the left terminal has the keyboard");
+    await a.keyboard.press("Alt+L");
+    await until(async () => (await panesOf(a)).find((p) => p.focused)?.pane === right.pane, "alt-l: the right pane");
+    // pane.resize from the module moves the divider by 40 px.
+    await e2e(a, `s.herdr.run("pane.resize", { pane: ${JSON.stringify(left.pane)}, direction: "right" })`);
+    await until(async () => (await box(a, `[data-pane="${left.pane}"]`)).width >= bl.width + 38, "the divider moved right");
+    // The unfocused pane wears the veil.
+    expect(await a.locator(`[data-pane="${left.pane}"] [data-pane]`).count()).toBe(0);
+    await a.screenshot({ path: join(SHOTS, "split.png") });
+  }, 60_000);
+
+  test("a second screen shows the same split and the same shell", async () => {
+    await a.locator(`[data-terminal="${term}"]`).click();
+    await a.keyboard.type("echo shared-$((5*5))\n");
+    await until(async () => (await screenText(a, term))?.includes("shared-25"), "screen a's output");
     b = await screen();
     await until(async () => JSON.stringify(await tabIds(b)) === JSON.stringify([first]), "screen b's tab row");
-    // A tab from screen b (what new-menu's choice runs), in its active space.
     await e2e(b, `s.herdr.run("space.select", { id: ${JSON.stringify(space)} })`);
-    await e2e(b, `s.herdr.run("tab.new", {})`);
-    const two = await until(async () => { const t = await tabIds(b); return t.length === 2 ? t : null; }, "screen b's two tabs");
-    expect(two[0]).toBe(first);
-    await until(async () => JSON.stringify(await tabIds(a)) === JSON.stringify(two), "screen a's two tabs");
+    await until(async () => (await panesOf(b)).length === 2, "screen b's two panes");
+    await b.waitForSelector(`[data-terminal="${term}"] .term-grid`, { timeout: STEP });
+    await until(async () => (await screenText(b, term))?.includes("shared-25"), "screen b replays the shell's screen");
+    // Typed on screen b, seen on screen a.
+    await b.locator(`[data-terminal="${term}"]`).click();
+    await b.keyboard.type("echo from-b-$((40+2))\n");
+    await until(async () => (await screenText(a, term))?.includes("from-b-42"), "screen a sees screen b's typing");
     await b.screenshot({ path: join(SHOTS, "screen-b.png") });
-    expect((await documentOf("m1")).spaces[0].tabs).toHaveLength(2);
-    // A click on sheet-tabs selects; the selection is this screen's (view.json), not the document's.
-    await a.locator(`[data-gk-id="tab-${two[1]}"]`).click();
-    await until(async () => (await e2e(a, "s.herdr.spaces()"))[0].tabs.find((t: any) => t.active)?.id === two[1], "screen a selects tab 2");
-    await a.locator(`[data-gk-id="tab-${first}"]`).click();
-    await until(async () => (await e2e(a, "s.herdr.spaces()"))[0].tabs.find((t: any) => t.active)?.id === first, "screen a selects tab 1");
   }, 60_000);
 
-  test("sheet-tabs' × closes a tab; on the last one confirm asks, and Confirm ends the space on both screens", async () => {
+  test("right-click on a terminal opens herdr-app's pane menu; its Split down splits", async () => {
+    const t = a.locator(`[data-terminal="${term}"]`);
+    const r = (await t.boundingBox())!;
+    await a.mouse.click(r.x + 40, r.y + 40, { button: "right" });
+    const [id, spec] = await until(async () => (await e2e(a, "s.opened")).findLast(([, s]: any) => s.mod === "menu"), "the menu");
+    expect(spec).toMatchObject({ mod: "menu", kind: "popup", width: 220, height: 260, props: { tab: "pane", target: { terminal: term } } });
+    const menu = a.locator(`[data-overlay-body="${id}"]`);
+    await until(async () => (await menu.innerText()).includes("Split down"), "the menu's items");
+    const mb = (await menu.boundingBox())!;
+    expect(Math.round(mb.x)).toBe(Math.round(r.x + 40));
+    expect(await menu.innerText()).toContain("Close pane");
+    await a.screenshot({ path: join(SHOTS, "pane-menu.png") });
+    await menu.getByText("Split down").click();
+    await until(async () => (await panesOf(a)).length === 3, "three panes");
+    await until(async () => (await e2e(a, "s.overlays()")).length === 0, "the menu closes");
+    // Escape in a dialog closes it (the Overlay context): help, from ctrl-shift-/.
+    await a.keyboard.press("Control+Shift+Slash");
+    await until(async () => (await e2e(a, "s.overlays()")).includes("help"), "help opens");
+    await until(async () => (await a.locator('[data-overlay-body="help"]').innerText()).includes("pane split"), "help lists the bindings");
+    await until(async () => e2e(a, "document.activeElement?.tagName === 'INPUT'"), "help's input has the keyboard");
+    await a.keyboard.type("zoom");
+    await until(async () => !(await a.locator('[data-overlay-body="help"]').innerText()).includes("tab next"), "help filters");
+    await a.screenshot({ path: join(SHOTS, "help.png") });
+    await a.keyboard.press("Escape");
+    await until(async () => (await e2e(a, "s.overlays()")).length === 0, "escape closes help");
+    // The picker (ctrl-shift-k), an input: typing filters, escape closes.
+    await a.keyboard.press("Control+Shift+K");
+    await until(async () => (await e2e(a, "s.overlays()")).includes("mod-picker"), "the picker opens");
+    await until(async () => e2e(a, "document.activeElement?.tagName === 'INPUT'"), "the picker's input has the keyboard");
+    await a.keyboard.type("work");
+    await until(async () => (await a.locator('[data-overlay-body="mod-picker"]').innerText()).includes("work"), "the picker finds the space");
+    await a.screenshot({ path: join(SHOTS, "picker.png") });
+    await a.keyboard.press("Escape");
+    await until(async () => (await e2e(a, "s.overlays()")).length === 0, "escape closes the picker");
+  }, 60_000);
+
+  test("the agents list and the footer; ctrl-shift-t makes a tab on both screens", async () => {
+    const agents = await a.locator('[data-slot="agents"]').innerText();
+    expect(agents.length).toBeGreaterThan(0);
+    await noThisComputer(a);
+    expect(await a.locator('[data-slot="sidebar-footer"]').innerText()).not.toMatch(/computer/i);
+    await a.locator(`[data-terminal="${term}"]`).click();
+    await a.keyboard.press("Control+Shift+T");
+    const two = await until(async () => { const t = await tabIds(a); return t.length === 2 ? t : null; }, "two tabs");
+    await until(async () => JSON.stringify(await tabIds(b)) === JSON.stringify(two), "screen b's two tabs");
+    // ctrl-1 goes back to the first tab; its panes come back with their terminals.
+    await a.keyboard.press("Control+1");
+    await until(async () => (await e2e(a, "s.herdr.spaces()"))[0].tabs.find((t: any) => t.active)?.id === first, "ctrl-1 selects tab 1");
+    await until(async () => (await screenText(a, term))?.includes("from-b-42"), "the first tab's shell, still attached");
+    // f2: prompt, its text selected; typing replaces it, enter renames the tab on both screens.
+    await a.keyboard.press("F2");
+    await until(async () => (await e2e(a, "s.overlays()")).includes("rename"), "the rename prompt");
+    await until(async () => e2e(a, "document.activeElement?.tagName === 'INPUT'"), "the prompt's input has the keyboard");
+    await a.keyboard.type("logs");
+    await a.keyboard.press("Enter");
+    await until(async () => (await e2e(b, "s.herdr.spaces()"))[0].tabs.find((t: any) => t.id === first)?.name === "logs", "screen b sees the new name");
+    // A command that fails shows a toast, bottom right, gone after its timeout.
+    await e2e(a, `s.app.run("space.select", { id: "nope" })`);
+    const [toast] = await until(async () => (await e2e(a, "s.opened")).findLast(([, sp]: any) => sp.kind === "toast"), "a toast");
+    const card = a.locator(`[data-overlay-body="${toast}"]`);
+    await until(async () => (await card.count()) === 1 && (await card.innerText()).includes("space.select failed"), "the toast's text");
+    const tb = (await card.boundingBox())!;
+    expect(Math.round(tb.x + tb.width)).toBe(1280 - 16);
+    expect(tb.width).toBe(340);
+    await a.screenshot({ path: join(SHOTS, "toast.png") });
+    await e2e(a, `s.herdr.closeOverlay(${JSON.stringify(toast)})`);
+    // terminal.peek: a layout overlay, the peek mod over a second view of the terminal.
+    await e2e(a, `s.herdr.run("terminal.peek", { terminal: ${JSON.stringify(term)} })`);
+    const peek = a.locator('[data-overlay-body="terminal-peek"]');
+    await until(async () => (await peek.locator(`[data-terminal="${term}"] .term-grid`).count()) === 1, "the peek's terminal");
+    expect(await peek.locator('[data-mod="peek"]').count()).toBe(1);
+    await until(async () => (await peek.innerText()).includes("from-b-42"), "the peek shows the shell");
+    await a.screenshot({ path: join(SHOTS, "peek.png") });
+    await e2e(a, `s.herdr.closeOverlay("terminal-peek")`);
+  }, 60_000);
+
+  test("closing: × on a tab, then ctrl-shift-w on the last one asks, and Confirm ends the space on both screens", async () => {
     const [, second] = await tabIds(b);
     await b.locator(`[data-gk-id="tab-${second}"]`).click();
     await until(async () => (await b.locator(`[data-gk-id="close-${second}"]`).count()) === 1, "× on the active tab");
     await b.locator(`[data-gk-id="close-${second}"]`).click();
     await until(async () => JSON.stringify(await tabIds(a)) === JSON.stringify([first]), "screen a loses tab 2");
-    await until(async () => (await b.locator(`[data-gk-id="close-${first}"]`).count()) === 1, "× on the last tab");
-    await b.locator(`[data-gk-id="close-${first}"]`).click();
-    await b.waitForSelector('[data-gk-id="confirm"]', { timeout: STEP });
-    const dialog = b.locator('[data-gk-id="confirm"]');
+    await a.locator(`[data-terminal="${term}"]`).click();
+    await a.keyboard.press("Control+Shift+W");
+    await a.waitForSelector('[data-gk-id="confirm"]', { timeout: STEP });
+    const dialog = a.locator('[data-gk-id="confirm"]');
     expect(await dialog.innerText()).toContain("Close space?");
-    expect(await dialog.innerText()).toContain("work — 1 tabs, 1 terminals");
-    await b.screenshot({ path: join(SHOTS, "confirm.png") });
-    await b.locator('[data-gk-id="yes"]').click();
-    await until(async () => (await e2e(b, "s.overlays()")).length === 0, "the dialog closes");
-    await until(async () => (await tabIds(a)).length === 0 && (await e2e(a, "s.herdr.spaces()")).length === 0, "screen a loses the space");
+    expect(await dialog.innerText()).toContain("work — 1 tabs, 3 terminals");
+    await a.screenshot({ path: join(SHOTS, "confirm.png") });
+    await a.locator('[data-gk-id="yes"]').click();
+    await until(async () => (await e2e(a, "s.overlays()")).length === 0, "the dialog closes");
+    await until(async () => (await tabIds(b)).length === 0 && (await e2e(b, "s.herdr.spaces()")).length === 0, "screen b loses the space");
     expect((await documentOf("m1")).spaces).toEqual([]);
+    await a.waitForSelector('[data-empty="no-space"]', { timeout: STEP });
+    await until(async () => (await e2e(a, "s.ws.terminals.size")) === 0, "the terminals are let go");
+    await noThisComputer(a);
+    await noThisComputer(b);
   }, 60_000);
 
-  test("no page errors, CSP violations or mod errors", async () => {
+  test("no page errors, CSP violations, mod errors or missing kit methods", async () => {
     for (const p of pages) {
       expect(await e2e(p, "s.errors()")).toEqual([]);
       expect(await e2e(p, "s.missing()")).toEqual([]);
+      expect(await e2e(p, "s.problems()")).toEqual([]);
     }
     expect(problems).toEqual([]);
   });
