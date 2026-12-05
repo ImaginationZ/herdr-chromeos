@@ -137,15 +137,17 @@ export function kill(link: ByteLink): void {
 /** Dials and says hello, with `hello` added to its params (`framed`, who we are). */
 export async function dial(core: Core, m: Pick<Machine, "name" | "target" | "id">, hello: JsonObject, abort?: { aborted: boolean; onAbort?: Set<() => void> }): Promise<Dialed> {
   const target = m.target;
+  // hc's 20 s covers ssh's own connect too (it spawns ssh and reads the
+  // hello reply): here the link's opening counts against the same time.
+  const started = Date.now();
+  const noAnswer = () => unreachable(target, `no answer within ${Math.floor(core.timing.helloTimeoutMs / 1000)} s`);
   let link: ByteLink;
   try {
-    link = await core.openLink(m);
+    link = await opened(core.openLink(m), core.timing.helloTimeoutMs, abort);
   } catch (e) {
+    if (e === TIMED_OUT) throw noAnswer();
+    if (e === GIVEN_UP) throw unreachable(target, "the dial was given up");
     throw classify(target, e);
-  }
-  if (abort?.aborted) {
-    kill(link);
-    throw unreachable(target, "the dial was given up");
   }
   const params: JsonObject = { generation: GENERATION, ...hello };
   const req = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "hello", params });
@@ -197,7 +199,7 @@ export async function dial(core: Core, m: Pick<Machine, "name" | "target" | "id"
     else onEnd?.(error);
   });
   const result = await new Promise<{ reply?: JsonObject; error?: Error | undefined; timeout?: boolean }>((resolve) => {
-    const timer = setTimeout(() => resolve({ timeout: true }), core.timing.helloTimeoutMs);
+    const timer = setTimeout(() => resolve({ timeout: true }), Math.max(0, core.timing.helloTimeoutMs - (Date.now() - started)));
     const stop = () => resolve({ error: new Error("the dial was given up") });
     abort?.onAbort?.add(stop);
     settle = (v) => {
@@ -214,7 +216,7 @@ export async function dial(core: Core, m: Pick<Machine, "name" | "target" | "id"
   });
   if (result.timeout) {
     kill(link);
-    throw unreachable(target, `no answer within ${Math.floor(core.timing.helloTimeoutMs / 1000)} s`);
+    throw noAnswer();
   }
   if (!result.reply) {
     kill(link);
@@ -242,6 +244,34 @@ export async function dial(core: Core, m: Pick<Machine, "name" | "target" | "id"
     },
     kill: () => kill(link),
   };
+}
+
+const TIMED_OUT = Symbol("timed out");
+const GIVEN_UP = Symbol("given up");
+
+/** The opened link, unless the time runs out or the dial is given up first; a link that opens late is closed. */
+function opened(open: Promise<ByteLink>, ms: number, abort?: { aborted: boolean; onAbort?: Set<() => void> }): Promise<ByteLink> {
+  if (abort?.aborted) {
+    void open.then(kill, () => {});
+    return Promise.reject(GIVEN_UP);
+  }
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (f: () => void) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      abort?.onAbort?.delete(stop);
+      f();
+    };
+    const timer = setTimeout(() => finish(() => reject(TIMED_OUT)), ms);
+    const stop = () => finish(() => reject(GIVEN_UP));
+    abort?.onAbort?.add(stop);
+    open.then(
+      (link) => (done ? kill(link) : finish(() => resolve(link))),
+      (e) => finish(() => reject(e)),
+    );
+  });
 }
 
 /** Dials, says hello and hangs up: the other core's hello, or why not. */

@@ -31,16 +31,18 @@ export function nodeCarrier(host: string, port: number): Promise<TcpCarrier & { 
     });
     socket.on("end", () => finish());
     socket.on("close", (hadError) => finish(hadError ? "socket error" : undefined));
-    socket.on("error", (e) => (socket.connecting ? reject(e) : finish(e.message)));
-    socket.once("connect", () =>
+    let connected = false;
+    socket.on("error", (e) => (connected ? finish(e.message) : reject(e)));
+    socket.once("connect", () => {
+      connected = true;
       resolve({
         socket,
         write: (b) => void socket.write(b),
         close: () => socket.end(),
         onData: (l) => void data.push(l),
         onEnd: (l) => void end.push(l),
-      }),
-    );
+      });
+    });
   });
 }
 
