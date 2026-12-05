@@ -198,6 +198,29 @@ DESIGN.md, *Following upstream*, says.
    `agents`, `terminals-bar`, `workspace-status`, `menu`, `new-menu`,
    `confirm`, `toast`, `peek`, with Doriterm's ghostty terminal in the panes.
    From here the ported interface replaces Doriterm's.
+   The window is drawn (2026-12-05, `src/workspace/`): a DOM port of
+   `window.rs`'s drawing over the herdr module, which lays out
+   `layouts/main.json` with its option sets, places its mods, frames the
+   active tab's panes with `sheet-pane` headers, opens the overlays, and binds
+   `keys.json` in herdr-app's key contexts. Each pane's terminal is
+   Doriterm's ghostty engine and `@wterm/dom` renderer, with its output pacer,
+   imported unchanged and attached through the in-app core. The commands that
+   needed the drawn window now run (`pane.go`, `pane.resize`, selection,
+   copy, paste, scrolling, `terminal.send_key`), and so do `nextCommand` and
+   `terminalRows`. Deviations 2 and 13 are met by patches to a copy of
+   herdr-app's defaults (`patches/herdr-app/`, docs/herdr-parity.md,
+   *Mod patches*). `src/kit/` gained `on_hover`, `frames`, `InputState` and
+   `Input` for `agents`, `sheet-pane`, `peek`, `picker`, `prompt` and `help`.
+   Tests (`tests/workspace/`, `tests/herdr/`): the Rust tests of the pane
+   geometry, `pane.go`, the dividers and the option sets ported; the key
+   bindings; and Chromium, under the IWA's policy, with two screens and two
+   test machines: the whole main layout, a real shell in a pane, a split,
+   the pane menu, help, the picker, the rename prompt, a toast, peek,
+   closing with confirm, and no This computer anywhere. Not yet: the app's
+   boot draws Doriterm's interface still (the window is wired in at boot
+   integration); deviation 3; and what docs/herdr-parity.md, *The window*,
+   lists. `workspace-chrome`, `spaces`, `tabs`, `pane`, `terminals-bar` and
+   `workspace-status` belong to the other layouts (deviation 14).
 5. **Settings and Add machine.** `defaults/frame/settings/` and
    `machine-add`.
 6. **The rest of the mods**, in the order the parity list gives.
