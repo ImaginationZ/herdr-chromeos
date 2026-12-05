@@ -3,11 +3,13 @@
 // terminal selected). The numbers are for comparing builds and settings, not
 // battery life: headless Chromium does not throttle a hidden page's timers
 // the way a real hidden window is throttled, so hidden costs read high.
+// The two terminals are spaces' shells on the machine: one at its prompt,
+// one running a loop the test types there.
 //
 //   node scripts/build-iwa.mjs --test && bun tests/e2e/power.ts [--seconds N] [--json out.json] [--query '&x=y']
 
 import { writeFileSync } from "node:fs";
-import { cpuMeter, log, openApp, setHidden, startRig, STEP, watch } from "./harness.ts";
+import { cpuMeter, log, newSpace, openApp, screenShows, setHidden, showSpace, startRig, STEP, typeIn, watch } from "./harness.ts";
 
 const argv = process.argv.slice(2);
 const opt = (name: string, fallback: string) => (argv.includes(name) ? argv[argv.indexOf(name) + 1]! : fallback);
@@ -20,22 +22,20 @@ const problems: string[] = [];
 const rows: Array<Record<string, number | string>> = [];
 let failed = false;
 try {
-  const fx = await rig.fixture();
-  const idle = await fx.hc.call("terminal.run", { argv: ["/bin/sh", "-c", "exec sleep 3600"], name: "idle-term" }, { timeoutMs: STEP });
-  // about 100 lines a second, as a busy agent writes
-  const stream = await fx.hc.call(
-    "terminal.run",
-    { argv: ["/bin/sh", "-c", "i=0; while :; do i=$((i+1)); echo \"streaming line $i: the agent is writing output to the terminal\"; sleep 0.01; done"], name: "stream-term" },
-    { timeoutMs: STEP },
-  );
   const page = await rig.browser.newPage({ viewport: { width: 1280, height: 800 } });
   watch(page, problems);
-  await openApp(rig, page, "idle-term", query);
+  const machine = rig.sshd.address.split(":")[0]!;
+  await openApp(rig, page, machine, query);
+  const idle = await newSpace(page, machine);
+  const stream = await newSpace(page, machine);
+  // about 100 lines a second, as a busy agent writes
+  await typeIn(page, stream.address, "i=0; while :; do i=$((i+1)); echo \"streaming line $i: the agent is writing output to the terminal\"; sleep 0.01; done\n");
+  await screenShows(page, stream.address, "streaming line 5");
   const meter = await cpuMeter(page);
 
-  async function phase(name: string, hidden: boolean, terminal: string): Promise<void> {
+  async function phase(name: string, hidden: boolean, space: { id: string }): Promise<void> {
     await setHidden(page, false);
-    await page.getByText(terminal, { exact: false }).first().click();
+    await showSpace(page, space.id);
     await page.waitForTimeout(1000);
     if (hidden) await setHidden(page, true);
     await page.waitForTimeout(2000); // settle
@@ -59,25 +59,27 @@ try {
     log(`${name}: ${JSON.stringify(row)}`);
   }
 
-  await phase("visible, idle terminal", false, "idle-term");
-  await phase("visible, streaming terminal", false, "stream-term");
-  await phase("hidden, streaming terminal", true, "stream-term");
-  await phase("hidden, idle terminal", true, "idle-term");
+  await phase("visible, idle terminal", false, idle);
+  await phase("visible, streaming terminal", false, stream);
+  await phase("hidden, streaming terminal", true, stream);
+  await phase("hidden, idle terminal", true, idle);
   if (query.includes("hiddenReleaseMs")) {
-    await phase("hidden, after release", true, "stream-term");
+    await phase("hidden, after release", true, stream);
     if (rows.at(-1)!.sockets !== 0) problems.push("the connection was not let go while hidden");
-    // shown again: Doriterm reconnects through the released links
+    // shown again: the window reconnects to the in-app core and reattaches
     await setHidden(page, false);
     const t = performance.now();
-    await page.waitForFunction(() => document.body.innerText.includes("streaming line"), null, { timeout: STEP });
+    const shown = await showSpace(page, stream.id);
+    const was = (await rig.fixture()).hc;
+    const before = JSON.stringify(await was.call("terminal.read", { terminal: shown.slice(machine.length + 1), lines: 1 }, { timeoutMs: STEP })).match(/streaming line (\d+)/)?.[1];
+    was.close();
+    await screenShows(page, shown, `streaming line ${Number(before ?? 0) + 50}`);
     await page.waitForTimeout(500);
     log(`shown again: ${rig.traffic.open} socket(s), output flowing ${(performance.now() - t).toFixed(0)} ms after`);
     if (rig.traffic.open !== 1) problems.push(`after showing again: ${rig.traffic.open} sockets, want 1`);
   }
   await setHidden(page, false);
-
-  for (const t of [idle, stream]) await fx.hc.call("terminal.kill", { terminal: t.address }, { timeoutMs: STEP }).catch(() => {});
-  fx.close();
+  await typeIn(page, stream.address, "\x03");
 } catch (error) {
   failed = true;
   console.error(`FAIL: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
