@@ -12,7 +12,8 @@
 // ~/.ssh/config, the refused key's line and Try again), and a space with a
 // shell there; a relaunch with no question; a second machine from the
 // sidebar's Add machine, each terminal on its own machine; Settings' machines,
-// its ~/.ssh/config editor and a live font size; both connections
+// its ~/.ssh/config editor and a live font size; herdr-app's Files and
+// Changes panels and New worktree on a git repository there; both connections
 // let go while hidden and back when shown; a machine that stops accepting
 // the key (the sidebar's line and Try again, deviation 3); an update from
 // 0.3.0's saved data (one machine and its pin in localStorage, the key in
@@ -29,7 +30,7 @@ import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "playwright";
 import { root, startTestSshd, splitAddress, type Fixture } from "../support.ts";
-import { addMachine, asked, closeMachineAdd, knownName, load, log, machineAdd, openApp, savedCore, screenShows, setHidden, skipWelcome, spaceOn, startRig, STEP, typeIn, views, watch } from "./harness.ts";
+import { addMachine, asked, closeMachineAdd, knownName, load, log, machineAdd, openApp, savedCore, screenShows, setHidden, skipWelcome, spaceOn, spaces, startRig, STEP, typeIn, views, watch } from "./harness.ts";
 
 const argv = process.argv.slice(2);
 const shots = argv.includes("--shots") ? argv[argv.indexOf("--shots") + 1]! : join(root, "dist/e2e-shots");
@@ -195,6 +196,50 @@ try {
     await closeSettings(page);
     await echoOn(page, m1, rig.sshd);
     step("Settings: both machines listed, ~/.ssh/config edited and saved in the app's home, the font size live in the terminal");
+  }
+
+  // 3c. herdr-app's panels and worktree dialog on m1: a git repository with changes there, the shell cd'd into it.
+  {
+    const repo = join(rig.sshd.scratch, "proj");
+    await Bun.$`sh ${join(root, "tests/herdr/fixtures/proj.sh")} ${repo} git`.quiet();
+    const address = await spaceOn(page, m1);
+    await typeIn(page, address, "cd ~/proj\n");
+    const id = (gk: string) => page.locator(`[data-gk-id="${gk}"]`).first();
+    const until = async (probe: () => Promise<boolean>, what: string) => {
+      for (const end = Date.now() + STEP; !(await probe().catch(() => false)); await page.waitForTimeout(150)) {
+        if (Date.now() > end) throw new Error(`${what}: not within ${STEP} ms`);
+      }
+    };
+    // Files: the pane's folder as a tree (once hc reports the shell's new folder), a file in the read-only viewer.
+    await id("panel-files").click();
+    await until(async () => (await id("file-README.md").count()) === 1, "Files lists ~/proj");
+    await id("file-src").click();
+    await id("file-src/main.js").click();
+    await until(async () => (await page.locator('[data-gk-id="files"] .gk-editor').innerText()).includes("class Thing"), "src/main.js in the viewer");
+    await shot(page, "3c-files");
+    await id("files-back").click();
+    // Changes: the three changed files, main.js's diff.
+    await id("panel-changes").click();
+    await until(async () => (await id("changes").innerText()).includes("3 files"), "Changes counts three files");
+    await id("change-src/main.js").click();
+    await until(async () => (await id("changes-diff").innerText()).includes("class Thing"), "main.js's diff");
+    await shot(page, "3c-changes");
+    // New worktree… from new-menu: a checkout in ~/.herdr/worktrees and a space there.
+    const before = (await spaces(page)).length;
+    await id("tab-new").click();
+    await page.locator('[data-gk-id="new-menu"] [data-gk-id="worktree"]').click();
+    const dialog = page.locator('[data-gk-id="worktree"]').last();
+    await until(async () => (await dialog.innerText()).includes("New worktree of proj"), "the worktree dialog");
+    await shot(page, "3c-worktree");
+    await until(() => page.evaluate(() => document.activeElement?.tagName === "INPUT"), "the branch input has the keyboard");
+    await page.keyboard.type("e2e/x");
+    await page.keyboard.press("Enter");
+    await until(async () => (await spaces(page)).length === before + 1, "the worktree's space");
+    const checkout = join(rig.sshd.scratch, ".herdr/worktrees/proj/e2e-x");
+    if (!(await Bun.file(join(checkout, "src/main.js")).exists())) problems.push(`no checkout at ${checkout}`);
+    if (!(await Bun.$`git -C ${repo} worktree list`.quiet().text()).includes(checkout)) problems.push("git does not list the new worktree");
+    await shot(page, "3c-worktree-space");
+    step("panels: Files' tree and viewer, Changes' list and diff, and New worktree from new-menu, on m1 over the in-app core");
   }
 
   // 4. Hidden for long: both machines' connections are let go, and come back when shown.

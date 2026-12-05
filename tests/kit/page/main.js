@@ -20,7 +20,7 @@ config.assets = HOME;
 const json = async (path) => (await fetch(HOME + path)).json();
 const theme = resolve(...parseThemeFile("atom-one-dark", JSON.stringify(await json("themes/atom-one-dark.json"))));
 const model = makeModel({ layout: await json("layouts/main.json"), theme });
-config.tokens = { background: theme.background, foreground: theme.foreground, border: theme.border };
+config.tokens = { ...theme }; // as the app sets them (src/workspace/frame.ts)
 
 const copies = {};
 const el = (style, ...kids) => {
