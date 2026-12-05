@@ -148,8 +148,12 @@ async function main(): Promise<void> {
   root.id = "herdr";
   document.body.append(root);
   const win = await startWindow({ core: app, home, questions, root });
-  // The first run, or every machine removed: herdr-app's Add machine, as its sidebar's machine menu opens it.
-  if (core.core.machines.length === 0) win.openMachineAdd();
+  // As herdr-app at start (window.rs:926): the welcome on a first install,
+  // whose second page adds machines, else What's new for a spotlight not
+  // shown yet. Welcomed before but with no machine (every one removed):
+  // Add machine, as the sidebar's machine menu opens it.
+  const opened = win.app.openAtStart();
+  if (opened !== "welcome" && core.core.machines.length === 0) win.openMachineAdd();
 
   if (HERDR_CARRIERS.includes("websocket-relay")) {
     // A test build: for the tests.
