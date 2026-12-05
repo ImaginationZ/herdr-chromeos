@@ -23,6 +23,8 @@
 //   span here, and the text style (`text_overflow` included) is inherited, as
 //   GPUI's TextStyleRefinement is; CSS does not inherit text-overflow, so the
 //   span that holds the text gets the ellipsis;
+// - text keeps its spaces and line breaks, as GPUI shapes it (CSS's
+//   `pre-wrap`; `pre` under truncate() or whitespace_nowrap(), which don't wrap);
 // - a border has no color until `border_color` (CSS would use currentColor).
 
 import { currentCopy, within } from "./host.js";
@@ -103,7 +105,9 @@ const STYLES = {
   overflow_x_scroll: fixed({ overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" }),
   overflow_y_scroll: fixed({ overflowY: "auto", overflowX: "hidden", scrollbarWidth: "none" }),
   overflow_y_scrollbar: fixed({ overflowY: "auto", overflowX: "hidden", scrollbarWidth: "thin" }),
+  overflow_x_scrollbar: fixed({ overflowX: "auto", overflowY: "hidden", scrollbarWidth: "thin" }),
   cursor_pointer: fixed({ cursor: "pointer" }),
+  cursor_text: fixed({ cursor: "text" }),
   font_medium: fixed({ fontWeight: "500" }), font_semibold: fixed({ fontWeight: "600" }),
   font_bold: fixed({ fontWeight: "700" }),
   whitespace_nowrap: fixed({ whiteSpace: "nowrap" }),
@@ -126,7 +130,7 @@ export const missing = new Set();
 
 class NativeElement {
   constructor(kind, arg) {
-    this.kind = kind; // "div", "svg", "image", "button", "scrollbar", "popup", "input", "textview"
+    this.kind = kind; // "div", "svg", "image", "button", "scrollbar", "popup", "input", "textview", "editor", "vlist"
     this.arg = arg;
     this.css = {};
     this.kids = [];
@@ -355,14 +359,15 @@ const BASE = { boxSizing: "border-box", position: "relative", display: "block", 
 
 /** Builds DOM for one render's tree. `copy.mounted` gathers what runs after the nodes are in the page. */
 export function materialize(tree, copy) {
-  copy.mounted = { observe: [], cleanup: [], focus: [], scroll: [], bars: [], hover: [], hoverCss: [], inputs: [], popups: [] };
-  return build(tree, copy, { path: "", ellipsis: false });
+  copy.mounted = { observe: [], cleanup: [], focus: [], scroll: [], bars: [], hover: [], hoverCss: [], inputs: [], popups: [], lists: [] };
+  return build(tree, copy, { path: "", ellipsis: false, nowrap: false });
 }
 
 function build(el, copy, ctx) {
   if (!(el instanceof NativeElement)) {
     const span = document.createElement("span");
     Object.assign(span.style, { display: "block", position: "relative" });
+    span.style.whiteSpace = ctx.nowrap ? "pre" : "pre-wrap";
     if (ctx.ellipsis) Object.assign(span.style, { overflow: "hidden", textOverflow: "ellipsis" });
     span.textContent = String(el);
     return span;
@@ -390,6 +395,13 @@ function build(el, copy, ctx) {
     node.append(el.arg.mount(copy));
     copy.mounted.inputs.push(el.arg);
   }
+  if (el.kind === "editor") {
+    if (!css.display) Object.assign(node.style, { display: "flex", alignItems: "flex-start" });
+    node.append(el.arg.mount(copy));
+    copy.mounted.inputs.push(el.arg);
+  }
+  const nowrap = css.whiteSpace === "nowrap" || ctx.nowrap;
+  if (el.kind === "vlist") virtualList(node, el, copy, { path, ellipsis: gkEllipsis ?? ctx.ellipsis, nowrap });
   if (el.frameList) copy.mounted.cleanup.push(frames(node, el.frameList));
   if (el.spinMs) copy.mounted.cleanup.push(spinner(node, el.spinMs));
   if (el.hoverCss) {
@@ -417,7 +429,7 @@ function build(el, copy, ctx) {
   if (el.kind === "scrollbar" && el.barMode) node.dataset.gkMode = el.barMode;
   if (el.kind === "scrollbar") copy.mounted.bars.push({ node, target: String(el.arg), axis: el.barAxis ?? "x" });
   for (const h of el.handlers) listen(node, el, h, copy, path);
-  const inner = { path, ellipsis: gkEllipsis ?? ctx.ellipsis };
+  const inner = { path, ellipsis: gkEllipsis ?? ctx.ellipsis, nowrap };
   for (const kid of el.kids) node.append(build(kid, copy, inner));
   if (el.kind === "popup") {
     node.append(build(el.arg, copy, inner));
@@ -431,6 +443,58 @@ function build(el, copy, ctx) {
     }
   }
   return node;
+}
+
+// gpui-base's v_virtual_list (api/gpui-kit.d.ts: `v_virtual_list(id, item_count,
+// item_sizes, get_key, render)`): the list is its own vertical scroll area,
+// as tall as its items, and builds only the items on screen, calling
+// `render(range, cx)` as a render (no state, no notify). It paints no bar of
+// its own; a Scrollbar of its id drives it. The rows are built again on
+// scroll and on resize, without a render of the mod.
+function virtualList(node, el, copy, ctx) {
+  const { count, sizes, key, render } = el.arg;
+  const n = Math.max(0, Math.floor(count));
+  const uniform = typeof sizes === "number";
+  if (!uniform && (!Array.isArray(sizes) || sizes.length !== n)) throw new Error("v_virtual_list: item_sizes is one number or one per item");
+  const at = uniform ? null : sizes.reduce((acc, h) => (acc.push(acc.at(-1) + h), acc), [0]);
+  const top = (i) => (uniform ? i * sizes : at[i]);
+  const total = top(n);
+  const first = (y) => {
+    if (uniform) return Math.max(0, Math.min(n, Math.floor(y / Math.max(1, sizes))));
+    let lo = 0, hi = n;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (at[mid + 1] <= y) lo = mid + 1; else hi = mid; }
+    return lo;
+  };
+  const spacer = document.createElement("div");
+  Object.assign(spacer.style, { position: "relative", width: "100%", height: `${total}px` });
+  node.append(spacer);
+  let drawn = "";
+  const fill = () => {
+    if (!node.isConnected) return;
+    const y = node.scrollTop;
+    const start = first(y);
+    const end = Math.min(n, first(y + node.clientHeight) + 1);
+    if (`${start}:${end}` === drawn) return;
+    drawn = `${start}:${end}`;
+    const items = within(copy, "render", () => render({ start, end }, copy.cx)) ?? [];
+    const rows = [];
+    items.forEach((item, k) => {
+      const i = start + k;
+      if (i >= end) return;
+      const box = document.createElement("div");
+      Object.assign(box.style, { position: "absolute", left: "0", right: "0", top: `${top(i)}px`, height: `${top(i + 1) - top(i)}px`, display: "flex" });
+      if (item instanceof NativeElement) item.used = true;
+      box.append(build(item, copy, { ...ctx, path: `${ctx.path}/${key(i)}` }));
+      box.firstChild.style.flex ||= "1 1 0%";
+      rows.push(box);
+    });
+    spacer.replaceChildren(...rows);
+  };
+  node.addEventListener("scroll", fill, { passive: true });
+  const ro = new ResizeObserver(fill);
+  ro.observe(node);
+  copy.mounted.cleanup.push(() => ro.disconnect());
+  copy.mounted.lists.push(fill);
 }
 
 // TextView.html's markup, built node by node (Trusted Types admits no HTML
@@ -503,6 +567,7 @@ export function afterMount(copy) {
     node.scrollLeft = x;
     node.scrollTop = y;
   }
+  for (const fill of m.lists) fill();
   for (const handle of m.focus) if (handle.wanted && document.activeElement !== handle.element) handle.focus();
   for (const { node, css } of m.hoverCss) if (node.matches(":hover")) applyState(node, css, true);
   for (const { node, set } of m.hover) set(null, node.matches(":hover"));
