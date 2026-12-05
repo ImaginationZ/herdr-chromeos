@@ -1,0 +1,24 @@
+Deviation 14 (docs/herdr-parity.md): the main layout only.
+
+The welcome's last page points to more layouts in Settings > Look, Herdr 98
+among them; the app has only Herdr's default layout, so that card goes.
+Nothing else changes.
+
+--- a/defaults/frame/welcome/main.js
++++ b/defaults/frame/welcome/main.js
+@@ -506,15 +506,6 @@
+           .bg(t.raised)
+           .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child("Your terminals, outside this window too"))
+           .child(this.para(t, "hc is herdr-core's command line. In any terminal, hc ls lists everything running and hc attach t3 jumps into one. Your agents can use it to start and watch other agents for you. Tell them to read hc's help, or make it a skill.")),
+-      )
+-      .child(
+-        v_flex()
+-          .gap(10)
+-          .p(12)
+-          .rounded(10)
+-          .bg(t.raised)
+-          .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child("More examples in Settings"))
+-          .child(this.para(t, "Settings \u203a Look has more layouts to try or start from, Herdr 98 among them. Your agent can copy any of them and change anything.")),
+       );
+   }
+ 

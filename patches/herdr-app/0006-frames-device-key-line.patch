@@ -1,0 +1,102 @@
+Deviation 3 (docs/herdr-parity.md): a machine that refuses the device key,
+in the frames.
+
+As patch 0003 does for the sidebar and the toast: where Settings > Machines
+and the welcome's second page tell the person to run `hc machine login <m>`
+in a terminal, they show the device key's authorized_keys line, read from
+the app's home (~/.ssh/id_ed25519.pub), with Copy, and Try again, which runs
+`hc machine login <m>`: the in-app core reconnects (src/herdr/hc-cli.ts).
+Nothing else changes.
+
+--- a/defaults/frame/settings/main.js
++++ b/defaults/frame/settings/main.js
+@@ -2,7 +2,7 @@
+ 
+ import { View, div, svg, image } from "gpui-kit";
+ import { v_flex, h_flex, Scrollbar, InputState, Input, Popup } from "gpui-base";
+-import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, unavailableLayoutOptions, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window } from "herdr";
++import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, unavailableLayoutOptions, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window, home } from "herdr";
+ 
+ const I = (name) => `frame/settings/${name}.svg`;
+ 
+@@ -59,6 +59,8 @@
+     this.wslListError = null;
+     this.handle = cx.focus_handle();
+     this.handle.focus();
++    // The device key's authorized_keys line, for a machine that refuses it.
++    cx.spawn(async (cx) => { this.keyLine = (await readTextFile(`${home()}/.ssh/id_ed25519.pub`).catch(() => null))?.trim() || null; cx.notify(); });
+     cx.spawn(async (cx) => {
+       await this.load();
+       if (this.section === "machines") await this.loadMachines();
+@@ -810,15 +812,26 @@
+           .on_click(() => run("mod.open", { name: "machine-add" })).child("⚠")))
+         .child(controls.flex_none()));
+     if (m.state === "needs_login") {
+-      const command = `hc machine login ${m.name}`;
++      const command = this.keyLine ?? "~/.ssh/id_ed25519.pub";
+       row.child(v_flex().gap(5)
+-        .child(div().text_size(12.5).text_color(t.blocked).child("needs a login: run"))
++        .child(div().text_size(12.5).text_color(t.blocked).child("doesn't accept this app's key: add to ~/.ssh/authorized_keys there"))
+         .child(h_flex().gap(8).items_center()
+-          .child(div().flex_1().min_w(0).text_size(12.5).text_color(t.foreground).child(command))
++          .child(div().flex_1().min_w(0).truncate().tooltip(command).text_size(12.5).text_color(t.foreground).child(command))
+           .child(this.button(t, `st-m-login-copy-${m.name}`, this.copiedLogin === command ? "Copied" : "Copy", (_e, cx) => {
+             cx.write_to_clipboard(command);
+             this.copiedLogin = command;
+             cx.notify();
++          }))
++          .child(this.button(t, `st-m-login-retry-${m.name}`, this.retrying === m.name ? "Trying\u2026" : "Try again", (_e, cx) => {
++            if (this.retrying) return;
++            this.retrying = m.name;
++            cx.notify();
++            cx.spawn(async (cx) => {
++              await hc(["machine", "login", m.name, "--json"]).catch(() => null);
++              this.retrying = null;
++              await this.loadMachines();
++              cx.notify();
++            });
+           }))));
+     }
+     if (busy === "update") row.child(div().text_size(12.5).text_color(t.dim).child("Copying this computer's herdr-core. Its terminals keep running."));
+--- a/defaults/frame/welcome/main.js
++++ b/defaults/frame/welcome/main.js
+@@ -2,7 +2,7 @@
+ 
+ import { View, div, svg, image } from "gpui-kit";
+ import { v_flex, h_flex, Scrollbar } from "gpui-base";
+-import { spaces, run, theme, props, closeOverlay, setShared, shared, hc, appHome, readTextFile, writeTextFile, settings, layout, keys, window } from "herdr";
++import { spaces, run, theme, props, closeOverlay, setShared, shared, hc, appHome, readTextFile, writeTextFile, settings, layout, keys, window, home } from "herdr";
+ 
+ const I = (name) => `frame/welcome/${name}.svg`;
+ const W = (name) => `mods/workspace-chrome/${name}.svg`;
+@@ -93,6 +93,8 @@
+     // It opens while the window is still starting, which takes the keyboard
+     // back for its first pane: take it again once that's done.
+     cx.timer.after(600, () => this.handle.focus());
++    // The device key's authorized_keys line, for a machine that refuses it.
++    cx.spawn(async (cx) => { this.keyLine = (await readTextFile(`${home()}/.ssh/id_ed25519.pub`).catch(() => null))?.trim() || null; cx.notify(); });
+     cx.spawn(async (cx) => {
+       try {
+         this.appearance = JSON.parse((await readTextFile(`${appHome()}/settings.json`)) ?? "{}").appearance ?? null;
+@@ -368,8 +370,19 @@
+           .children(this.machines.map((m) => v_flex()
+             .child(this.machineRow(t, "server", m.name, m.state === "connected" ? "connected" : (m.state ?? "offline").replace(/_/g, " "), m.state === "connected"))
+             .when(m.state === "needs_login", el => el.child(v_flex().p(12).gap(6)
+-              .child(div().text_size(12).text_color(t.blocked).child("needs a login: run"))
+-              .child(this.copyLine(t, `hc machine login ${m.name}`, `w-login-copy-${m.name}`))))))
++              .child(div().text_size(12).text_color(t.blocked).child("doesn't accept this app's key: add to ~/.ssh/authorized_keys there"))
++              .child(this.copyLine(t, this.keyLine ?? "~/.ssh/id_ed25519.pub", `w-login-copy-${m.name}`))
++              .child(h_flex().child(this.button(t, `w-login-retry-${m.name}`, this.retrying === m.name ? "Trying\u2026" : "Try again", false, (_e, cx) => {
++                if (this.retrying) return;
++                this.retrying = m.name;
++                cx.notify();
++                cx.spawn(async (cx) => {
++                  await hc(["machine", "login", m.name, "--json"]).catch(() => null);
++                  this.retrying = null;
++                  await this.loadMachines();
++                  cx.notify();
++                });
++              })))))))
+           .child(
+             h_flex()
+               .id("w-add-machine")

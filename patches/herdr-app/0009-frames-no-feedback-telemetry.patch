@@ -1,0 +1,51 @@
+Deviation 11 (docs/herdr-parity.md): the app sends nothing.
+
+No telemetry and no feedback, so nothing says or suggests that something is
+sent: Settings has no Privacy section (usage data) and no Send feedback
+button; the welcome's last page and What's new drop their "Settings > Send
+feedback" lines. Nothing else changes.
+
+--- a/defaults/frame/settings/main.js
++++ b/defaults/frame/settings/main.js
+@@ -12,7 +12,6 @@
+   { id: "machines", title: "Machines", icon: "server" },
+   { id: "alerts", title: "Alerts", icon: "bell" },
+   { id: "updates", title: "Updates", icon: "refresh" },
+-  { id: "privacy", title: "Privacy", icon: "shield" },
+ ];
+ 
+ const LOOKS = { main: "Herdr", terminals: "Terminals", win98: "Herdr 98" };
+@@ -1262,9 +1261,7 @@
+         .border_r(1)
+         .border_color(t.border)
+         .overflow_y_scrollbar()
+-        .child(nav.child(div().flex_1()).child(
+-          this.button(t, "st-feedback", "Send feedback", () => { closeOverlay(props()?.overlay); run("app.feedback"); }).whitespace_nowrap(),
+-        )))
++        .child(nav.child(div().flex_1())))
+       .child(
+         // A bar that always shows: the pages are taller than the dialog and
+         // people should see that they scroll.
+--- a/defaults/frame/welcome/main.js
++++ b/defaults/frame/welcome/main.js
+@@ -515,8 +515,7 @@
+           .bg(t.raised)
+           .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child("More examples in Settings"))
+           .child(this.para(t, "Settings \u203a Look has more layouts to try or start from, Herdr 98 among them. Your agent can copy any of them and change anything.")),
+-      )
+-      .child(this.para(t, "Something off or missing? Settings \u203a Send feedback. We read every one."));
++      );
+   }
+ 
+   render() {
+--- a/defaults/frame/whatsnew/main.js
++++ b/defaults/frame/whatsnew/main.js
+@@ -57,7 +57,7 @@
+         .child(Scrollbar.vertical("wn-body").mode("always").absolute().inset_0()))
+       .child(h_flex().flex_none().px(16).py(12).gap(8).items_center().border_t(1).border_color(t.border)
+         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+-        .child(div().pl(6).flex_1().text_size(12).text_color(t.dim).child("Something off or missing? Settings › Send feedback."))
++        .child(div().pl(6).flex_1())
+         .child(h_flex().id("wn-done").h(30).px(12).items_center().rounded(8).cursor_pointer()
+           .text_size(12.5).font_medium().bg(t.solid).text_color(t.solid_foreground).hover(s => s.opacity(0.88))
+           .on_click(() => this.done()).child("Got it")));

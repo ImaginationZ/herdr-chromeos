@@ -1,0 +1,128 @@
+Deviation 4 (docs/herdr-parity.md): Settings edits the app home's ssh config.
+
+Add machine lists the hosts of ~/.ssh/config in the app's own home, which
+no terminal or editor reaches, so Settings > Machines gains an "ssh config"
+group under Machines: the file as it is, Edit, and, while editing, a text
+area with Cancel and Save. Save writes the file with compare-and-swap
+(writeTextFile with the text it was read as); when it changed meanwhile, the
+error says so, the draft stays, and Reload reads the file again. Nothing
+else changes.
+
+--- a/defaults/frame/settings/main.js
++++ b/defaults/frame/settings/main.js
+@@ -1,7 +1,7 @@
+ // App-owned settings mod. Writes changes immediately; no Save step.
+ 
+ import { View, div, svg, image } from "gpui-kit";
+-import { v_flex, h_flex, Scrollbar, InputState, Input, Popup } from "gpui-base";
++import { v_flex, h_flex, Scrollbar, InputState, Input, Popup, TextareaState, Textarea } from "gpui-base";
+ import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, unavailableLayoutOptions, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window, home } from "herdr";
+ 
+ const I = (name) => `frame/settings/${name}.svg`;
+@@ -57,6 +57,8 @@
+     this.machineNotice = null;
+     this.wslDistros = [];
+     this.wslListError = null;
++    this.ssh = { raw: null, editing: false, saving: false, error: null, saved: false };
++    this.sshInput = TextareaState.new({ placeholder: "Host example\n  HostName example.com\n  User me" });
+     this.handle = cx.focus_handle();
+     this.handle.focus();
+     // The device key's authorized_keys line, for a machine that refuses it.
+@@ -715,6 +717,7 @@
+           .filter((s, i, all) => s && !["docker-desktop", "docker-desktop-data"].includes(s.toLowerCase()) && all.findIndex((d) => d.toLowerCase() === s.toLowerCase()) === i);
+       } catch (e) { this.wslListError = `Couldn't list WSL distros: ${String(e)}`; }
+     }
++    if (!this.ssh.editing) this.ssh.raw = await readTextFile(this.sshFile()).catch(() => null);
+     try {
+       const r = await hc(["machine", "ls", "--json"]);
+       if (r.code !== 0) throw new Error(r.stderr || r.stdout || "Couldn't read machines.");
+@@ -928,6 +931,78 @@
+       );
+   }
+ 
++  sshFile() {
++    return `${home()}/.ssh/config`;
++  }
++
++  // Writes the draft only over the file it was read as; else says so and keeps it.
++  saveSsh(cx) {
++    if (this.ssh.saving) return;
++    const text = this.sshInput.value();
++    this.ssh.saving = true;
++    this.ssh.error = null;
++    cx.notify();
++    cx.spawn(async (cx) => {
++      try {
++        await writeTextFile(this.sshFile(), text, this.ssh.raw);
++        this.ssh.raw = text;
++        this.ssh.editing = false;
++        this.ssh.saved = true;
++        this.handle.focus();
++      } catch (e) {
++        this.ssh.error = String(e?.message ?? e);
++      } finally {
++        this.ssh.saving = false;
++      }
++      cx.notify();
++    });
++  }
++
++  sshConfig(t) {
++    const s = this.ssh;
++    const mono = (text) => div().font_family(DEFAULT_FONT).text_size(12).line_height("17px").text_color(t.muted).child(text || " ");
++    const hosts = (s.raw ?? "").split("\n").filter((l) => /^\s*Host\s/i.test(l)).length;
++    const about = s.raw === null || !s.raw.trim()
++      ? "Empty. Add machine writes a Host here for a machine you type in."
++      : `${hosts} ${hosts === 1 ? "Host" : "Hosts"}. Add machine lists them.`;
++    if (!s.editing) {
++      const view = v_flex().w_full().px(16).py(12).gap(8)
++        .child(h_flex().gap(12).items_center().flex_wrap()
++          .child(v_flex().flex_grow(1).flex_basis(130).min_w(0).gap(3)
++            .child(div().text_size(13.5).text_color(t.foreground).child("~/.ssh/config"))
++            .child(div().text_size(12).line_height("17px").text_color(s.saved ? t.ansi2 : t.muted).child(s.saved ? "Saved." : about)))
++          .child(div().flex_none().child(this.button(t, "st-ssh-edit", "Edit", (_e, cx) => {
++            s.editing = true;
++            s.saved = false;
++            s.error = null;
++            this.sshInput.set_value(s.raw ?? "");
++            this.sshInput.focus();
++            cx.notify();
++          }))));
++      if (s.raw?.trim()) view.child(v_flex().id("st-ssh-text").w_full().min_w(0).max_h(220).overflow_y_scrollbar().p(10).rounded(8).border_1().border_color(t.border).bg(t.background)
++        .children(s.raw.replace(/\n$/, "").split("\n").map((l) => mono(l))));
++      return this.group(t, "ssh config", [view], "The app's own, read as ssh would read it: Host, HostName, User, Port, ProxyJump, Include.");
++    }
++    const editor = v_flex().w_full().px(16).py(12).gap(8)
++      .child(div().text_size(13.5).text_color(t.foreground).child("~/.ssh/config"))
++      .child(Textarea.new(this.sshInput).id("st-ssh-input").w_full().h(240).p(10).rounded(8).border_1().border_color(t.input).bg(t.background)
++        .font_family(DEFAULT_FONT).text_size(12).line_height("17px").text_color(t.foreground))
++      .when(Boolean(s.error), (el) => el.child(h_flex().gap(8).items_center().flex_wrap()
++        .child(div().flex_1().min_w(0).text_size(12.5).text_color(t.blocked).child(s.error))
++        .child(this.button(t, "st-ssh-reload", "Reload", (_e, cx) => {
++          cx.spawn(async (cx) => {
++            s.raw = await readTextFile(this.sshFile()).catch(() => null);
++            this.sshInput.set_value(s.raw ?? "");
++            s.error = null;
++            cx.notify();
++          });
++        }))))
++      .child(h_flex().gap(6)
++        .child(this.button(t, "st-ssh-cancel", "Cancel", (_e, cx) => { s.editing = false; s.error = null; this.handle.focus(); cx.notify(); }))
++        .child(this.button(t, "st-ssh-save", s.saving ? "Saving\u2026" : "Save", (_e, cx) => this.saveSsh(cx))));
++    return this.group(t, "ssh config", [editor], "Saved as you see it. Reload drops your draft for the file as it is now.");
++  }
++
+   machines(t) {
+     const version = updates().core.version;
+     const activeWsl = settings()?.wsl ?? null;
+@@ -967,7 +1042,9 @@
+       .when(Boolean(this.machineError), (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.machineError)))
+       .when(Boolean(this.machineNotice), (el) => el.child(div().text_size(12).text_color(t.ansi2).child(this.machineNotice)))
+       .child(h_flex().child(this.button(t, "st-m-add", "Add a machine", () => run("mod.open", { name: "machine-add" }))));
+-    return this.group(t, "Machines", [...rows, footer], "Your computers, reached over ssh. Their terminals keep running when you disconnect.");
++    return v_flex().w_full().gap(26)
++      .child(this.group(t, "Machines", [...rows, footer], "Your computers, reached over ssh. Their terminals keep running when you disconnect."))
++      .child(this.sshConfig(t));
+   }
+ 
+   // Alerts ---------------------------------------------------------------

@@ -1,0 +1,34 @@
+Deviation 2 (docs/herdr-parity.md): only machines added, in the frames.
+
+As patch 0001 does for the sidebar: Settings > Machines has no This
+computer row (nor its WSL row, which only Windows shows), and says "No
+machines yet." when none is added; the welcome's machine list has no This
+computer row. Nothing else changes.
+
+--- a/defaults/frame/settings/main.js
++++ b/defaults/frame/settings/main.js
+@@ -946,13 +946,11 @@
+           .when(connected, (el) => el.child(statusDot))
+       : statusDot;
+     const rows = [
+-      this.row(t, "This computer", localAbout, localControl).id("st-local-machine"),
+-      ...(hasWsl && this.wslListError ? [this.row(t, "WSL", this.wslListError, div())] : []),
+       ...(this.machineList ?? []).map((m) => this.machineRow(t, m, version)),
+     ];
+     const footer = v_flex().w_full().min_h(52).px(16).py(12).gap(8).justify_center()
+       .when(this.machineList === null && !this.machineError, (el) => el.child(h_flex().gap(8).items_center().child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900)).child(div().text_size(12).text_color(t.muted).child("Reading machines…"))))
+-      .when(this.machineList?.length === 0, (el) => el.child(div().text_size(12).text_color(t.muted).child("No other machines yet.")))
++      .when(this.machineList?.length === 0, (el) => el.child(div().text_size(12).text_color(t.muted).child("No machines yet.")))
+       .when(Boolean(this.machineError), (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.machineError)))
+       .when(Boolean(this.machineNotice), (el) => el.child(div().text_size(12).text_color(t.ansi2).child(this.machineNotice)))
+       .child(h_flex().child(this.button(t, "st-m-add", "Add a machine", () => run("mod.open", { name: "machine-add" }))));
+--- a/defaults/frame/welcome/main.js
++++ b/defaults/frame/welcome/main.js
+@@ -365,7 +365,6 @@
+           .border_color(t.border)
+           .bg(t.background)
+           .overflow_hidden()
+-          .child(this.machineRow(t, "monitor", "This computer", "here", true))
+           .children(this.machines.map((m) => v_flex()
+             .child(this.machineRow(t, "server", m.name, m.state === "connected" ? "connected" : (m.state ?? "offline").replace(/_/g, " "), m.state === "connected"))
+             .when(m.state === "needs_login", el => el.child(v_flex().p(12).gap(6)

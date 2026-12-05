@@ -10,7 +10,12 @@ import { patchedDefaults, patches } from "../../scripts/herdr-app-defaults.mjs";
 const UPSTREAM = new URL("../../upstream/herdr-app/defaults/", import.meta.url).pathname;
 
 test("the patches apply to a copy and leave the submodule as it is", () => {
-  expect(patches()).toEqual(["0001-sheet-side-no-this-computer.patch", "0002-search-key-name.patch", "0003-device-key-line.patch"]);
+  expect(patches()).toEqual([
+    "0001-sheet-side-no-this-computer.patch", "0002-search-key-name.patch", "0003-device-key-line.patch",
+    "0004-frames-search-key-name.patch", "0005-frames-no-this-computer.patch", "0006-frames-device-key-line.patch",
+    "0007-settings-ssh-config.patch", "0008-settings-own-updates.patch", "0009-frames-no-feedback-telemetry.patch",
+    "0010-welcome-main-layout-only.patch",
+  ]);
   const out = mkdtempSync(join(tmpdir(), "herdr-app-"));
   try {
     const dir = patchedDefaults(out);
@@ -35,6 +40,39 @@ test("the patches apply to a copy and leave the submodule as it is", () => {
     const toast = read(dir, "mods/toast/main.js");
     expect(toast).toContain("toast-login-retry");
     expect(read(UPSTREAM, "mods/toast/main.js")).not.toContain("toast-login-retry");
+    // The frames (0004 to 0010).
+    const settings = read(dir, "frame/settings/main.js");
+    const welcome = read(dir, "frame/welcome/main.js");
+    const whatsnew = read(dir, "frame/whatsnew/main.js");
+    // 13: Search in the palette and the welcome.
+    for (const f of ["frame/palette/main.js", "frame/welcome/main.js"]) {
+      expect(read(UPSTREAM, f)).toContain('platform: "Super"');
+      expect(read(dir, f)).toContain('platform: "Search"');
+    }
+    // 2: no This computer row in Settings or the welcome.
+    expect(read(UPSTREAM, "frame/settings/main.js")).toContain('"This computer"');
+    expect(settings).not.toContain('"This computer"');
+    expect(welcome).not.toContain('"This computer"');
+    // 3: the device key's line and Try again in Settings and the welcome.
+    for (const [text, retry] of [[settings, "st-m-login-retry-"], [welcome, "w-login-retry-"]] as const) {
+      expect(text).toContain("doesn't accept this app's key: add to ~/.ssh/authorized_keys there");
+      expect(text).toContain("/.ssh/id_ed25519.pub");
+      expect(text).toContain(retry);
+      expect(text).not.toContain('"needs a login: run"');
+    }
+    // 4: the ssh config editor, written with the text it was read as.
+    expect(settings).toContain("await writeTextFile(this.sshFile(), text, this.ssh.raw);");
+    expect(settings).toContain("TextareaState.new(");
+    // 6 and 10: no herdr-core group, no "build from source"; a machine updates its own hc.
+    expect(read(UPSTREAM, "frame/settings/main.js")).toContain('this.group(t, "herdr-core"');
+    expect(settings).not.toContain('this.group(t, "herdr-core"');
+    expect(settings).not.toContain("A build from source: it updates with git");
+    expect(settings).not.toContain("Copying this computer's herdr-core");
+    // 11: nothing about sending.
+    for (const text of [settings, welcome, whatsnew]) expect(text).not.toContain("Send feedback");
+    expect(settings).not.toContain('{ id: "privacy"');
+    // 14: no Herdr 98 card in the welcome.
+    expect(welcome).not.toContain("Herdr 98");
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
