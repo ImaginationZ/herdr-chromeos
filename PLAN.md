@@ -178,6 +178,11 @@ DESIGN.md, *Following upstream*, says.
 5. **Settings and Add machine.** `defaults/frame/settings/` and
    `machine-add`.
 6. **The rest of the mods**, in the order the parity list gives.
+7. **The app's SSH as OpenSSH** (DESIGN.md, *Credentials*; with step 5, as
+   Add machine needs it): the app's home with `.ssh/config`,
+   `known_hosts` and the device key's handle files; target resolution;
+   the first-use host key asked in the page and written to `known_hosts`;
+   the pins in `localStorage` moved there on update.
 
 The key: since 2026-12-03, the app's device key only (DESIGN.md,
 *Credentials*).

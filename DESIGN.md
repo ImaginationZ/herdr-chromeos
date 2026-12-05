@@ -201,6 +201,25 @@ the app needs where sshd allows it. Bundle executable resources inside the
 signed IWA. Keep credentials out of logs, fixtures, release artifacts and
 source control.
 
+**The app's SSH behaves as OpenSSH, in the app's own home** (the owner,
+2026-12-04). The in-app core opens each line with the app's SSH as hc uses
+`ssh`, and that SSH follows OpenSSH's rules over files in the app's home:
+
+- `~/.ssh/config`: `Host`, `HostName`, `User`, `Port` and `IdentityFile`
+  resolve a target as ssh does. Add machine writes a `Host` for a typed
+  `user@host[:port]`; Settings edits the file. Mods read it, as on a laptop.
+- `~/.ssh/known_hosts`: written once a first-use host key is confirmed in
+  the page (where ssh would ask in a terminal); a changed key is refused, as
+  ssh refuses it. It replaces the pins kept in `localStorage` until then.
+- `~/.ssh/id_ed25519` and `id_ed25519.pub`: the device key. The public file
+  is its `authorized_keys` line. The private file is a handle: the key stays
+  a non-extractable WebCrypto key, so reading the file gives no key bytes.
+- No password login: where ssh would ask for a password, the app shows the
+  device key's line to add on the machine, and Try again.
+
+The home is read-only to mods (docs/herdr-parity.md, 9); only the app's SSH
+and Settings write it.
+
 Hardware-backed SSH keys and PIN-based unlock are separate evaluations.
 
 ## Following upstream
