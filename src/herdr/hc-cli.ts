@@ -4,7 +4,7 @@
 //   hc machine ls --json                                   machine.list
 //   hc machine add <target> [--via] [--name N] [--session S] [--temp] --json   machine.add
 //   hc machine rm <name> --json                            machine.rm
-//   hc machine login <name> --json                         machine.connect
+//   hc machine login <name> --json                         hc's usage error: a mod has no terminal
 //   hc machine rename <name> <new name> --json             machine.rename
 //   hc machine update <name> --json                        machine.exec there (deviation 6)
 //   hc label <terminal> key=value...                       terminal.label
@@ -68,11 +68,9 @@ export async function hc(core: Core, args: string[]): Promise<ExecResult> {
       return ok(await updateMachine(core, positional[0]));
     }
     if (verb === "machine" && sub === "login") {
-      // hc's login reconnects once the machine takes the key; the app's SSH has
-      // only the device key, so a login here is a reconnect (deviation 3).
-      const { positional } = flags(rest);
-      if (!positional[0]) return { code: 2, stdout: "", stderr: "hc machine login: a machine name is needed\n" };
-      return ok(await core.call("machine.connect", { machine: positional[0] }, 60_000));
+      // As hc answers with no terminal (cli/machine.rs): a person types the
+      // login in one, This computer's shell (go/shell).
+      return { code: 1, stdout: JSON.stringify({ error: { kind: "usage", message: "logging in needs a terminal", hint: "a person types the password or code" } }) + "\n", stderr: "" };
     }
     if (verb === "label" && sub) {
       const labels: Record<string, string> = {};
@@ -118,7 +116,7 @@ const decode = (s: unknown) => {
  * the line drops and comes back: the result is the version the machine's hc
  * gives once it is connected again, as hc's `--json` result gives `version`.
  */
-async function updateMachine(core: Core, name: string): Promise<{ name: string; version: string }> {
+export async function updateMachine(core: Pick<Core, "call">, name: string): Promise<{ name: string; version: string }> {
   const listed = (await core.call("machine.list", {}))?.machines ?? [];
   if (!listed.some((m: { name?: string }) => m.name === name)) throw new CoreError(`machine.update: no machine ${JSON.stringify(name)} (hc machine ls)`, "not_found");
   let failure: string | null = null;

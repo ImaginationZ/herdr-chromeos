@@ -627,3 +627,12 @@ func TestHcErrorsAsHcPrintsThem(t *testing.T) {
 		t.Fatalf("status %d", s)
 	}
 }
+
+func TestHelpListsTheShellsCommands(t *testing.T) {
+	h := newHost(t)
+	r := run(t, h)
+	r.wait("\x1b[0m $ ")
+	r.typed("help\r")
+	r.wait("ssh-keygen")
+	r.wait("\x1b[0m $ ")
+}
