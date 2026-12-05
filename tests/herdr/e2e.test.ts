@@ -164,9 +164,27 @@ describe("the main layout with herdr-app's mods over the in-app core, on two scr
     await until(async () => (await menu.innerText()).includes("m2"), "the menu lists m2");
     expect(await menu.innerText()).toContain("m1");
     await noThisComputer(a);
-    await a.screenshot({ path: join(SHOTS, "machines-menu.png") });
+    // No press yet: at herdr-app's `pointer` (0, 0), kept 8 px inside.
+    expect(await a.locator(`[data-overlay-body="${ask[0]}"]`).boundingBox()).toMatchObject({ x: 8, y: 8 });
     await e2e(a, `s.herdr.closeOverlay(${JSON.stringify(ask[0])})`);
     expect(await e2e(a, "s.overlays()")).toEqual([]);
+  }, 60_000);
+
+  test("the footer's machine button opens the machines menu at the press, risen to end 8 px above the window's bottom", async () => {
+    const button = (await box(a, '[data-gk-id="sheet-machines"]'));
+    const at = { x: Math.round(button.x + 30), y: Math.round(button.y + button.height / 2) };
+    await a.mouse.click(at.x, at.y);
+    const [id, spec] = await until(async () => (await e2e(a, "s.opened")).findLast(([, s]: any) => s.props?.menu === "machines"), "the machines menu");
+    expect(spec).toEqual({ mod: "sheet-side", kind: "popup", width: 220, height: 320, props: { menu: "machines" } });
+    const menu = a.locator(`[data-overlay-body="${id}"]`);
+    await until(async () => (await menu.innerText()).includes("Manage machines"), "the menu's rows");
+    const vp = a.viewportSize()!;
+    const mb = await until(async () => { const b = (await menu.boundingBox())!; return Math.round(b.y + b.height) === vp.height - 8 ? b : null; }, "the menu ends 8 px above the bottom");
+    expect(Math.round(mb.x)).toBe(at.x);
+    expect(mb.y).toBeLessThan(button.y);
+    await a.screenshot({ path: join(SHOTS, "machines-menu.png") });
+    await a.keyboard.press("Escape");
+    await until(async () => (await e2e(a, "s.overlays()")).length === 0, "escape closes the menu");
   }, 60_000);
 
   test("space.new on m1: the whole main layout, with a shell in its pane", async () => {
@@ -274,6 +292,32 @@ describe("the main layout with herdr-app's mods over the in-app core, on two scr
     await b.keyboard.type("echo from-b-$((40+2))\n");
     await until(async () => (await screenText(a, term))?.includes("from-b-42"), "screen a sees screen b's typing");
     await b.screenshot({ path: join(SHOTS, "screen-b.png") });
+  }, 60_000);
+
+  test("the pane menu at the window's right and bottom edges snaps back inside, at 8 px", async () => {
+    // The pane at the window's bottom-right corner.
+    const boxes = (await Promise.all((await a.locator("[data-terminal]").all()).map((t) => t.boundingBox()))).filter((b) => b !== null);
+    const r = boxes.reduce((m, b) => (b.x + b.width + b.y + b.height > m.x + m.width + m.y + m.height ? b : m));
+    const vp = a.viewportSize()!;
+    expect(r.x + r.width).toBeGreaterThan(vp.width - 40);
+    const corners = [
+      { x: r.x + r.width - 10, y: r.y + 60, edge: "right" },
+      { x: r.x + 40, y: r.y + r.height - 10, edge: "bottom" },
+      { x: r.x + r.width - 10, y: r.y + r.height - 10, edge: "both" },
+    ];
+    for (const c of corners) {
+      await a.mouse.click(c.x, c.y, { button: "right" });
+      const [id] = await until(async () => (await e2e(a, "s.overlays()")).length === 1 && (await e2e(a, "s.opened")).findLast(([, s]: any) => s.mod === "menu"), `the menu at the ${c.edge}`);
+      const menu = a.locator(`[data-overlay-body="${id}"]`);
+      await until(async () => (await menu.innerText()).includes("Close pane"), "the menu's items");
+      const want = (b: { x: number; y: number; width: number; height: number }) =>
+        (c.edge === "bottom" ? Math.round(b.x) === Math.round(c.x) : Math.round(b.x + b.width) === vp.width - 8) &&
+        (c.edge === "right" ? Math.round(b.y) === Math.round(c.y) : Math.round(b.y + b.height) === vp.height - 8);
+      await until(async () => want((await menu.boundingBox())!), `the menu snapped inside at the ${c.edge}`).catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify({ c, vp, r, b: await menu.boundingBox() })}`); });
+      if (c.edge === "both") await a.screenshot({ path: join(SHOTS, "pane-menu-corner.png") });
+      await a.keyboard.press("Escape");
+      await until(async () => (await e2e(a, "s.overlays()")).length === 0, "escape closes the menu");
+    }
   }, 60_000);
 
   test("right-click on a terminal opens herdr-app's pane menu; its Split down splits", async () => {
@@ -483,6 +527,12 @@ describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
     await shown(c, "st-font-list-font");
     const list = (await text(c, '[data-gk-id="st-fl-font"]')).split("\n").filter(Boolean);
     expect(list).toEqual(["Default (JetBrains Mono)", "Geist", "Geist Mono", "JetBrains Mono", "monospace"]);
+    // gpui-base's Popup: its corner on the trigger's bottom-left, no gap, kept 8 px inside.
+    const trigger = await box(c, '[data-gk-id="st-f-font"]');
+    const fl = await box(c, '[data-gk-id="st-font-list-font"]');
+    expect(Math.abs(fl.x - trigger.x)).toBeLessThan(1.5);
+    if (trigger.y + trigger.height + fl.height <= c.viewportSize()!.height - 8) expect(Math.abs(fl.y - (trigger.y + trigger.height))).toBeLessThan(1.5);
+    else expect(Math.round(fl.y + fl.height)).toBe(c.viewportSize()!.height - 8);
     await c.screenshot({ path: join(SHOTS, "settings-fonts.png") });
     await click(c, "st-fi-font-1");
     await until(async () => (await settingsJson(c)).font === "Geist Mono", "font in settings.json");

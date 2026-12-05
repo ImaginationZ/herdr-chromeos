@@ -135,7 +135,16 @@ With a machine whose hc lacks it, as the released 0.1.23 does, the last
 view to resize sets the size, as in herdr-app with such a core
 (`tests/e2e/iwa.ts`). A machine added while the window is open joins the
 sidebar on its next `hc machine ls`, at most 15 seconds later, as in
-herdr-app. Where the window does not match herdr-app yet:
+herdr-app. A popup overlay (a menu, the machines menu, the agents' sort
+menu) opens at the last mouse press, as herdr-app's `pointer`, and one
+that would cross the window's right or bottom edge moves back to end 8 px
+inside (`position_popup`; `placePopup` in `src/workspace/geometry.ts`); it
+does not flip to the press's other side. A gpui-base `Popup` (Settings'
+font list) hangs from its trigger's bottom-left corner, kept 8 px inside
+the window (`popupCorner` in `src/kit/element.js`). Compared with the
+Herdr app 0.1.20: `dist/reference/nf-ref-machines-menu.png` and
+`dist/herdr-e2e-shots/machines-menu.png`. Where the window does not match
+herdr-app yet:
 
 | Where | herdr-app | The app now | Why |
 | --- | --- | --- | --- |
@@ -144,7 +153,6 @@ herdr-app. Where the window does not match herdr-app yet:
 | Settings > Look: terminal font weight, bold weight, cell width | The terminal draws with them | Written to `settings.json`; the terminal does not apply them yet | `@wterm/dom` takes a font family, size and line height only |
 | Settings > Machines > Update | Copies this computer's hc | Runs `hc update` there, or hc's installer (deviation 6); shown, as in herdr-app, only for a machine whose hc is older than the in-app core's 0.1.23 | Not tried on a real machine with an older hc yet |
 | What's new media | Pictures from release notes | None: the notes are text only | `CHANGELOG.md` has no pictures (deviation 10) |
-| A `Popup` (Settings' font list) | Drawn over the window, anchored to its trigger | Under the trigger, kept in the window | Same place on Settings' rows |
 | `terminal.search`, `terminal.adjust_selection`, `terminal.select` of cells | Its own find bar and selection | Reply with an error; `terminal.select` takes `mode: "word"` and `"line"` | `@wterm/dom` has no linear cell selection or find bar to drive from outside |
 | `terminal.paste_image` | Pastes an image | Pastes text, as `terminal.paste` | No image upload to a machine yet |
 | Terminals of tabs not yet shown | Every tab's terminals are attached | A terminal attaches once its pane is first drawn, and stays attached while its pane is in a tab | Fewer streams at start; status comes from the core's listing either way |
