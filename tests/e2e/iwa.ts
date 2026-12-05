@@ -17,7 +17,7 @@
 // let go while hidden and back when shown; a machine that stops accepting
 // the key (the sidebar's line and Try again, deviation 3); an update from
 // 0.3.0's saved data (one machine and its pin in localStorage, the key in
-// IndexedDB v1); an update from version 2's (fbd586f: the machine and its
+// IndexedDB v1); an update from version 2's (e4899ed: the machine and its
 // pin in the core's store); and two screens on one terminal (size_control,
 // or with an hc that lacks it, the size of the last screen to resize).
 // Neither update asks anything: the pins move to known_hosts.
@@ -333,7 +333,7 @@ try {
   step("update from 0.3.0: the welcome once, the machine (now a Host), its pin (now in known_hosts) and the key carried over, nothing asked");
   await context.close();
 
-  // 7. An update from version 2 (fbd586f): the core's machines and pins in IndexedDB v2, no ~/.ssh yet.
+  // 7. An update from version 2 (e4899ed): the core's machines and pins in IndexedDB v2, no ~/.ssh yet.
   const f4 = await newSshd();
   const fx4 = await rig.fixture(f4);
   const status = await fx4.hc.call("server.status", {}, { timeoutMs: STEP });
@@ -346,7 +346,7 @@ try {
   const midLine = await mid.evaluate(
     `(async () => {
       ${OLD_KEY}
-      // fbd586f's storage, as it wrote it (app/store.ts and app/boot.ts at fbd586f).
+      // e4899ed's storage, as it wrote it (app/store.ts and app/boot.ts at e4899ed).
       await new Promise((resolve, reject) => {
         const r = indexedDB.open("herdr-chromeos", 2);
         r.onupgradeneeded = () => { r.result.createObjectStore("keys"); r.result.createObjectStore("core"); };
@@ -382,7 +382,7 @@ try {
   await echoOn(mid, "e2e-v2-box", f4);
   await noQuestions(mid, "a relaunch after the update from version 2");
   if ((await savedCore(mid)).knownHosts !== fromV2.knownHosts) problems.push("a relaunch after the update from version 2 changed known_hosts");
-  step("update from version 2 (fbd586f): the welcome once, the machine, its pin (now in known_hosts) and the key carried over, nothing asked");
+  step("update from version 2 (e4899ed): the welcome once, the machine, its pin (now in known_hosts) and the key carried over, nothing asked");
   await v2.close();
 
   // 8. Two screens on one terminal: two app windows (two contexts, each its own device key and in-app core) on f5's shell.

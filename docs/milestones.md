@@ -169,7 +169,7 @@ checks host keys with `~/.ssh/known_hosts`, both in the app's home
   Add machine's second machine is `Host 127.0.0.1-2`; the update from
   0.3.0 ends at database version 3 with its machine as a `Host` and its
   pin as a known_hosts line, with no question; the update from version 2
-  (fbd586f's data) keeps its `ssh://` machine and its pin, with no
+  (e4899ed's data) keeps its `ssh://` machine and its pin, with no
   question, and a relaunch changes nothing.
 - `bun tests/e2e/sleep.ts` and `bun tests/e2e/power.ts` pass as before.
 
