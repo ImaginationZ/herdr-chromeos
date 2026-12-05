@@ -146,6 +146,23 @@ describe("SshLines", () => {
     first.close();
     second.close();
   });
+
+  test("a TCP connect that never answers (no network yet after a wake) gives up, and the next line connects", async () => {
+    const home = await knownHome();
+    let opens = 0;
+    const l = new SshLines({
+      privateKey: f.key,
+      hostKeys: new KnownHosts(home),
+      resolve: (target) => resolveTarget(home, target),
+      idleMs: 200,
+      connectTimeoutMs: 300,
+      openCarrier: (host, port) => (opens++ === 0 ? new Promise(() => {}) : nodeCarrier(host, port)),
+    });
+    await expect(within(l.link(config), 3_000, "the first link")).rejects.toThrow(/no answer within/);
+    const second = await within(l.link(config), STEP, "the second link");
+    expect(opens).toBe(2);
+    second.close();
+  });
 });
 
 describe("AppCore", () => {
