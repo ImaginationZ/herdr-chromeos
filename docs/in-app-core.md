@@ -46,29 +46,34 @@ window (docs/power.md).
 
 ### In the app
 
-`app/session.ts` runs the in-app core for Doriterm's interface (PLAN.md,
-M5, 2):
+`app/session.ts` runs the in-app core for the app's window (PLAN.md, M5,
+2 and 4):
 
 - **Lines.** `openLink` is `SshLines.openLink` (`app/machine.ts`): one SSH
   connection per machine address, with the device key, and an exec channel
   on it for each line. A target resolves as ssh resolves it, with the
   app's `~/.ssh/config`: an alias that Add machine wrote, or an older
   `ssh://user@host:port` (docs/ssh-home.md). A host key that
-  `~/.ssh/known_hosts` does not have is shown for confirmation once and
-  then written there; a changed one fails closed, and the line is
+  `~/.ssh/known_hosts` does not have ends the first handshake, is shown in
+  the page for confirmation with no timeout running, is written there, and
+  the connection is made again; a changed one fails closed, and the line is
   `unreachable` with that reason. A refused key is `needs_login`.
 - **Storage.** IndexedDB, database `herdr-chromeos` version 3: store
   `core` with `identity`, `machines` and `docs` (and version 2's pins,
   `known-hosts`, moved to known_hosts once), the device key in `keys`, and
   the app's home in `home` (`app/store.ts`, `app/home.ts`).
-- **Adding a machine.** A typed target gets a `Host` in `~/.ssh/config`,
-  and `machine.add` gets its alias as both target and name. The app
-  connects once itself, so the host key question and a refused key are
-  answered before `machine.add`, whose probe would otherwise give up after
-  hc's 20 s.
-- **Clients.** `window.doriface.openHcLink` returns `core.connect()`, after
-  waiting at most 6 s for machines still `connecting`, so Doriterm's first
-  `terminal.list` has them.
+- **Adding a machine.** herdr-app's Add machine runs `hc machine add`,
+  which `app/add.ts` takes first: a typed target gets a `Host` in
+  `~/.ssh/config`, and `machine.add` gets its alias as both target and
+  name. The app connects once itself, so the host key question and a
+  refused key (its `authorized_keys` line and Try again) are answered
+  before `machine.add`, whose probe would otherwise give up after hc's
+  20 s.
+- **Clients.** The window's connection (`app/core-link.ts`) opens a link
+  with `openHcLink`, which returns `core.connect()` after waiting at most
+  6 s for machines still `connecting`, so the window's first
+  `terminal.list` has them. It opens again after a release or a cut, and
+  the window then reads its terminals again and reattaches its views.
 
 ## Wire
 
