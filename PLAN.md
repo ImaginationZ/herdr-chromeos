@@ -169,6 +169,9 @@ DESIGN.md, *Following upstream*, says.
    ported (step 5). 0.3.0's saved machine and pin carry over on the update.
    Still for the owner: install it on the Dragonfly and add the second
    machine there.
+   Since boot integration (2026-12-05, step 4) the window's connection is
+   `app/core-link.ts`, and the setup screen and its button are gone: herdr-app's
+   `machine-add` adds machines (step 5).
 3. **The `herdr.d.ts` layer and the mods' UI kit.** Spaces, tabs, panes,
    agents, commands, theme, settings and keys over the in-app core, as
    herdr-app's Rust does them; the cuts for this computer return what
@@ -216,13 +219,38 @@ DESIGN.md, *Following upstream*, says.
    bindings; and Chromium, under the IWA's policy, with two screens and two
    test machines: the whole main layout, a real shell in a pane, a split,
    the pane menu, help, the picker, the rename prompt, a toast, peek,
-   closing with confirm, and no This computer anywhere. Not yet: the app's
-   boot draws Doriterm's interface still (the window is wired in at boot
-   integration); deviation 3; and what docs/herdr-parity.md, *The window*,
-   lists. `workspace-chrome`, `spaces`, `tabs`, `pane`, `terminals-bar` and
-   `workspace-status` belong to the other layouts (deviation 14).
+   closing with confirm, and no This computer anywhere.
+   Boot integration (2026-12-05, branch `herdr-boot`): the IWA and the test
+   build draw this window instead of Doriterm's `apps/web`, which the app no
+   longer ships; it keeps Doriterm's client, ghostty engine, renderer,
+   output pacer and Kitty transcoder. `app/boot.ts` keeps what the app did
+   before: the device key, the core's lines over the carrier with the app's
+   SSH, the hidden-window release and the wake revalidation (typing is held
+   until the connection is proven or replaced, then sent once), and the
+   updates from 0.3.0 and versions 2 and 3, which ask nothing. `home()` and
+   `readTextFile` read the app's home. A pane's terminal negotiates
+   `size_control` as herdr-app's does, with the last view to resize winning
+   when the machine's hc lacks it (the released 0.1.23 does). Deviation 3
+   is in: `patches/herdr-app/0003` shows the device key's line and Try again
+   where herdr-app says to run `hc machine login`. Tests:
+   `tests/e2e/iwa.ts`, `sleep.ts` and `power.ts` on the built IWA, and
+   `tests/workspace/size-control.test.ts`. Not yet: what
+   docs/herdr-parity.md, *The window*, lists. `workspace-chrome`, `spaces`,
+   `tabs`, `pane`, `terminals-bar` and `workspace-status` belong to the other
+   layouts (deviation 14).
 5. **Settings and Add machine.** `defaults/frame/settings/` and
    `machine-add`.
+   Add machine is in (2026-12-05, branch `herdr-boot`): herdr-app's own
+   `machine-add`, unchanged, opened from the sidebar's machine menu, by
+   `mod.open machine-add`, and at start when no machine is saved. Its
+   `hc machine add` goes through `app/add.ts` to the in-app core with the
+   app's SSH: a target resolves through `~/.ssh/config` (deviation 4), a
+   typed `user@host[:port]` gets a `Host`, a first-use host key is asked in
+   the page with no timeout running and written to `known_hosts`, and a
+   machine that refuses the device key shows its `authorized_keys` line with
+   Try again (deviations 3 and 5; `app/questions.ts`). The welcome frame
+   that herdr-app opens on a first install is not ported; the app opens Add
+   machine instead (docs/herdr-parity.md). Not yet: Settings.
 6. **The rest of the mods**, in the order the parity list gives.
 7. **The app's SSH as OpenSSH** (DESIGN.md, *Credentials*; with step 5, as
    Add machine needs it): the app's home with `.ssh/config`,
