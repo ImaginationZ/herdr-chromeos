@@ -44,6 +44,12 @@ Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
   here and in DESIGN.md. The candidates named in DESIGN.md are suggestions,
   not requirements. Anything outside this repository stays the owner's to
   decide.
+- **The Herdr app's behavior, ported** (the owner, 2026-12-04): the
+  interface follows the Herdr app strictly, its mods ported to the DOM over
+  a TypeScript `herdr.d.ts`, with an in-app core in place of a laptop's hc
+  (DESIGN.md, *The Herdr app's interface*). Doriterm stays for its client
+  libraries; what it has that the Herdr app does not is dropped. Work is
+  paced for correctness, not speed. Steps: *M5 onward* below.
 - **Target machines.** The first is `crosbox` itself. The second is `devbox`,
   which needs only sshd and hc, both already there.
 - **Tools in `crosbox`.** Node 26 is there. Add **bun** from its official
@@ -131,6 +137,37 @@ Report the results to the owner, and ask before building M2.
 
 ### M4: Pixelbook Go
 As in DESIGN.md.
+
+### M5 onward: the Herdr app's interface
+
+Each step is done in `crosbox` with automated tests first; the owner installs
+a build only once a step works there. Pins: herdr-app `a5b0c75000d0` and
+herdr-core `0b968a2f4218` (master, read 2026-12-04), moved as
+DESIGN.md, *Following upstream*, says.
+
+1. **The parity list.** Every mod, the Settings frame, the layout and each
+   `herdr.d.ts` function in [docs/herdr-parity.md](docs/herdr-parity.md):
+   what it does, what it needs from the core or from this computer, and
+   whether the Chromebook can do it. A deviation is agreed with the owner
+   before it is built.
+2. **The in-app core.** Machine add, list, rename, remove and connect, with
+   their states; routing of calls, `terminal.list` and events by
+   `machine/…`; attach streams with credit, size negotiation and reattach;
+   `doc.get` and `doc.set` on each machine, and its own documents (for
+   example the machine order) in the app. Tested against a real hc as a hub,
+   with `crosbox` and `devbox` as its machines. Doriterm's interface runs on
+   it meanwhile, so this step is usable on its own: several machines, and
+   connecting without the setup screen once a machine is saved.
+3. **The `herdr.d.ts` layer.** Spaces, tabs, panes, agents, commands, theme,
+   settings and keys over the in-app core, as herdr-app's Rust does them;
+   the cuts for this computer return what docs/herdr-parity.md says.
+4. **The workspace.** `workspace-chrome`, `spaces`, `tabs`, `pane`,
+   `agents`, `terminals-bar`, `workspace-status`, `menu`, `new-menu`,
+   `confirm`, `toast`, `peek`, with Doriterm's ghostty terminal in the panes.
+   From here the ported interface replaces Doriterm's.
+5. **Settings and Add machine.** `defaults/frame/settings/` and
+   `machine-add`.
+6. **The rest of the mods**, in the order the parity list gives.
 
 The key: since 2026-12-03, the app's device key only (DESIGN.md,
 *Credentials*).

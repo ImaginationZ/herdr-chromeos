@@ -2,17 +2,21 @@
 
 An installable ChromeOS client for the terminals and coding agents that
 [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`) runs on several
-machines. The planned client is
-[Doriterm](https://github.com/sisyphuslabs/doriterm)'s web client, packaged as
-an Isolated Web App, with an SSH transport in place of Doriterm's relay.
-Doriterm was chosen over Ovis after tests in `crosbox` (2026-11-30;
-[DESIGN.md](DESIGN.md), *Why Doriterm*). The
+machines, packaged as an Isolated Web App. It is to behave as the
+[Herdr app](https://github.com/herdrdev/herdr-app) does: its interface is
+ported from the Herdr app's mods, over
+[Doriterm](https://github.com/sisyphuslabs/doriterm)'s hc client and an
+in-app core that reaches each machine over SSH (2026-12-04;
+[DESIGN.md](DESIGN.md), *The Herdr app's interface*). Until that interface is
+ready, the app shows Doriterm's own. The
 Chromebook holds the SSH keys and connects to each machine directly. The app uses ChromeOS's own browser and runs without Linux
 or Android on the Chromebook, which saves battery: an idle Linux costs about
 1.6 W ([docs/power.md](docs/power.md), *Owner checks*, 5).
 
 - [Design](DESIGN.md)
 - [Execution plan](PLAN.md)
+- [Parity with the Herdr app](docs/herdr-parity.md)
+- [Glossary](docs/glossary.md)
 
 Status (2026-12-04): the app (0.3.0, Doriterm v0.1.35) runs in native
 Chrome on the HP Elite Dragonfly. It connects to `crosbox` and to `devbox`
