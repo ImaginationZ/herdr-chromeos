@@ -14,7 +14,7 @@
 // herdr-app is Apache-2.0, by its authors; this port is part of herdr-chromeos.
 
 // deno-lint-ignore-file no-explicit-any
-import { currentCopy, invalidate } from "../kit/host.js";
+import { asCopy, currentCopy, invalidate } from "../kit/host.js";
 import { APP_HOME, AppHome, HOME, LIMIT, browserKeyValue, memoryKeyValue, type KeyValue } from "./apphome.ts";
 import { listing } from "./commands.ts";
 import { coreOver, type Core } from "./core.ts";
@@ -154,7 +154,7 @@ async function remote(machine: string, command: string, args: string[], cwd: str
   return { code: typeof v?.code === "number" ? v.code : -1, stdout: b64(v?.stdout), stderr: b64(v?.stderr) };
 }
 
-export function exec(command: string, args: string[] = [], options: { cwd?: string; on?: string | null; timeout?: number } = {}): Promise<ExecResult> {
+function execNow(command: string, args: string[] = [], options: { cwd?: string; on?: string | null; timeout?: number } = {}): Promise<ExecResult> {
   let limit: number;
   try {
     limit = execLimit(options);
@@ -165,12 +165,17 @@ export function exec(command: string, args: string[] = [], options: { cwd?: stri
   return remote(options.on, command, args, options.cwd ?? null, limit);
 }
 
-export const hc = (args: string[]): Promise<ExecResult> => hcCli(w().core, args);
+// What a mod awaits settles as its copy (src/kit/host.js asCopy), so props() and live reads work after the await.
+export const exec = (command: string, args: string[] = [], options: { cwd?: string; on?: string | null; timeout?: number } = {}): Promise<ExecResult> =>
+  asCopy(execNow(command, args, options));
+export const hc = (args: string[]): Promise<ExecResult> => asCopy(hcCli(w().core, args));
 export const home = (): string => homeFiles?.home ?? HOME;
 export const appHome = (): string => APP_HOME;
 export const checking = (): boolean => false;
 
-export async function readTextFile(path: string, options: { on?: string | null } = {}): Promise<string | null> {
+export const readTextFile = (path: string, options: { on?: string | null } = {}): Promise<string | null> => asCopy(readNow(path, options));
+
+async function readNow(path: string, options: { on?: string | null } = {}): Promise<string | null> {
   if (options?.on) {
     const script = 'test -f "$1" || { [ "${OS-}" = Windows_NT ] && exit 127; exit 1; }\n        exec head -c "$2" -- "$1"';
     const r = await remote(options.on, "sh", ["-c", script, "sh", path, String(LIMIT + 1)], null, 30_000);
@@ -186,7 +191,9 @@ export async function readTextFile(path: string, options: { on?: string | null }
   return null;
 }
 
-export async function writeTextFile(path: string, text: string, expected: string | null): Promise<null> {
+export const writeTextFile = (path: string, text: string, expected: string | null): Promise<null> => asCopy(writeNow(path, text, expected));
+
+async function writeNow(path: string, text: string, expected: string | null): Promise<null> {
   const rel = AppHome.relative(path);
   if (rel === null && homeWriter && sshConfig(path)) {
     // Settings edits ~/.ssh/config in the app's home (deviation 4): the one
@@ -215,7 +222,9 @@ const homes = (): AppHome => {
 
 const agentChecks = new Map<string, { at: number; commands: string; found: string[] }>();
 
-export async function knownAgents(options: { on?: string | null } = {}) {
+export const knownAgents = (options: { on?: string | null } = {}) => asCopy(knownNow(options));
+
+async function knownNow(options: { on?: string | null } = {}) {
   const on = options?.on;
   if (!on) return noComputer("knownAgents");
   const list = P.startable();
@@ -235,8 +244,8 @@ export async function knownAgents(options: { on?: string | null } = {}) {
   return list.map((a) => ({ ...a, installed: found.includes(a.run[0]!) }));
 }
 
-export const pickFolder = async (_o?: unknown): Promise<string | null> => null;
-export const pickFiles = async (_o?: unknown): Promise<string[] | null> => null;
+export const pickFolder = (_o?: unknown): Promise<string | null> => asCopy(Promise.resolve(null));
+export const pickFiles = (_o?: unknown): Promise<string[] | null> => asCopy(Promise.resolve(null));
 export const playSound = (_sound: string): null => null;
 
 // ---- commands -----------------------------------------------------------------
@@ -414,5 +423,5 @@ export function watchFolder(_path: string) {
   let done: (v: string[]) => void = () => {};
   const p = new Promise<string[]>((ok) => (done = ok)) as Promise<string[]> & { cancel(): void };
   p.cancel = () => done([]);
-  return p;
+  return asCopy(p) as typeof p;
 }
