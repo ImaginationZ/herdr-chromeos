@@ -181,10 +181,15 @@ herdr-shell's runtime that the kit keeps (`src/kit/host.js`,
 - Text keeps its spaces, as GPUI shapes them: a diff line's indent shows.
 
 Compared by sight with the Herdr app 0.1.20 in the reference container on
-the same repository (`dist/reference/s6-ref-*.png`; the image has no git, so
-there git's answers came from a stand-in in copies of the mods), the
-panels match: the header, the tree, the gutter, the 23 px code rows, the
-diff's rows and colors, and the dialogs' text. Where they do not:
+the same repository with real git (2026-12-05, `tests/reference/panels.sh`:
+`dist/reference/nf-ref-*.png` beside `dist/herdr-e2e-shots/s6-*.png`), the
+panels match: the header, the tree with its git marks (`A`, `M`), the
+gutter, the 23 px code rows, Changes' list with its counts (3 files, +7
+−5; `old.txt` −2, `src/main.js` +7 −3), the diff's hunk header, numbers
+and red and green rows, the commit box, the space menu's worktree rows,
+and the worktree dialogs' text (New, Open with its two checkouts, Remove).
+A line of a dialog can break a word later than GPUI breaks it (Remove's
+"The branch stays."): DOM text is a little narrower. Where they do not:
 
 | Where | herdr-app | The app now | Why |
 | --- | --- | --- | --- |
