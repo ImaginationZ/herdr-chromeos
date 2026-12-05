@@ -230,7 +230,7 @@ export async function resolveTarget(home: AppHome, target: string, read?: ReadFi
   const other = found.identityFiles.find((f) => f !== DEVICE_KEY);
   if (other) {
     throw unreachable(
-      `~/.ssh/config gives ${t.host} IdentityFile ${other.replace(HOME, "~")}: the app's SSH signs only with this Chromebook's key, ~/.ssh/id_ed25519. Remove that IdentityFile, or name ~/.ssh/id_ed25519.`,
+      `~/.ssh/config gives ${t.host} IdentityFile ${other.replace(HOME, "~")}: the app's SSH signs only with this app's key, ~/.ssh/id_ed25519. Remove that IdentityFile, or name ~/.ssh/id_ed25519.`,
     );
   }
   return { alias: t.host, host: found.hostname ?? t.host, port: t.port ?? found.port ?? 22, user, identityFiles: found.identityFiles, warnings: found.warnings };

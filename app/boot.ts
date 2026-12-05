@@ -35,7 +35,7 @@ const carriers = HERDR_CARRIERS.split(",").map((id) => KINDS[id]).filter((k): k 
 
 const DORITERM_SETTINGS_KEY = "doriface.connection";
 /** The in-app core's name, as its machines call it. */
-const CORE_NAME = "chromebook";
+const CORE_NAME = "herdr-chromeos";
 /** Set in the core's store once 0.3.0's saved machine and pins are carried over (or there were none). */
 const MIGRATED = "migrated-from-0.3";
 /** Set in the core's store once the pins (the core's and 0.3.0's) are in ~/.ssh/known_hosts. */
@@ -104,7 +104,7 @@ function describe(config: MachineConfig, e: unknown): string {
   const message = e instanceof Error ? e.message : String(e);
   if (e instanceof HostKeyChangedError) return e.message;
   if (/unable to authenticate/.test(message))
-    return `${addressOf(config)} did not accept this Chromebook's key. Add its line to ~/.ssh/authorized_keys for ${config.user} there, then connect again.`;
+    return `${addressOf(config)} did not accept this app's key. Add its line to ~/.ssh/authorized_keys for ${config.user} there, then connect again.`;
   return `Could not connect: ${message}`;
 }
 

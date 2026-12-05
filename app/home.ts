@@ -9,7 +9,7 @@
 // and Settings get the AppHome itself, which also writes.
 
 /** The home's path, as `home()` gives it to mods. */
-export const HOME = "/home/chromebook";
+export const HOME = "/home/herdr-chromeos";
 export const SSH_DIR = `${HOME}/.ssh`;
 export const CONFIG = `${SSH_DIR}/config`;
 export const KNOWN_HOSTS = `${SSH_DIR}/known_hosts`;

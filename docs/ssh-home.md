@@ -8,7 +8,7 @@ differs from OpenSSH.
 
 ## The home
 
-The app's home is `/home/chromebook`: files kept in IndexedDB (database
+The app's home is `/home/herdr-chromeos`: files kept in IndexedDB (database
 `herdr-chromeos`, version 3, store `home`, one entry per absolute path;
 `app/home.ts`, `app/store.ts`). It holds:
 

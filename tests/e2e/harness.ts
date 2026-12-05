@@ -279,8 +279,8 @@ export function savedCore(page: Page): Promise<SavedCore> {
             get("core", "machines"),
             get("core", "known-hosts"),
             get("keys", "device-key"),
-            get("home", "/home/chromebook/.ssh/config"),
-            get("home", "/home/chromebook/.ssh/known_hosts"),
+            get("home", "/home/herdr-chromeos/.ssh/config"),
+            get("home", "/home/herdr-chromeos/.ssh/known_hosts"),
           ]).then(([machines, pins, key, config, knownHosts]) => {
             const version = db.version;
             db.close();
