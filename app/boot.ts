@@ -1,19 +1,26 @@
 // The Isolated Web App's entry point. Runs before Doriterm's UI:
-//   1. starts the SSH module (Go in WebAssembly);
-//   2. makes or loads this Chromebook's key (app/device-key.ts), asks for the
-//      machine, connects, confirms the host key once;
-//   3. provides window.doriface.openHcLink (patches/0001) so Doriterm's
-//      loopback mode opens hc over SSH, and window.doriface.openLink;
-//   4. saves loopback settings and starts Doriterm's own main module.
+//   1. starts the SSH module (Go in WebAssembly) and makes or loads this
+//      Chromebook's key (app/device-key.ts);
+//   2. starts the in-app core (src/core/) with its saved machines, each line
+//      an SSH connection with the device key (app/machine.ts, app/session.ts);
+//      0.3.0's one saved machine and its pinned host key carry over;
+//   3. asks for a machine only when there is none (the first run), and shows
+//      a first-use host key or a refused device key when a line meets one;
+//   4. provides window.doriface.openHcLink (patches/0001) so Doriterm's
+//      loopback mode opens hc on the in-app core, and window.doriface.openLink;
+//   5. saves loopback settings and starts Doriterm's own main module.
 // Doriterm's code is unchanged apart from patches/; this file is ours.
 
 import { loadSsh } from "../src/ssh/ssh.ts";
 import { firstAvailable, type CarrierKind } from "../src/carrier/carrier.ts";
 import { directSockets } from "../src/carrier/direct-sockets.ts";
 import { websocketRelay } from "../src/carrier/websocket-relay.ts";
-import { deviceKey } from "./device-key.ts";
-import { addressOf, HostKeyChangedError, MachineLinks, saveConfig } from "./machine.ts";
-import { SetupScreen } from "./setup.ts";
+import { startCore } from "../src/core/index.ts";
+import { deviceKey, type DeviceKey } from "./device-key.ts";
+import { addressOf, configOf, HostKeyChangedError, legacyConfig, legacyPins, SshLines, type MachineConfig } from "./machine.ts";
+import { addMachine, AppCore, call } from "./session.ts";
+import { RELAY_KEY, SetupScreen } from "./setup.ts";
+import { coreKv, coreStorage, PinStore } from "./store.ts";
 /** The carriers this build may use, in order of preference (scripts/build-iwa.mjs --carriers). */
 declare const HERDR_CARRIERS: string;
 
@@ -21,6 +28,10 @@ const KINDS: Record<string, CarrierKind> = { "direct-sockets": directSockets, "w
 const carriers = HERDR_CARRIERS.split(",").map((id) => KINDS[id]).filter((k): k is CarrierKind => k !== undefined);
 
 const DORITERM_SETTINGS_KEY = "doriface.connection";
+/** The in-app core's name, as its machines call it. */
+const CORE_NAME = "chromebook";
+/** Set in the core's store once 0.3.0's saved machine and pins are carried over (or there were none). */
+const MIGRATED = "migrated-from-0.3";
 
 function meta(name: string): string {
   const value = document.querySelector(`meta[name="${name}"]`)?.getAttribute("content");
@@ -42,7 +53,7 @@ function useShellLinkSettings(): void {
   );
 }
 
-/** How long the window stays hidden before its connection is let go (?hiddenReleaseMs= in a test build). */
+/** How long the window stays hidden before its connections are let go (?hiddenReleaseMs= in a test build). */
 const HIDDEN_RELEASE_MS = 10 * 60_000;
 
 function hiddenReleaseMs(): number {
@@ -51,74 +62,226 @@ function hiddenReleaseMs(): number {
 }
 
 /**
- * Revalidates the connection after sleep, a network change or the window
- * shown again, and lets it go after the window has been hidden for a while
+ * Revalidates the lines after sleep, a network change or the window shown
+ * again, and lets them go after the window has been hidden for a while
  * (DESIGN.md, "Connections on demand"; docs/power.md for the numbers).
  */
-function watchVisibility(links: MachineLinks): void {
+function watchVisibility(app: AppCore): void {
   const releaseAfter = hiddenReleaseMs();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const changed = () => {
     if (document.visibilityState === "hidden") {
       timer ??= setTimeout(() => {
         timer = undefined;
-        console.info(`herdr-chromeos: hidden for ${Math.round(releaseAfter / 1000)} s, letting the connection go`);
-        links.release();
+        console.info(`herdr-chromeos: hidden for ${Math.round(releaseAfter / 1000)} s, letting the connections go`);
+        app.release();
       }, releaseAfter);
       return;
     }
     clearTimeout(timer);
     timer = undefined;
-    if (links.paused) {
+    if (app.paused) {
       console.info("herdr-chromeos: shown again, reconnecting");
-      links.resume();
-    } else void links.revalidate();
+      app.resume();
+    } else void app.revalidate();
   };
+  // Before Doriterm's own listeners (its main module loads after this), so
+  // its wake check goes out behind the revalidation.
   document.addEventListener("visibilitychange", changed);
-  addEventListener("online", () => void links.revalidate());
+  addEventListener("online", () => void app.revalidate());
+}
+
+/** Why connecting to a machine failed, in the setup screen's words. */
+function describe(config: MachineConfig, e: unknown): string {
+  const message = e instanceof Error ? e.message : String(e);
+  if (e instanceof HostKeyChangedError) return e.message;
+  if (/unable to authenticate/.test(message))
+    return `${addressOf(config)} did not accept this Chromebook's key. Add its line to ~/.ssh/authorized_keys for ${config.user} there, then connect again.`;
+  return `Could not connect: ${message}`;
+}
+
+interface Ui {
+  screen: SetupScreen;
+  device: DeviceKey;
+  relay: { relayUrl?: string; relayToken?: string };
+  relayBuild: boolean;
+}
+
+/** Asks until a machine is added: the first run, or 0.3.0's saved machine when it could not be reached. */
+async function firstMachine(app: AppCore, ui: Ui, saved: MachineConfig | undefined, error: string | undefined): Promise<void> {
+  for (;;) {
+    const answer = await ui.screen.ask(ui.device, { error, relay: ui.relayBuild, ...(saved ? { saved } : {}) });
+    if (!answer) continue;
+    saved = answer.config;
+    if (ui.relayBuild) Object.assign(ui.relay, { relayUrl: answer.relayUrl, relayToken: answer.relayToken });
+    const status = ui.screen.status(`Connecting to ${addressOf(answer.config)}…`);
+    try {
+      await addMachine(app, answer.config);
+      return;
+    } catch (e) {
+      error = describe(answer.config, e);
+    } finally {
+      status.done();
+    }
+  }
+}
+
+/** Add machine, until the Herdr app's is ported (PLAN.md, M5, 5): a button and Ctrl+Shift+M open the same form. */
+function addMachineEntry(app: AppCore, ui: Ui): void {
+  let open = false;
+  const run = async () => {
+    if (open) return;
+    open = true;
+    try {
+      let error: string | undefined;
+      let saved: MachineConfig | undefined;
+      for (;;) {
+        const answer = await ui.screen.ask(ui.device, { another: true, error, relay: false, ...(saved ? { saved } : {}) });
+        if (!answer) return;
+        saved = answer.config;
+        const status = ui.screen.status(`Connecting to ${addressOf(answer.config)}…`);
+        try {
+          const name = await addMachine(app, answer.config);
+          console.info(`herdr-chromeos: added ${name}`);
+          return;
+        } catch (e) {
+          error = describe(answer.config, e);
+        } finally {
+          status.done();
+        }
+      }
+    } finally {
+      open = false;
+    }
+  };
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "hc-add";
+  button.textContent = "Add machine";
+  button.title = "Add another machine over SSH (Ctrl+Shift+M)";
+  button.addEventListener("click", () => void run());
+  document.body.append(button);
+  addEventListener(
+    "keydown",
+    (e) => {
+      if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === "KeyM") {
+        e.preventDefault();
+        e.stopPropagation();
+        void run();
+      }
+    },
+    { capture: true },
+  );
+}
+
+/**
+ * A machine that refuses the device key (`needs_login`) shows its
+ * authorized_keys line and Try again (docs/herdr-parity.md, deviation 3);
+ * Not now leaves it until its state changes.
+ */
+function watchRefused(app: AppCore, ui: Ui): void {
+  const core = app.core.core;
+  const later = new Set<string>();
+  let showing = false;
+  const check = async () => {
+    for (const m of core.machines) if (core.lines.get(m.id)?.state !== "needs_login") later.delete(m.id);
+    if (showing || app.paused) return;
+    const m = core.machines.find((x) => core.lines.get(x.id)?.state === "needs_login" && !later.has(x.id));
+    if (!m) return;
+    showing = true;
+    try {
+      let config: MachineConfig | undefined;
+      try {
+        config = configOf(m.target);
+      } catch {
+        config = undefined;
+      }
+      let error: string | undefined;
+      for (;;) {
+        const answer = await ui.screen.refused(ui.device, m.name, config, error);
+        if (answer === "later" || !core.machines.some((x) => x.id === m.id)) {
+          later.add(m.id);
+          return;
+        }
+        const status = ui.screen.status(`Connecting to ${m.name}…`);
+        try {
+          const v = await call(app.core, "machine.connect", { machine: m.name });
+          if (v.state !== "needs_login") return;
+          error = `${m.name} still did not accept the key.`;
+        } catch (e) {
+          error = e instanceof Error ? e.message : String(e);
+        } finally {
+          status.done();
+        }
+      }
+    } finally {
+      showing = false;
+      void check();
+    }
+  };
+  void (async () => {
+    for (;;) {
+      void check();
+      await core.changed.notified();
+    }
+  })();
 }
 
 async function main(): Promise<void> {
   const screen = new SetupScreen();
-  screen.status("Starting…");
   await loadSsh(meta("herdr-ssh-wasm"));
   const device = await deviceKey();
 
   const carrier = firstAvailable(carriers);
   if (!carrier) throw new Error(`none of this build's carriers works here (${HERDR_CARRIERS}); an IWA build needs Chrome's Direct Sockets`);
-
-  let error: string | undefined;
-  for (;;) {
-    const answer = await screen.ask(device, error, carrier.id === "websocket-relay");
-    screen.status(`Connecting to ${addressOf(answer.config)}…`);
-    const relay = { relayUrl: answer.relayUrl, relayToken: answer.relayToken };
-    const links = new MachineLinks({
-      ...answer,
-      openCarrier: (host, port) => carrier.open(host, port, relay),
-      confirm: (info) => screen.confirmHostKey(answer.config, info),
-    });
-    try {
-      await links.machine();
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      error =
-        e instanceof HostKeyChangedError
-          ? e.message
-          : /unable to authenticate/.test(message)
-            ? `${addressOf(answer.config)} did not accept this Chromebook's key. Add its line to ~/.ssh/authorized_keys for ${answer.config.user} there, then connect again.`
-            : `Could not connect: ${message}`;
-      continue;
-    }
-    saveConfig(answer.config);
-    Reflect.set(globalThis, "doriface", {
-      openHcLink: (signal?: AbortSignal) => links.openHcLink(signal),
-      openLink: (href: string) => void window.open(href, "_blank", "noopener,noreferrer"),
-    });
-    watchVisibility(links);
-    break;
+  const relayBuild = carrier.id === "websocket-relay";
+  const relay: Ui["relay"] = {};
+  if (relayBuild) {
+    const saved = new URLSearchParams(location.search).get("relay") ?? localStorage.getItem(RELAY_KEY);
+    if (saved) relay.relayUrl = saved;
   }
+  const ui: Ui = { screen, device, relay, relayBuild };
+
+  const store = coreKv();
+  const pins = await PinStore.load(store);
+  const migrated = (await store.get(MIGRATED)) === true;
+  if (!migrated) for (const [address, pin] of Object.entries(legacyPins())) if (!pins.get(address)) await pins.set(address, pin);
+
+  const lines = new SshLines({
+    signer: device,
+    pins,
+    openCarrier: (host, port) => carrier.open(host, port, relay),
+    confirm: (config, info) => screen.confirmHostKey(config, info),
+  });
+  const core = await startCore({ storage: coreStorage(store), openLink: lines.openLink, name: CORE_NAME });
+  const app = new AppCore(core, lines);
+
+  if (core.core.machines.length === 0) {
+    const legacy = migrated ? undefined : legacyConfig();
+    let error: string | undefined;
+    if (legacy && !(relayBuild && !relay.relayUrl)) {
+      const status = screen.status(`Connecting to ${addressOf(legacy)}…`);
+      try {
+        await addMachine(app, legacy);
+      } catch (e) {
+        error = describe(legacy, e);
+      } finally {
+        status.done();
+      }
+    }
+    if (core.core.machines.length === 0) await firstMachine(app, ui, legacy, error);
+  }
+  if (!migrated) await store.put(MIGRATED, true);
+
+  Reflect.set(globalThis, "doriface", {
+    openHcLink: (signal?: AbortSignal) => app.openHcLink(signal),
+    openLink: (href: string) => void window.open(href, "_blank", "noopener,noreferrer"),
+  });
+  if (HERDR_CARRIERS.includes("websocket-relay")) Reflect.set(globalThis, "herdrApp", app); // a test build: for the tests
+  watchVisibility(app);
+  watchRefused(app, ui);
+  addMachineEntry(app, ui);
   useShellLinkSettings();
-  screen.close();
   await import(/* @vite-ignore */ meta("doriterm-main"));
 }
 

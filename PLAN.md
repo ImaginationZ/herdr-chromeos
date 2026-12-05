@@ -159,6 +159,16 @@ DESIGN.md, *Following upstream*, says.
    with two test machines (`go/cmd/testsshd`) as its machines. Doriterm's interface runs on
    it meanwhile, so this step is usable on its own: several machines, and
    connecting without the setup screen once a machine is saved.
+   Done in `devbox`, 2026-12-04 (docs/milestones.md, *M5*): the port
+   (`src/core/`, docs/in-app-core.md) and its oracle test; then the app's
+   boot on it (`app/session.ts`): Doriterm's `openHcLink` opens a link to
+   the in-app core, which holds one SSH connection per saved machine with
+   the device key and the host-key pins. The setup screen shows on the first
+   run, for a first-use host key and for a machine that refuses the key;
+   Add machine is a small button and Ctrl+Shift+M, until `machine-add` is
+   ported (step 5). 0.3.0's saved machine and pin carry over on the update.
+   Still for the owner: install it on the Dragonfly and add the second
+   machine there.
 3. **The `herdr.d.ts` layer and the mods' UI kit.** Spaces, tabs, panes,
    agents, commands, theme, settings and keys over the in-app core, as
    herdr-app's Rust does them; the cuts for this computer return what
@@ -182,7 +192,8 @@ DESIGN.md, *Following upstream*, says.
    Add machine needs it): the app's home with `.ssh/config`,
    `known_hosts` and the device key's handle files; target resolution;
    the first-use host key asked in the page and written to `known_hosts`;
-   the pins in `localStorage` moved there on update.
+   the pins moved there on update (since step 2 in the core's store in
+   IndexedDB, behind `Pins` in `app/machine.ts`).
 
 The key: since 2026-12-03, the app's device key only (DESIGN.md,
 *Credentials*).

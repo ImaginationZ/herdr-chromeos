@@ -33,8 +33,20 @@ through the relay):
 | Hidden, the same output, not released | 9.8% | 9.4 KB/s | 4.2 KB/s | 83/s |
 | Hidden, after the connection is let go | 1.2% | 0 | 0 | 0 |
 
+On the in-app core (2026-12-04, `devbox`, one machine; PLAN.md, M5, 2):
+
+| State | Main thread | Down | Up | Up messages |
+| :--- | :--- | :--- | :--- | :--- |
+| Visible, an idle terminal | 0.5% | 0.2 KB/s | 0.07 KB/s | 0.7/s |
+| Visible, a terminal printing 100 lines/s | 26% | 10.5 KB/s | 4.7 KB/s | 92/s |
+| Hidden, the same output, not released | 11% | 9.7 KB/s | 4.3 KB/s | 84/s |
+| Hidden, after the connections are let go | 1.6-2% | 0 | 0 | 0 |
+
 - **Idle costs almost nothing**: hc's heartbeat and the SSH keepalive, each
-  every 15 s.
+  every 15 s. On the in-app core a little more: as hc does for each
+  machine it added, the core asks each machine for `server.status` every
+  3 s (docs/in-app-core.md, *The supervisor*), about 0.2 KB/s down per
+  machine.
 - **Output is what costs**, and it costs while hidden: every chunk is
   decrypted, parsed and acknowledged (hc's credit), whether the window shows
   or not. Chrome throttles a hidden page's timers, not its network events,
@@ -43,7 +55,10 @@ through the relay):
 - **So the app lets go of the connection after the window has been hidden
   for 10 minutes** (`app/boot.ts`, `HIDDEN_RELEASE_MS`; PLAN.md's starting
   value), and connects again when it is shown: output flows again about
-  0.5 s later. The terminals keep running in hc meanwhile; nothing can be
+  0.5 s later. On the in-app core, letting go means every machine's line and
+  SSH connection, and Doriterm's link to the core (`app/session.ts`,
+  `release`); shown again, the lines come back first and Doriterm's link
+  waits for them (at most 6 s). The terminals keep running in hc meanwhile; nothing can be
   typed into a hidden window, so nothing is lost.
 - **What is left while released** is Doriterm's own timers (a 250 ms
   reconnect banner, the 4-5 s pane and git polls), all of which a real
@@ -70,6 +85,16 @@ Doriterm holds typed input while it proves the old link alive after a wake
 (`connection/wake.ts`, *unproven links*): a live link gets it once; a dead
 one is replaced and the input goes to the new link once. The silent case
 waits for the app's probe (5 s) before connecting again.
+
+On the in-app core, Doriterm's link goes to the core, in the page, and
+never breaks by itself, while the core drops input to a machine whose line
+is down, as hc does. So on waking, the app holds what Doriterm sends while
+it probes each SSH connection (`app/session.ts`, `revalidate`). If each
+answers and none ended during the sleep, what was held goes on; otherwise
+the app closes Doriterm's link, and Doriterm sends the input it held to its
+new link once the lines are back. Measured 2026-12-04 in `devbox` (20 s
+sleeps): short 0.1 s, no new socket; network changed 0.4 s; silently dead
+5.1 s; each typed line arrived once.
 
 A frozen page's clock keeps running in this emulation, so after 90 s the
 SSH keepalive (30 s) and hc's heartbeat timeout (45 s) find the link

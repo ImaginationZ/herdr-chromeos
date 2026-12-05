@@ -1,11 +1,13 @@
-// The setup screen shown before Doriterm's UI: the machine, this
-// Chromebook's public key to authorize there, and the first-use host key
-// confirmation. Plain DOM with textContent only, so it
-// needs nothing from the Trusted Types policy.
+// The setup screen, over Doriterm's UI: the first machine (or another one,
+// from Add machine), this Chromebook's public key to authorize there, the
+// first-use host key confirmation, and a machine that refused the key.
+// Each question is a layer; the screen shows the newest and goes once none is
+// left, so a host key question during an add returns to the add. Plain DOM
+// with textContent only, so it needs nothing from the Trusted Types policy.
 
-import type { HostKeyInfo, KeySigner } from "../src/ssh/ssh.ts";
+import type { HostKeyInfo } from "../src/ssh/ssh.ts";
 import type { DeviceKey } from "./device-key.ts";
-import { addressOf, loadConfig, type MachineConfig } from "./machine.ts";
+import { addressOf, type MachineConfig } from "./machine.ts";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -23,6 +25,9 @@ const STYLE = `
 .hc-setup input,.hc-setup textarea{font:13px ui-monospace,monospace;background:#0f1115;color:#e6e6e6;border:1px solid #2a2f3a;border-radius:6px;padding:8px}
 .hc-setup textarea{min-height:120px}
 .hc-setup .row{display:flex;gap:8px;flex-wrap:wrap}
+.hc-add{position:fixed;bottom:5px;right:200px;z-index:2147483646;font:12px/1.2 system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:1px solid #3b4252;background:#171a21;color:#aab;cursor:pointer;opacity:.8}
+.hc-add:hover{opacity:1;color:#e6e6e6}
+@media (max-width:720px){.hc-add{display:none}}
 .hc-setup .row label{flex:1 1 120px}
 .hc-setup button{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid #3b4252;background:#2b5d8c;color:#fff;cursor:pointer}
 .hc-setup button.secondary{background:transparent;color:#ccd}
@@ -41,67 +46,100 @@ function keyFile(type: string): string {
 
 export interface SetupResult {
   config: MachineConfig;
-  /** The device key. */
-  signer: KeySigner;
   relayUrl?: string;
   relayToken?: string;
 }
 
-const RELAY_KEY = "herdr-chromeos.relay";
+export interface AskOptions {
+  /** Why the last try failed. */
+  error?: string;
+  /** Ask for a relay too (a build without Direct Sockets). */
+  relay?: boolean;
+  /** The values to start from. */
+  saved?: MachineConfig;
+  /** Add machine (not the first run): a title of its own and a Cancel. */
+  another?: boolean;
+}
+
+export const RELAY_KEY = "herdr-chromeos.relay";
+
+interface Layer {
+  node: Node;
+}
+
+function copyButton(device: DeviceKey): HTMLButtonElement {
+  const copy = el("button", { type: "button", className: "secondary", textContent: "Copy" });
+  copy.addEventListener("click", () => {
+    navigator.clipboard.writeText(device.line).then(
+      () => (copy.textContent = "Copied"),
+      () => (copy.textContent = "Select the line and copy it"),
+    );
+  });
+  return copy;
+}
+
+function keyLine(device: DeviceKey): HTMLElement {
+  return el("code", { className: "line", textContent: device.line, title: "This Chromebook's public key" });
+}
 
 export class SetupScreen {
   readonly root = el("div", { className: "hc-setup" });
+  readonly #layers: Layer[] = [];
 
   constructor() {
     const style = el("style");
     style.textContent = STYLE;
-    this.root.append(style);
-    document.body.append(this.root);
+    document.head.append(style);
   }
 
-  /** Asks for the machine; shows the device key to authorize there; resolves when the owner submits. */
-  ask(device: DeviceKey, error?: string, relay = false): Promise<SetupResult> {
-    const saved = loadConfig() ?? { host: "127.0.0.1", port: 2223, user: "" };
+  /** Whether a question is showing. */
+  get open(): boolean {
+    return this.#layers.length > 0;
+  }
+
+  /** Asks for a machine; shows the device key to authorize there; resolves when the owner submits, or null on Cancel. */
+  ask(device: DeviceKey, opts: AskOptions = {}): Promise<SetupResult | null> {
+    const saved = opts.saved ?? { host: opts.another ? "" : "127.0.0.1", port: opts.another ? 22 : 2223, user: "" };
+    const relay = opts.relay === true;
     const host = el("input", { name: "host", value: saved.host, required: true, autocomplete: "off" });
     const port = el("input", { name: "port", value: String(saved.port), required: true, inputMode: "numeric" });
     const user = el("input", { name: "user", value: saved.user, required: true, autocomplete: "off" });
     const relayParam = new URLSearchParams(location.search).get("relay");
     const relayUrl = el("input", { name: "relay", value: relayParam ?? localStorage.getItem(RELAY_KEY) ?? "", required: relay, autocomplete: "off", placeholder: "wss://relay.example/ssh" });
     const relayToken = el("input", { name: "relay-token", type: "password", autocomplete: "off" });
-    const submit = el("button", { type: "submit", textContent: "Connect" });
-    const copy = el("button", { type: "button", className: "secondary", textContent: "Copy" });
-    copy.addEventListener("click", () => {
-      navigator.clipboard.writeText(device.line).then(
-        () => (copy.textContent = "Copied"),
-        () => (copy.textContent = "Select the line and copy it"),
-      );
-    });
+    const submit = el("button", { type: "submit", textContent: opts.another ? "Add" : "Connect" });
+    const cancel = el("button", { type: "button", className: "secondary", textContent: "Cancel" });
     const form = el(
       "form",
-      {},
-      el("h1", { textContent: "Herdr on ChromeOS" }),
-      el("p", { textContent: "The machine to open, over SSH." }),
+      { ariaLabel: opts.another ? "Add machine" : "Herdr on ChromeOS" },
+      el("h1", { textContent: opts.another ? "Add machine" : "Herdr on ChromeOS" }),
+      el("p", { textContent: opts.another ? "Another machine to open, over SSH, with this Chromebook's key." : "The machine to open, over SSH." }),
       el("div", { className: "row" }, el("label", {}, "Host", host), el("label", {}, "Port", port), el("label", {}, "User", user)),
       el("h2", { textContent: "This Chromebook's key" }),
       el("p", {}, "Add this line to ", el("code", { textContent: "~/.ssh/authorized_keys" }), " on the machine:"),
-      el("code", { className: "line", textContent: device.line, title: "This Chromebook's public key" }),
-      el("div", { className: "row" }, copy),
+      keyLine(device),
+      el("div", { className: "row" }, copyButton(device)),
       el("p", { textContent: `Fingerprint ${device.fingerprint}. The private key never leaves this app.` }),
       ...(relay ? [el("div", { className: "row" }, el("label", {}, "Relay", relayUrl), el("label", {}, "Relay token", relayToken))] : []),
-      ...(error ? [el("p", { className: "error", textContent: error })] : []),
-      el("div", { className: "row" }, submit),
+      ...(opts.error ? [el("p", { className: "error", textContent: opts.error })] : []),
+      el("div", { className: "row" }, submit, ...(opts.another ? [cancel] : [])),
     );
-    this.#show(form);
+    const layer = this.#push(form);
     return new Promise((resolve) => {
+      cancel.addEventListener("click", () => {
+        this.#pop(layer);
+        resolve(null);
+      });
       form.addEventListener("submit", (event) => {
         event.preventDefault();
+        this.#pop(layer);
+        if (relay) localStorage.setItem(RELAY_KEY, relayUrl.value.trim());
         resolve({
           config: { host: host.value.trim(), port: Number(port.value), user: user.value.trim() },
-          signer: device,
           ...(relay ? { relayUrl: relayUrl.value.trim(), relayToken: relayToken.value } : {}),
         });
-        if (relay) localStorage.setItem(RELAY_KEY, relayUrl.value.trim());
       });
+      host.focus();
     });
   }
 
@@ -119,23 +157,73 @@ export class SetupScreen {
       el("p", { textContent: "Once trusted, a different key from this address is refused until you remove it here." }),
       el("div", { className: "row" }, accept, reject),
     );
-    this.#show(card);
+    const layer = this.#push(card);
     return new Promise((resolve) => {
-      accept.addEventListener("click", () => resolve(true), { once: true });
-      reject.addEventListener("click", () => resolve(false), { once: true });
+      const answer = (ok: boolean) => {
+        this.#pop(layer);
+        resolve(ok);
+      };
+      accept.addEventListener("click", () => answer(true), { once: true });
+      reject.addEventListener("click", () => answer(false), { once: true });
     });
   }
 
-  status(text: string): void {
-    this.#show(el("div", { className: "card" }, el("p", { textContent: text })));
+  /**
+   * A machine refused the device key (docs/herdr-parity.md, deviation 3):
+   * its authorized_keys line, and Try again. Resolves "retry", or "later"
+   * to go on with the other machines.
+   */
+  refused(device: DeviceKey, name: string, config: MachineConfig | undefined, error?: string): Promise<"retry" | "later"> {
+    const retry = el("button", { type: "button", textContent: "Try again" });
+    const later = el("button", { type: "button", className: "secondary", textContent: "Not now" });
+    const where = config ? `${config.user}@${addressOf(config)}` : name;
+    const card = el(
+      "div",
+      { className: "card", role: "alertdialog", ariaLabel: `${name} did not accept this Chromebook's key` },
+      el("h1", { textContent: `${name} did not accept this Chromebook's key` }),
+      el("p", {}, "Add this line to ", el("code", { textContent: "~/.ssh/authorized_keys" }), ` for ${where}, then try again:`),
+      keyLine(device),
+      el("div", { className: "row" }, copyButton(device)),
+      ...(error ? [el("p", { className: "error", textContent: error })] : []),
+      el("div", { className: "row" }, retry, later),
+    );
+    const layer = this.#push(card);
+    return new Promise((resolve) => {
+      const answer = (a: "retry" | "later") => {
+        this.#pop(layer);
+        resolve(a);
+      };
+      retry.addEventListener("click", () => answer("retry"), { once: true });
+      later.addEventListener("click", () => answer("later"), { once: true });
+    });
   }
 
-  close(): void {
-    this.root.remove();
+  /** A line of progress; `done` takes it away. */
+  status(text: string): { done(): void } {
+    const layer = this.#push(el("div", { className: "card", role: "status" }, el("p", { textContent: text })));
+    return { done: () => this.#pop(layer) };
   }
 
-  #show(node: Node): void {
-    while (this.root.childNodes.length > 1) this.root.lastChild?.remove(); // keep the <style>
-    this.root.append(node);
+  #push(node: Node): Layer {
+    const layer = { node };
+    this.#layers.push(layer);
+    this.#render();
+    return layer;
+  }
+
+  #pop(layer: Layer): void {
+    const i = this.#layers.indexOf(layer);
+    if (i >= 0) this.#layers.splice(i, 1);
+    this.#render();
+  }
+
+  #render(): void {
+    const top = this.#layers.at(-1);
+    if (!top) {
+      this.root.remove();
+      return;
+    }
+    if (this.root.lastChild !== top.node) this.root.replaceChildren(top.node);
+    if (!this.root.isConnected) document.body.append(this.root);
   }
 }

@@ -85,3 +85,57 @@ helped, and all were removed.
 
 Still to confirm: switching between two machines; recovery after lid close
 and a network change in native Chrome.
+
+## M5: the Herdr app's interface
+
+### Step 2: the app on the in-app core
+
+Automated, 2026-12-04, in `devbox` (branch `core-in-app`, not yet
+installed on the Dragonfly). Doriterm's interface runs on the in-app core:
+`window.doriface.openHcLink` opens a link to the core, and the core holds a
+line to each saved machine over SSH with the device key (`app/session.ts`,
+`app/machine.ts`).
+
+- `bun run test`: 89 tests in 10 files pass, among them
+  `tests/machine.test.ts`: host key pinned once, a declined key not
+  pinned, a changed key refused without asking; one SSH connection per
+  machine for its lines, closed once none is left; a dropped connection
+  connects again; a machine added and its terminals listed under its name;
+  release closes the lines and Doriterm's links, which wait for resume; an
+  attempt given up while released opens nothing; a wake's check keeps a
+  live connection and closes the client links after a dead one; a key the
+  machine does not accept fails the add and makes a saved machine
+  `needs_login`.
+- `bun tests/e2e/iwa.ts`, six steps, no CSP or Trusted Types violation:
+  1. The first run: the setup screen, the device key's line authorized,
+     the host key confirmed once; Doriterm shows the machine's terminal.
+  2. A relaunch connects with no setup screen and no host key question.
+  3. A second testsshd from Add machine (its own host key confirmed):
+     both machines in Doriterm's sidebar, each terminal drawn from its own
+     machine.
+  4. Hidden past the release time: both SSH connections let go, no new one
+     while hidden; shown again, both come back and both terminals draw.
+  5. A machine whose `authorized_keys` lost the line: on launch, a card
+     with the line and Try again; after the line is back, Try again
+     connects.
+  6. An update from 0.3.0's data (its machine and pin in localStorage, its
+     key in IndexedDB version 1): no setup screen and no host key
+     question; the database is version 2 with the key kept, the machine
+     saved as `ssh://tester@<address>` and its pin in the core's store; a
+     relaunch does not add it again.
+- `bun tests/e2e/sleep.ts` (20 s sleeps): the line typed on waking arrives
+  once in each case; short sleep 0.1 s with no new socket, network change
+  0.4 s, silently dead socket 5.1 s.
+- `bun tests/e2e/power.ts --query '&hiddenReleaseMs=3000'`: no socket open
+  while released, one again 0.5 s after being shown.
+
+**On the update from 0.3.0** the owner should see no setup screen: the app
+adds 0.3.0's machine to the in-app core under the name of its host's first
+label (`devbox`), with the pinned host key, and Doriterm shows it as a
+machine group. If the machine cannot be reached then, the setup screen
+shows its saved values and the error; Connect tries again. 0.3.0's
+localStorage entries are left in place, and read no more once a machine is
+saved. Doriterm also lists the in-app core itself (`chromebook`, no
+terminals) as a machine with New space there, which cannot work: the in-app core runs
+no terminals (`needs_target`). The ported sidebar leaves it out (docs/herdr-parity.md,
+deviation 2).

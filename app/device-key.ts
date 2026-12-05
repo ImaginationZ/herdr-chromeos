@@ -8,6 +8,7 @@
 // and the old line removed on each machine.
 
 import type { KeySigner } from "../src/ssh/ssh.ts";
+import { KEYS, kv } from "./store.ts";
 
 export interface DeviceKey extends KeySigner {
   /** The authorized_keys line: `ssh-ed25519 <base64> <comment>`. */
@@ -23,46 +24,17 @@ export interface KeyStore {
 }
 
 export const COMMENT = "herdr-chromeos";
-const DB = "herdr-chromeos";
-const STORE = "keys";
 const ID = "device-key";
 
-function request<T>(r: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-}
-
+/** The key pair in IndexedDB (app/store.ts, store `keys`). */
 export function indexedDbStore(): KeyStore {
-  const open = () => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
-    return request(r);
-  };
+  const keys = kv(KEYS);
   return {
     async get() {
-      const db = await open();
-      try {
-        const value: unknown = await request(db.transaction(STORE).objectStore(STORE).get(ID));
-        return isPair(value) ? value : undefined;
-      } finally {
-        db.close();
-      }
+      const value = await keys.get(ID);
+      return isPair(value) ? value : undefined;
     },
-    async put(pair) {
-      const db = await open();
-      try {
-        const tx = db.transaction(STORE, "readwrite");
-        tx.objectStore(STORE).put(pair, ID);
-        await new Promise<void>((resolve, reject) => {
-          tx.oncomplete = () => resolve();
-          tx.onerror = tx.onabort = () => reject(tx.error);
-        });
-      } finally {
-        db.close();
-      }
-    },
+    put: (pair) => keys.put(ID, pair),
   };
 }
 

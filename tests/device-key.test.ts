@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HcConnection } from "../upstream/doriterm/packages/client/src/connection.ts";
 import { COMMENT, deviceKey, type KeyStore } from "../app/device-key.ts";
-import { MachineLinks } from "../app/machine.ts";
+import { SshLines } from "../app/machine.ts";
 import { loadWasm, nodeCarrier, splitAddress, startTestSshd, within, type Fixture } from "./support.ts";
 
 function memoryStore(): KeyStore & { puts: number } {
@@ -76,12 +76,16 @@ describe("deviceKey", () => {
   test("logs in to hc only once its line is authorized", async () => {
     const key = await deviceKey(memoryStore());
     const [host, port] = splitAddress(f.address);
+    const config = { host, port, user: "tester" };
+    const pins = new Map();
     const links = () =>
-      new MachineLinks({ config: { host, port, user: "tester" }, signer: key, openCarrier: nodeCarrier, confirm: async () => true });
-    await expect(links().machine()).rejects.toThrow(/unable to authenticate/);
+      new SshLines({ signer: key, pins: { get: (a) => pins.get(a), set: (a, p) => void pins.set(a, p) }, openCarrier: nodeCarrier, confirm: async () => true });
+    await expect(links().check(config)).rejects.toThrow(/unable to authenticate/);
     await appendFile(f.authorizedKeys, key.line + "\n");
     const l = links();
-    const hc = await within(HcConnection.open(await l.openHcLink()), 15_000, "hello");
+    const link = await l.link(config);
+    const hc = await within(HcConnection.open(link), 15_000, "hello");
     hc.close();
+    l.release();
   });
 });

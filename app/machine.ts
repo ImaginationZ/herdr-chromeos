@@ -1,11 +1,13 @@
-// The target machine this window works with, and the SSH connection to it.
-// One machine, configured by hand. The key is this Chromebook's device key
-// (app/device-key.ts: generated here, its private half never leaves
-// WebCrypto); tests may pass a private key instead. Host keys
-// are pinned per host:port in localStorage, which holds no secret.
+// The SSH side of the in-app core: one SSH connection per machine, with the
+// device key (app/device-key.ts: generated here, its private half never
+// leaves WebCrypto; tests may pass a private key instead), and on it the exec
+// channels running `hc connect` that the core uses as its lines
+// (docs/in-app-core.md, *What the app supplies*). Host keys are pinned per
+// host:port (app/store.ts): confirmed once, refused once they change.
 
 import { SshByteLink } from "../src/ssh/ssh-link.ts";
 import { SshMachine, type HostKeyInfo, type KeySigner, type TcpCarrier } from "../src/ssh/ssh.ts";
+import type { ByteLink, OpenLink } from "../src/core/index.ts";
 
 export interface MachineConfig {
   host: string;
@@ -18,8 +20,19 @@ export interface Pin {
   fingerprint: string;
 }
 
-const CONFIG_KEY = "herdr-chromeos.machine";
-const PINS_KEY = "herdr-chromeos.known-hosts";
+/**
+ * Where pins are kept, by `host:port`: the only thing SshLines asks of it.
+ * app/store.ts PinStore in the app, a map in tests; a known_hosts file in
+ * the app's own home can take its place (PLAN.md, M5, 7).
+ */
+export interface Pins {
+  get(address: string): Pin | undefined;
+  set(address: string, pin: Pin): Promise<void> | void;
+}
+
+/** What 0.3.0 kept in localStorage: its one machine and its pinned host keys. */
+export const LEGACY_CONFIG_KEY = "herdr-chromeos.machine";
+export const LEGACY_PINS_KEY = "herdr-chromeos.known-hosts";
 
 function storage(): Storage | undefined {
   try {
@@ -29,43 +42,53 @@ function storage(): Storage | undefined {
   }
 }
 
-export function loadConfig(): MachineConfig | undefined {
+function isConfig(raw: unknown): raw is MachineConfig {
+  return (
+    typeof raw === "object" && raw !== null && typeof Reflect.get(raw, "host") === "string" && Number.isInteger(Reflect.get(raw, "port")) && typeof Reflect.get(raw, "user") === "string"
+  );
+}
+
+/** 0.3.0's saved machine, if there is one. */
+export function legacyConfig(): MachineConfig | undefined {
   try {
-    const raw = JSON.parse(storage()?.getItem(CONFIG_KEY) ?? "null");
-    if (raw && typeof raw.host === "string" && Number.isInteger(raw.port) && typeof raw.user === "string") return raw;
+    const raw: unknown = JSON.parse(storage()?.getItem(LEGACY_CONFIG_KEY) ?? "null");
+    if (isConfig(raw)) return { host: raw.host, port: raw.port, user: raw.user };
   } catch {
     /* not saved, or not readable */
   }
   return undefined;
 }
 
-export function saveConfig(config: MachineConfig): void {
-  storage()?.setItem(CONFIG_KEY, JSON.stringify(config));
-}
-
-export const addressOf = (c: MachineConfig): string => (c.host.includes(":") ? `[${c.host}]:${c.port}` : `${c.host}:${c.port}`);
-
-export function pins(): Record<string, Pin> {
+/** 0.3.0's pinned host keys. */
+export function legacyPins(): Record<string, Pin> {
   try {
-    const raw = JSON.parse(storage()?.getItem(PINS_KEY) ?? "{}");
-    return raw && typeof raw === "object" ? raw : {};
+    const raw: unknown = JSON.parse(storage()?.getItem(LEGACY_PINS_KEY) ?? "{}");
+    if (typeof raw !== "object" || raw === null) return {};
+    const out: Record<string, Pin> = {};
+    for (const [address, p] of Object.entries(raw)) {
+      if (typeof p?.type === "string" && typeof p?.fingerprint === "string") out[address] = { type: p.type, fingerprint: p.fingerprint };
+    }
+    return out;
   } catch {
     return {};
   }
 }
 
-export function pin(address: string, key: Pin): void {
-  storage()?.setItem(PINS_KEY, JSON.stringify({ ...pins(), [address]: key }));
-}
+export const addressOf = (c: Pick<MachineConfig, "host" | "port">): string => (c.host.includes(":") ? `[${c.host}]:${c.port}` : `${c.host}:${c.port}`);
 
-export function forget(address: string): void {
-  const all = pins();
-  delete all[address];
-  storage()?.setItem(PINS_KEY, JSON.stringify(all));
+/** The core's target for a machine: `ssh://user@host:port`, as hc writes `user@host:port`. */
+export const targetOf = (c: MachineConfig): string => `ssh://${c.user}@${addressOf(c)}`;
+
+/** The config a target names; a target without a user or port is refused (the app writes them all). */
+export function configOf(target: string): MachineConfig {
+  const m = /^(?:ssh:\/\/)?([^@\s/]+)@(\[[^\]]+\]|[^:\s/[\]]+):([0-9]{1,5})$/.exec(target);
+  if (!m) throw Object.assign(new Error(`cannot reach ${target}: the app reaches machines as user@host:port`), { kind: "unreachable" });
+  const host = m[2]!.startsWith("[") ? m[2]!.slice(1, -1) : m[2]!;
+  return { user: m[1]!, host, port: Number(m[3]) };
 }
 
 /** Asks the owner about a key not pinned yet; resolves true to trust and pin it. */
-export type ConfirmHostKey = (info: HostKeyInfo) => Promise<boolean>;
+export type ConfirmHostKey = (config: MachineConfig, info: HostKeyInfo) => Promise<boolean>;
 
 /** Why a connection was refused because the pinned key changed: fail closed, never ask again in place. */
 export class HostKeyChangedError extends Error {
@@ -75,138 +98,214 @@ export class HostKeyChangedError extends Error {
   }
 }
 
-export interface Session {
-  config: MachineConfig;
+export interface LinesOptions {
   /** A private key (tests); or `signer`, the device key. */
   privateKey?: Uint8Array;
-  passphrase?: Uint8Array;
   signer?: KeySigner;
+  pins: Pins;
   openCarrier(host: string, port: number): Promise<TcpCarrier>;
   confirm: ConfirmHostKey;
+  /** How long a connection with no channel stays open (an add's probe is followed by its line). */
+  idleMs?: number;
+}
+
+interface Conn {
+  machine: SshMachine;
+  alive: boolean;
+  channels: number;
+  idle?: ReturnType<typeof setTimeout>;
 }
 
 /**
- * Holds the SSH connection to the machine and opens hc links on it. A link
- * asked for after the connection ended (sleep, a network change) connects
- * again with the same key and pin, so Doriterm's own reconnect works; input
- * is never replayed here (Doriterm decides what to resend, and does not).
+ * The SSH connections the in-app core's lines run on, one per machine
+ * address. A line asked for after its connection ended (sleep, a network
+ * change) connects again with the same key and pin. `release` lets go of
+ * every connection while the window is hidden; nothing is replayed here.
  */
-export class MachineLinks {
-  #machine: SshMachine | undefined;
-  #connecting: Promise<SshMachine> | undefined;
-  #alive = false;
-  /** Released while hidden: links wait for `resume` instead of connecting. */
-  #paused: { promise: Promise<void>; resolve: () => void } | undefined;
-  changed: HostKeyChangedError | undefined;
+export class SshLines {
+  readonly #conns = new Map<string, Conn>();
+  readonly #connecting = new Map<string, Promise<Conn>>();
+  /** Several dials of one machine (the core's retries) wait on one question. */
+  readonly #asking = new Map<string, Promise<boolean>>();
+  #released = false;
+  /** An established connection ended by itself since the last `revalidate`. */
+  #lost = false;
 
-  constructor(readonly session: Session) {}
+  constructor(readonly opts: LinesOptions) {}
 
-  get paused(): boolean {
-    return this.#paused !== undefined;
+  get released(): boolean {
+    return this.#released;
   }
 
-  /**
-   * Lets go of the connection, and every hc link on it, until `resume`: the
-   * window has been hidden long enough that its terminals' output is not
-   * worth the battery. The terminals run on in hc; nothing typed is lost,
-   * as nothing can be typed into a hidden window.
-   */
-  release(): void {
-    if (this.#paused) return;
-    let resolve!: () => void;
-    const promise = new Promise<void>((r) => (resolve = r));
-    this.#paused = { promise, resolve };
-    this.#alive = false;
-    this.#machine?.close();
-    this.#machine = undefined;
+  /** The number of SSH connections open now (tests). */
+  get open(): number {
+    return [...this.#conns.values()].filter((c) => c.alive).length;
   }
 
-  /** Allows links again; Doriterm's own reconnect (on visibilitychange) then asks for them. */
-  resume(): void {
-    const paused = this.#paused;
-    this.#paused = undefined;
-    paused?.resolve();
+  /** The core's `openLink`: an exec channel running `hc connect` on the machine. */
+  readonly openLink: OpenLink = async (m) => this.link(configOf(m.target));
+
+  /** Connects (or reuses the connection), checking the host key and the device key; the first error says why not. */
+  async check(config: MachineConfig): Promise<void> {
+    const conn = await this.#conn(config);
+    this.#hold(conn);
+    this.#letGo(addressOf(config), conn);
   }
 
-  async machine(signal?: AbortSignal): Promise<SshMachine> {
-    // While released, wait for resume, but give up with the caller: Doriterm
-    // retries on its own clock while hidden, and an abandoned attempt must
-    // not open a channel later when the window is shown.
-    while (this.#paused) {
-      const paused = this.#paused.promise;
-      await new Promise<void>((resolve, reject) => {
-        if (signal?.aborted) return reject(signal.reason);
-        const onAbort = () => reject(signal?.reason);
-        signal?.addEventListener("abort", onAbort, { once: true });
-        void paused.then(() => {
-          signal?.removeEventListener("abort", onAbort);
-          resolve();
-        });
-      });
-    }
-    if (this.#machine && this.#alive) return this.#machine;
-    this.#connecting ??= this.#connect().finally(() => (this.#connecting = undefined));
-    return this.#connecting;
-  }
-
-  async #connect(): Promise<SshMachine> {
-    const { config, privateKey, passphrase, signer, openCarrier, confirm } = this.session;
+  /** An exec channel running `hc connect` on the machine. */
+  async link(config: MachineConfig): Promise<ByteLink> {
     const address = addressOf(config);
+    const conn = await this.#conn(config);
+    this.#hold(conn);
+    let link: SshByteLink;
+    try {
+      link = await SshByteLink.open(conn.machine);
+    } catch (e) {
+      this.#letGo(address, conn);
+      throw e;
+    }
+    let done = false;
+    const end = () => {
+      if (done) return;
+      done = true;
+      this.#letGo(address, conn);
+    };
+    link.onClose(end);
+    return {
+      send: (b) => link.send(b),
+      onData: (l) => link.onData(l),
+      onClose: (l) => link.onClose(l),
+      close: () => (link.close(), end()),
+      abort: () => (link.abort(), end()),
+    };
+  }
+
+  async #conn(config: MachineConfig): Promise<Conn> {
+    if (this.#released) throw Object.assign(new Error("the window is hidden: connections are let go until it is shown"), { kind: "unreachable" });
+    const address = addressOf(config);
+    const known = this.#conns.get(address);
+    if (known?.alive) return known;
+    let p = this.#connecting.get(address);
+    if (!p) {
+      p = this.#connect(config).finally(() => this.#connecting.delete(address));
+      this.#connecting.set(address, p);
+    }
+    return p;
+  }
+
+  async #connect(config: MachineConfig): Promise<Conn> {
+    const { privateKey, signer, openCarrier, pins } = this.opts;
+    const address = addressOf(config);
+    let changed: HostKeyChangedError | undefined;
     const carrier = await openCarrier(config.host, config.port);
     const machine = await SshMachine.connect({
       carrier,
       address,
       user: config.user,
       privateKey,
-      passphrase,
       signer,
       keepAliveMs: 15_000,
       timeoutMs: 20_000,
       checkHostKey: async (info) => {
-        const known = pins()[address];
+        const known = pins.get(address);
         if (known) {
           if (known.type === info.type && known.fingerprint === info.fingerprint) return true;
-          this.changed = new HostKeyChangedError(address, known, info);
+          changed = new HostKeyChangedError(address, known, info);
           return false;
         }
-        const ok = await confirm(info);
-        if (ok) pin(address, { type: info.type, fingerprint: info.fingerprint });
+        const ok = await this.#ask(config, info);
+        if (ok) await pins.set(address, { type: info.type, fingerprint: info.fingerprint });
         return ok;
       },
     }).catch((error: unknown) => {
-      if (this.changed) throw this.changed;
+      if (changed) throw changed;
       throw error;
     });
-    this.#machine = machine;
-    this.#alive = true;
+    const conn: Conn = { machine, alive: true, channels: 0 };
+    if (this.#released) {
+      machine.close();
+      throw Object.assign(new Error("the window is hidden: connections are let go until it is shown"), { kind: "unreachable" });
+    }
+    this.#conns.get(address)?.machine.close();
+    this.#conns.set(address, conn);
     void machine.done.then(() => {
-      if (this.#machine === machine) this.#alive = false;
+      if (!conn.alive) return;
+      conn.alive = false;
+      this.#lost = true;
+      if (this.#conns.get(address) === conn) this.#conns.delete(address);
     });
-    return machine;
+    return conn;
   }
 
-  /** window.doriface.openHcLink: one exec channel running `hc connect`. */
-  async openHcLink(signal?: AbortSignal): Promise<SshByteLink> {
-    signal?.throwIfAborted();
-    const machine = await this.machine(signal);
-    const link = await SshByteLink.open(machine);
-    if (signal?.aborted) {
-      link.abort();
-      signal.throwIfAborted();
+  #ask(config: MachineConfig, info: HostKeyInfo): Promise<boolean> {
+    const key = `${addressOf(config)} ${info.type} ${info.fingerprint}`;
+    let p = this.#asking.get(key);
+    if (!p) {
+      p = this.opts.confirm(config, info).finally(() => this.#asking.delete(key));
+      this.#asking.set(key, p);
     }
-    // Once handed over, the link is the connection's: Doriterm closes it (an
-    // attempt it gives up on closes what it opened, connect.ts withinDeadline).
-    return link;
+    return p;
   }
 
-  /** Revalidates the connection (wake, network change, the window shown again). */
-  async revalidate(): Promise<void> {
-    if (!this.#machine || !this.#alive) return;
-    try {
-      await this.#machine.probe(5_000);
-    } catch {
-      this.#alive = false;
-      this.#machine.close();
-    }
+  #hold(conn: Conn): void {
+    conn.channels++;
+    clearTimeout(conn.idle);
+    conn.idle = undefined;
+  }
+
+  /** A channel ended: a connection left with none is closed after `idleMs` (a removed machine's). */
+  #letGo(address: string, conn: Conn): void {
+    conn.channels = Math.max(0, conn.channels - 1);
+    if (conn.channels > 0 || !conn.alive) return;
+    clearTimeout(conn.idle);
+    conn.idle = setTimeout(() => {
+      if (conn.channels > 0 || !conn.alive) return;
+      this.#close(address, conn);
+    }, this.opts.idleMs ?? 10_000);
+  }
+
+  #close(address: string, conn: Conn): void {
+    conn.alive = false;
+    clearTimeout(conn.idle);
+    conn.machine.close();
+    if (this.#conns.get(address) === conn) this.#conns.delete(address);
+  }
+
+  /**
+   * Lets go of every connection, and so every line on them, until `resume`:
+   * the window has been hidden long enough that its terminals' output is not
+   * worth the battery. The terminals run on in hc.
+   */
+  release(): void {
+    this.#released = true;
+    for (const [address, conn] of [...this.#conns]) this.#close(address, conn);
+  }
+
+  resume(): void {
+    this.#released = false;
+    this.#lost = false;
+  }
+
+  /**
+   * Revalidates every connection (wake, a network change, the window shown
+   * again): one keepalive round trip each, closing those that do not answer.
+   * Resolves true when each connection that was up still is, false when one
+   * failed or ended by itself since the last check.
+   */
+  async revalidate(timeoutMs = 5_000): Promise<boolean> {
+    const checks = [...this.#conns].map(async ([address, conn]) => {
+      if (!conn.alive) return false;
+      try {
+        await conn.machine.probe(timeoutMs);
+        return true;
+      } catch {
+        this.#close(address, conn);
+        return false;
+      }
+    });
+    const ok = (await Promise.all(checks)).every(Boolean);
+    const lost = this.#lost;
+    this.#lost = false;
+    return ok && !lost;
   }
 }
