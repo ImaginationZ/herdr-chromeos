@@ -28,6 +28,7 @@ import { Slot, round, type Outcome } from "./mirror-sync.ts";
 import { Model, Tab, addresses, pane, spaceJson } from "./model.ts";
 import * as P from "./programs.ts";
 import * as S from "./settings.ts";
+import { Launch, readRecord, type Note } from "./notes.ts";
 
 export type Json = any;
 
@@ -59,6 +60,9 @@ export interface WindowOptions {
   window?: Json;
   systemDark?: boolean;
   now?: () => number;
+  /** This app's version and its release notes (deviation 10: src/herdr/notes.ts). */
+  version?: string;
+  notes?: Note[];
 }
 
 interface Overlay {
@@ -70,7 +74,13 @@ const SHIPPED_LAYOUTS = ["main"];
 const STRUCTURAL = new Set(["space.new", "space.close", "space.rename", "space.move", "tab.new", "tab.close", "tab.rename", "tab.move", "pane.split", "pane.close", "pane.swap", "pane.rename", "pane.resize", "terminal.keep", "terminal.park"]);
 /** Commands that need a drawn terminal view or the OS, which this window doesn't have (the app's). */
 const DRAWN = new Set(["pane.go", "pane.resize", "terminal.select_all", "terminal.select", "terminal.adjust_selection", "terminal.clear_selection", "terminal.copy", "terminal.scroll", "terminal.send_key", "terminal.paste", "terminal.paste_image", "terminal.search"]);
-const CUT = new Set(["layout.switch", "layout.clone", "mod.clone", "layout.reset", "app.welcome", "app.whats_new", "app.feedback", "app.check_updates", "app.update_core", "app.update", "app.restart", "app.quit", "app.hide", "app.hide_others", "app.show_all", "window.close", "window.minimize", "window.maximize", "app.zoom_in", "app.zoom_out", "app.zoom_reset"]);
+/**
+ * Commands the app does not run, each for its deviation (docs/herdr-parity.md):
+ * personal layouts and mods (14), the updater (10), feedback (11), the
+ * window's own buttons and macOS (12). They answer with an error and are left
+ * out of `commands()`, so the palette offers none of them.
+ */
+export const CUT = new Set(["layout.clone", "mod.clone", "app.feedback", "app.check_updates", "app.update_core", "app.update", "app.restart", "app.quit", "app.hide", "app.hide_others", "app.show_all", "window.close", "window.minimize", "window.maximize"]);
 
 const str = (v: unknown) => (typeof v === "string" ? v : null);
 const arg = (a: Json, k: string): string | null => str(a?.[k]);
@@ -209,6 +219,9 @@ export class AppWindow {
   private stopped = false;
   private overlaySeq = 0;
   private now: () => number;
+  readonly version: string;
+  readonly notes: Note[];
+  private launched: Launch | null = null;
   readonly tickMs: number;
 
   constructor(o: WindowOptions) {
@@ -217,6 +230,8 @@ export class AppWindow {
     this.hooks = o.hooks ?? {};
     this.tickMs = o.tickMs ?? 500;
     this.now = o.now ?? Date.now;
+    this.version = o.version ?? "0.0.0";
+    this.notes = o.notes ?? [];
     this.systemDark = o.systemDark ?? true;
     this.windowState = o.window ?? { platform: "linux", titlebar: "none", buttons: false, maximized: false, fullscreen: false, active: true, visible: true };
     const view = this.readJson("view.json");
@@ -227,6 +242,8 @@ export class AppWindow {
     this.chrome = structuredClone(this.fileChrome);
     const state = this.readJson(`layouts/.state/${this.layoutName}.json`);
     if (isObject(state)) LS.apply(state as LS.State, this.chrome);
+    // `load_layout` (window.rs:1232): the layout loaded is shared("layout").
+    if (this.shared("layout") !== this.layoutName) this.setShared("layout", this.layoutName);
     this.readConfig();
     this.home.onChange = (path) => {
       if (path === "settings.json" || path === "programs.json" || path.startsWith("themes/")) this.serial(() => this.reloadConfig());
@@ -950,6 +967,85 @@ export class AppWindow {
   private modalKeys(o: Overlay): boolean {
     const kind = o.spec?.kind;
     return kind !== "toast" && kind !== "window";
+  }
+
+  // ---- the welcome and What's new (window.rs:926-976, update_notes.rs) -------
+
+  /** `update_notes::started`: this run against the version that ran before, recorded in update-notes.json. */
+  launch(firstInstall = this.shared("frame.welcomed") === null): Launch {
+    if (!this.launched) {
+      this.launched = new Launch(readRecord(this.home.read("update-notes.json")), this.version, firstInstall);
+      this.home.put("update-notes.json", JSON.stringify(this.launched.record, null, 2));
+    }
+    return this.launched;
+  }
+
+  /**
+   * What herdr-app opens once the window is up (window.rs:926-933): the
+   * welcome on a first install (no `frame.welcomed` yet), else What's new
+   * when this version brought a spotlight not shown yet.
+   */
+  openAtStart(): "welcome" | "whatsnew" | null {
+    const first = this.shared("frame.welcomed") === null;
+    const l = this.launch(first);
+    if (first) {
+      this.openWelcome();
+      return "welcome";
+    }
+    if (l.spotlights(this.notes).length) {
+      this.openWhatsNew(false);
+      return "whatsnew";
+    }
+    return null;
+  }
+
+  /** `open_welcome`: a movable window over the live app, centered. */
+  openWelcome(): void {
+    this.openOverlay(this.newOverlayId(), { mod: "frame-welcome", kind: "window", width: 660, height: 600 });
+  }
+
+  private viewport(): { width: number; height: number } {
+    const g = globalThis as Json;
+    return { width: typeof g.innerWidth === "number" ? g.innerWidth : 1280, height: typeof g.innerHeight === "number" ? g.innerHeight : 800 };
+  }
+
+  /** `open_whats_new`: asked for, this version's notes (no update waits here); else the spotlights. None: Settings > Updates. */
+  openWhatsNew(asked: boolean): void {
+    const l = this.launch();
+    const notes = asked ? l.range(this.notes, null) : l.spotlights(this.notes);
+    if (!notes.length) {
+      void this.runAs("app.settings", { section: "updates" }, true);
+      return;
+    }
+    const v = this.viewport();
+    const zoom = this.person.zoom || 1;
+    const width = Math.min(880, Math.max(1, v.width / zoom - 24));
+    const height = Math.min(760, Math.max(1, v.height / zoom - 24));
+    this.openOverlay(this.newOverlayId(), { mod: "frame-whatsnew", kind: "window", width, height, props: { notes } });
+  }
+
+  /** `presentUpdateNotes`: spotlight versions shown in full. */
+  presentNotes(versions: string[]): void {
+    const l = this.launch();
+    l.present(versions, this.notes);
+    this.home.put("update-notes.json", JSON.stringify(l.record, null, 2));
+  }
+
+  /**
+   * `write_person` for one change: settings.json as read now, changed, written
+   * back; a broken settings.json is left alone, as in herdr-app.
+   */
+  private writePerson(change: (p: Json) => void): void {
+    const raw = this.home.read("settings.json");
+    let p: Json;
+    try {
+      p = raw && raw.trim() ? JSON.parse(raw) : {};
+      if (!isObject(p)) return;
+    } catch {
+      return;
+    }
+    change(p);
+    this.home.put("settings.json", JSON.stringify(p, null, 2) + "\n");
   }
 
   private confirm(title: string, detail: string, command: string, args: Json): void {
@@ -1683,6 +1779,33 @@ export class AppWindow {
         if (this.overlays.some((o) => o.id === "help")) this.closeOverlay("help");
         else this.openOverlay("help", { mod: "help", kind: "dialog", width: 640, height: 520 });
         return null;
+      }
+      case "app.welcome":
+        this.openWelcome();
+        return null;
+      case "app.whats_new":
+        this.openWhatsNew(true);
+        return null;
+      case "app.zoom_in":
+      case "app.zoom_out":
+      case "app.zoom_reset": {
+        // settings::next_zoom: tenths, from 0.5 to 3; reset is 1.
+        const steps = name === "app.zoom_in" ? 1 : name === "app.zoom_out" ? -1 : 0;
+        const zoom = steps === 0 ? 1 : Math.min(30, Math.max(5, Math.round((this.person.zoom || 1) * 10) + steps)) / 10;
+        this.writePerson((p) => (p.zoom = zoom));
+        return null;
+      }
+      case "layout.switch": {
+        // Herdr's default layout is the only one (deviation 14): switching to it, or to the next, keeps it.
+        const n = arg(a, "name");
+        if (n !== null && !SHIPPED_LAYOUTS.includes(n)) return fail(`no layout ${JSON.stringify(n)}: Herdr for ChromeOS has Herdr's default layout (main) only`);
+        return null;
+      }
+      case "layout.reset": {
+        const n = arg(a, "name") ?? this.layoutName;
+        if (!SHIPPED_LAYOUTS.includes(n)) return fail(`${JSON.stringify(n)} is not a shipped layout`);
+        this.chrome = structuredClone(this.fileChrome);
+        break;
       }
       case "app.reset": {
         this.chrome = structuredClone(this.fileChrome);

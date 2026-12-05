@@ -11,7 +11,7 @@ import type { Relayed } from "./remote/viewers.ts";
 import type { Sub } from "./events.ts";
 
 /** The hc version whose behavior the port follows (its hello and server.status say it). */
-export const VERSION = "0.1.23";
+export { VERSION } from "./version.ts";
 export const GENERATION = 1;
 
 export interface CoreInfo {
