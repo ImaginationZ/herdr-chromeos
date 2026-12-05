@@ -242,3 +242,66 @@ DESIGN.md, *Following upstream*, says.
 
 The key: since 2026-12-03, the app's device key only (DESIGN.md,
 *Credentials*).
+
+### After M5: networks and personal mods
+
+Proposed 2026-12-05, agreed with the owner to plan; each step starts only
+after M5 is installed, and each new deviation is the owner's to agree
+before it goes into docs/herdr-parity.md.
+
+**Networks as the app's SSH sees them.** A Herdr mod has no network layer:
+`herdr.d.ts` gives `exec`, `hc`, files and the window, and the core reaches
+each machine with the system's ssh. On a laptop, a VPN or a proxy sits
+outside Herdr: the system's VPN, or a `ProxyCommand` or `ProxyJump` in
+`~/.ssh/config`. The app does the same in its own home: its SSH takes a
+small set of built-in transports where OpenSSH runs a `ProxyCommand`, so
+Add machine and the other mods see only an ordinary `Host`. One deviation
+covers all of them: the app's SSH runs no outside program, and its
+`ProxyCommand` names a built-in transport only. Secrets (a tailnet node's
+state, an Xray user ID, a WireGuard private key) stay in the app's
+storage, never in `~/.ssh/config`. Each transport is Go compiled into the
+same WebAssembly as the SSH layer (`go/sshlink`), handing it a `net.Conn`;
+the in-app core is unchanged. In order:
+
+1. **Tailscale**, relayed: Tailscale's own WebAssembly build
+   (`cmd/tsconnect`, BSD-3), with gVisor's netstack and DERP over
+   WebSocket. The app becomes a tailnet device of its own (a tag and ACL in
+   fleet's `tailnet/`; `from=` in each machine's `authorized_keys`). Its
+   node state is kept across updates, as the device key is; released when
+   the window is hidden (docs/power.md). Later, direct paths over Direct
+   Sockets UDP, in the IWA only. Check `cmd/tsconnect` at its current
+   commit before starting.
+2. **Xray**, client outbound only: first a build check of the packages
+   needed for VLESS over TLS to `js/wasm` (size, what fails), else a
+   VLESS client of our own on Go's TLS libraries. Over TCP by Direct
+   Sockets in the IWA (REALITY and uTLS there only); over WebSocket also in
+   the plain web app. Of the three, the one ChromeOS has no route for
+   without Android.
+3. **WireGuard**: `wireguard-go` with its `tun/netstack`, over Direct
+   Sockets UDP, in the IWA only. Last, since ChromeOS has WireGuard of its
+   own; what it adds is a tunnel for the app alone, and on other systems.
+
+Go's WebAssembly is single-threaded and its ciphers pure Go: enough for
+terminals, slower for large file transfers.
+
+**Personal mods.** In the Herdr app, a person's own mods live in the app
+home's `mods/<name>/` (`mod.json`, `main.js`), reload on save, and come
+from Duplicate mod or from shared folders (herdr-app
+`defaults/AGENTS.md`, *Layouts and mods other people made*). The app
+bundles herdr-app's mods at build time, and the IWA's policy
+(`script-src 'self' 'wasm-unsafe-eval'`) runs no script outside the signed
+bundle. The plan:
+
+1. A host for personal mods in QuickJS compiled to WebAssembly, as
+   herdr-app runs its mods in QuickJS, with the kit's calls bridged to the
+   DOM.
+2. Where personal mods come from, the owner's choice: a machine's
+   `~/.config/herdr-app/mods`, read through the in-app core and reloaded
+   when it changes, so an agent on that machine writes them; or the app's
+   home with an editor in the app.
+3. What they cannot do, as deviations: no programs on this computer (there
+   is none; `exec` and `hc` with `on` work), `fetch` under the browser's
+   cross-origin rules, files of the app's home only, and no
+   `herdr-app check` or control socket.
+
+Personal layouts stay out with deviation 14.
