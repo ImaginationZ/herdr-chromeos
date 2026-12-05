@@ -20,7 +20,7 @@ export const herdrApp = process.env.HERDR_APP ?? join(import.meta.dir, "../../up
 const ALIASES: Record<string, string> = {
   "gpui-kit": join(root, "src/kit/gpui-kit.js"),
   "gpui-base": join(root, "src/kit/gpui-base.js"),
-  herdr: join(root, "src/herdr/herdr.js"),
+  herdr: join(root, "tests/kit/page/fake-herdr.js"),
 };
 
 const mods = readdirSync(join(home, "mods")).filter((m) => existsSync(join(home, "mods", m, "main.js")));

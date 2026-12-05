@@ -1,5 +1,5 @@
 // The mods spike: herdr-app's own confirm and sheet-tabs mods, unchanged, on
-// the DOM subset of gpui-kit (src/kit) and a fake herdr module (src/herdr),
+// the DOM subset of gpui-kit (src/kit) and a fake herdr module (tests/kit/page/fake-herdr.js),
 // in Playwright's Chromium under the IWA's content security policy.
 //
 //   bun test tests/kit
