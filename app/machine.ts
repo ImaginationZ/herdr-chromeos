@@ -145,6 +145,40 @@ export interface LinesOptions {
   confirm?: ConfirmHostKey;
   /** How long a connection with no channel stays open (an add's probe is followed by its line). */
   idleMs?: number;
+  /** How long opening the TCP connection may take (CONNECT_TIMEOUT_MS). */
+  connectTimeoutMs?: number;
+}
+
+/**
+ * How long a TCP connection may take to open, as the handshake's own 20 s.
+ * Chrome's Direct Sockets set no limit of their own: a connect sent before
+ * the network (or a VPN) is back after a wake can wait for minutes, and every
+ * later dial of that machine would join it. hc's dial gives up after 20 s and
+ * kills the ssh it spawned, so its next dial starts afresh (docs/in-app-core.md,
+ * *Dialing*); this keeps a given-up connect from outliving the dial.
+ */
+export const CONNECT_TIMEOUT_MS = 20_000;
+
+/** The carrier, unless opening it takes longer than `ms`; one that opens late is closed. */
+function openWithin(open: Promise<TcpCarrier>, ms: number, address: string): Promise<TcpCarrier> {
+  return new Promise((resolve, reject) => {
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      reject(Object.assign(new Error(`cannot reach ${address}: no answer within ${Math.round(ms / 1000)} s`), { kind: "unreachable" }));
+    }, ms);
+    open.then(
+      (c) => {
+        clearTimeout(timer);
+        if (late) c.close();
+        else resolve(c);
+      },
+      (e) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
 }
 
 interface Conn {
@@ -279,7 +313,7 @@ export class SshLines {
     const attempt = async (): Promise<{ machine?: SshMachine; unknown?: HostKeyInfo }> => {
       let changed: HostKeyChangedError | undefined;
       let unknown: HostKeyInfo | undefined;
-      const carrier = await openCarrier(config.host, config.port);
+      const carrier = await openWithin(openCarrier(config.host, config.port), this.opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS, address);
       try {
         const machine = await SshMachine.connect({
           carrier,
