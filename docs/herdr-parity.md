@@ -24,9 +24,10 @@ Matched against herdr-app `a5b0c75000d0` and herdr-core `0b968a2f4218`
   Focus, zoom, settled tabs and the shown space are per screen. All of it
   ports over the in-app core.
 - **Mods that work as they are**: `sheet-tabs`, `tabs`, `workspace-chrome`,
-  `confirm`, `prompt`, `peek`, `changes`, `files` (with a read-only code
-  viewer), `worktree` (its settings from the app's store). Their calls on
-  machines all take `on`, which the in-app core routes.
+  `confirm`, `prompt`, `peek`, `changes`, `files` (its viewer is read-only
+  in herdr-app too), `worktree` (its settings from `appHome()`, the app's
+  store). Their calls on machines all take `on`, which the in-app core
+  routes.
 - **Settings and other files.** `settings.json`, `keys.json`, layouts and the
   per-screen files keep their formats in the app's own storage, behind a
   virtual `appHome()`, so the Settings frame and the mods read and write them
@@ -67,7 +68,9 @@ through the in-app core.
 
 `watchFolder` runs in the Herdr app only for spaces on this computer, so it
 never runs in the app, and remote spaces poll as they do on a laptop: no
-deviation.
+deviation. `files`, `changes` and `worktree` need no patch: every call they
+make on a machine already takes `on`, and `files` opens its viewer
+read-only in herdr-app too.
 
 ## Mod patches
 
@@ -123,7 +126,6 @@ herdr-app. Where the window does not match herdr-app yet:
 | Where | herdr-app | The app now | Why |
 | --- | --- | --- | --- |
 | The welcome's text | Page 1 and 4 speak of herdr-core on this computer, "Coming from herdr?" with `herdr-app --skill`, and an agent reading `~/.config/herdr-app/AGENTS.md` | As herdr-app | Unchanged text; this computer and its config do not exist in the app; changing it is for the owner to decide |
-| The welcome's panels (page 3) | Turns the Files and Changes panels on | Records the choice (`workspace.panels`); no panel shows | `files` and `changes` are not ported yet |
 | The welcome after an update from 0.3.0 or version 2 | Shown once on a first install (`frame.welcomed` unset) | Shown once on the first launch of this version, since no version before had it | As herdr-app's rule; those versions had no welcome to record |
 | Settings > Look: terminal font weight, bold weight, cell width | The terminal draws with them | Written to `settings.json`; the terminal does not apply them yet | `@wterm/dom` takes a font family, size and line height only |
 | Settings > Machines > Update | Copies this computer's hc | Runs `hc update` there, or hc's installer (deviation 6); shown, as in herdr-app, only for a machine whose hc is older than the in-app core's 0.1.23 | Not tried on a real machine with an older hc yet |
@@ -137,6 +139,37 @@ herdr-app. Where the window does not match herdr-app yet:
 | Corners (`corners.outside`) | Cuts corners and paints outside them in the named color | CSS border radius; what is behind shows outside | Same look on `main.json`'s colors |
 | Dragging panes (`pane_grip`), floats | Drag a pane to move it; floating mods | Not drawn | Not used by `main.json`'s mods; a later step |
 
+## The panels
+
+`files` and `changes` run unchanged in the layout's `panel`, opened by the
+tab row's Files and Changes buttons, `layout.select` and the welcome's page 3;
+`worktree` runs unchanged from the space menu and `new-menu`. Each git, sh
+and file read goes to the space's machine through the in-app core
+(`tests/herdr/panels.test.ts`, `tests/e2e/iwa.ts`). They draw on two kit
+pieces made for them, `src/kit/editor.js` (gpui-base's `Editor`, read-only)
+and `v_virtual_list` (`src/kit/gpui-base.js`), and on three rules of
+herdr-shell's runtime that the kit keeps (`src/kit/host.js`,
+`src/kit/element.js`):
+
+- `localeCompare` compares code points, as QuickJS does, so `README.md`
+  sorts before `package.json`, as in herdr-app's tree.
+- A host call that a mod awaits (`exec`, `readTextFile`, `hc`, `cx.sleep`
+  and the rest) resumes as the copy that made it, so `props()` and live
+  reads work after the await, as herdr-shell resumes a copy's task.
+- Text keeps its spaces, as GPUI shapes them: a diff line's indent shows.
+
+Compared by sight with the Herdr app 0.1.20 in the reference container on
+the same repository (`dist/reference/s6-ref-*.png`; the image has no git, so
+there git's answers came from a stand-in in copies of the mods), the
+panels match: the header, the tree, the gutter, the 23 px code rows, the
+diff's rows and colors, and the dialogs' text. Where they do not:
+
+| Where | herdr-app | The app now | Why |
+| --- | --- | --- | --- |
+| The viewer's colors | syntect's Sublime grammars name each scope (`syntax.rs`) | A tokenizer per language family (`src/kit/syntax.js`) that gives the names those grammars give on the reference's sample files (`tests/kit/syntax.test.ts`); a rare construct, an embedded language or a language it does not know is drawn differently or plain | No syntect in the browser |
+| The viewer's reading aids | gpui-base's `Editor`: brace folding (`folding`, on by default), a selection the editor draws over the whole text | No folding; the browser's selection, which a drag extends over the rows drawn only (Ctrl+A then copy gives the whole file) | The kit's `Editor` is read-only and draws only the rows on screen; `files` asks for nothing more |
+| The viewer's text | Drawn by GPUI in the terminal font | The same font and size in DOM text: the same rows, a glyph's antialiasing differs | DOM rendering |
+
 ## Status of each mod
 
 | Mod or frame | Placed by `main.json` | Status |
@@ -146,9 +179,10 @@ herdr-app. Where the window does not match herdr-app yet:
 | `sheet-pane` | Yes: pane headers | Runs unchanged on each pane's frame (`tests/herdr/`) |
 | `confirm` | Opened by others | Runs unchanged (`tests/herdr/`, `tests/kit/`) |
 | `menu`, `toast`, `peek`, `picker`, `prompt`, `help` | Opened by others | Run unchanged but for patch 0002 (deviation 13) in `menu` and `help` and patch 0003 (deviation 3) in `toast`, opened by right-click, keys, failed commands and `terminal.peek` (`tests/herdr/`) |
-| `agents`, `new-menu` | Opened by others | Load and render with no errors; the e2e tests start no agent, so `agents` is seen empty. `new-menu` carries patch 0002 |
+| `agents`, `new-menu` | Opened by others | Run unchanged but for 0002 (13) in `new-menu`. `new-menu` lists the machine's agents (`knownAgents` over its login shell), and one started from it that reports over OSC 7501 shows as Working, then Needs you, in the sidebar, with its tab's spinner and dot; `agents` opens its sort menu (`tests/herdr/panels.test.ts`, with a stand-in for Claude Code). Not tried: a real coding agent, and the Done alert and sound |
 | `machine-add` | Opened by others | Runs unchanged in the app (`tests/e2e/iwa.ts`), from the welcome, the sidebar's machine menu, `mod.open machine-add`, and at start with no machine once welcomed; 4 and 5 are met in `hc machine add`. Not yet: 6's install, so a machine without hc fails to add with the core's error |
-| `changes`, `files`, `worktree` | `panel`, dialogs | Not started |
+| `changes`, `files` | Yes: `panel` | Run unchanged over the in-app core, opened from the tab row, `layout.select` and the welcome's page 3: Files' tree with git marks and its read-only viewer; Changes' list, diffs in `v_virtual_list`, and Commit (`tests/herdr/panels.test.ts`, `tests/e2e/iwa.ts`; *The panels*) |
+| `worktree` | Opened by others | Runs unchanged from the space menu and `new-menu`: New, Open and Remove, with `worktrees.directory` from `appHome()`'s `settings.json` (`tests/herdr/panels.test.ts`, `tests/e2e/iwa.ts`) |
 | Settings | Opened by `app.settings`, the sidebar's gear, the palette | Runs as herdr-app's `frame-settings` with patches 0005 to 0009 (2, 3, 4, 6, 10, 11); Look writes `settings.json` and applies at once; Machines renames, removes and updates over the in-app core and edits `~/.ssh/config`; fonts as 8 (`tests/herdr/`, `tests/e2e/iwa.ts`) |
 | palette | Opened by `app.palette`, Search or run | Runs unchanged but for 0004 (13); offers only the commands the app runs (`tests/herdr/`) |
 | welcome | Opened on a first install and by `app.welcome` | Runs with 0004, 0005, 0006, 0009 and 0010 (13, 2, 3, 11, 14); its Add a machine opens Add machine (`tests/herdr/`, `tests/e2e/iwa.ts`) |
