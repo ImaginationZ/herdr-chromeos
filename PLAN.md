@@ -385,6 +385,20 @@ to IndexedDB on each write. A spike, in a rootless Podman container
 Only if 1 and 2 hold is the path worth taking. The Go shell of *This
 computer, terminal only* goes on meanwhile.
 
+**Outcome (docs/spike-wasmer.md; the owner, 2026-12-05).** 1 holds for TCP
+and DNS, not UDP; 3 holds through the SDK's experimental host mount; 2
+fails: WASIX has no pty pairs and herdr-core does not build for it. So:
+
+- This computer stays the in-app core with the Go shell.
+- Tailscale, WireGuard and Xray go in the app's own Go WebAssembly, UDP
+  over Direct Sockets, not through Wasmer.
+- Wasmer stays the best base for an optional Linux terminal, started on
+  demand (OpenSSH and bash, the home in the page or in ChromeOS files), for
+  later. Should herdr-core itself have to run in the page, v86 is the one
+  base with a real pty, its power not yet measured.
+- The choices of *This computer, terminal only* (logins, the replay in place
+  of a screen, where the shell writes) are revisited if that path is taken.
+
 ### After M5: networks and personal mods
 
 Proposed 2026-12-05, agreed with the owner to plan; each step starts only
