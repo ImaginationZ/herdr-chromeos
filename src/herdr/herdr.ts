@@ -1,0 +1,299 @@
+// The `herdr` module mods import: herdr-app's defaults/herdr.d.ts at
+// a5b0c75000d0, over src/herdr/window.ts (the port of window.rs) and an
+// HcConnection to the in-app core. Readers follow herdr-app src/mods.rs:
+// they return a copy of the published value and record a live read on the
+// copy that made it (`LiveReads`), so that copy renders again when the value
+// changes. run() checks its arguments at once (a mod's run throws on a bad
+// one) and queues the command, which lands after the caller returns.
+//
+// What the app has no counterpart for is cut as docs/herdr-parity.md says:
+// this computer (exec, readTextFile and knownAgents without `on`), the
+// system's pickers, fonts beyond the app's, telemetry, feedback and updates.
+// herdr-app is Apache-2.0, by its authors; this port is part of herdr-chromeos.
+
+// deno-lint-ignore-file no-explicit-any
+import { currentCopy, invalidate } from "../kit/host.js";
+import { APP_HOME, AppHome, HOME, LIMIT, browserKeyValue, memoryKeyValue, type KeyValue } from "./apphome.ts";
+import { listing } from "./commands.ts";
+import { coreOver, type Core } from "./core.ts";
+import { hc as hcCli, type ExecResult } from "./hc-cli.ts";
+import * as P from "./programs.ts";
+import * as S from "./settings.ts";
+import { AppWindow, type WindowHooks } from "./window.ts";
+import type { HcConnection } from "../../upstream/doriterm/packages/client/src/connection.ts";
+
+export type { ExecResult };
+
+let app: AppWindow | null = null;
+let home: AppHome | null = null;
+
+export interface HerdrOptions {
+  /** The connection to the in-app core (Doriterm's HcConnection), or a Core over one. */
+  connection?: HcConnection;
+  core?: Core;
+  /** Where appHome() keeps its files: localStorage in the app, memory by default. */
+  storage?: KeyValue | Storage;
+  hooks?: WindowHooks;
+  tickMs?: number;
+  window?: Record<string, unknown>;
+  systemDark?: boolean;
+}
+
+/** Starts the module's window over the core. The mods' readers serve it from then on. */
+export function startHerdr(o: HerdrOptions): AppWindow {
+  const core = o.core ?? coreOver(o.connection!);
+  const kv: KeyValue = !o.storage ? memoryKeyValue() : "getItem" in o.storage ? browserKeyValue(o.storage as Storage) : (o.storage as KeyValue);
+  home = new AppHome(kv);
+  const hooks = o.hooks ?? {};
+  app = new AppWindow({
+    core,
+    home,
+    tickMs: o.tickMs,
+    window: o.window,
+    systemDark: o.systemDark,
+    hooks: {
+      ...hooks,
+      changed(key) {
+        if (key === "shared") invalidate();
+        else invalidate((copy: any) => copy.reads.has(key));
+        hooks.changed?.(key);
+      },
+    },
+  });
+  app.start();
+  return app;
+}
+
+export function stopHerdr(): void {
+  app?.stop();
+  app = null;
+}
+
+const w = (): AppWindow => {
+  if (!app) throw new Error("herdr: the app has not started (startHerdr)");
+  return app;
+};
+
+function read<T>(key: string, value: T): T {
+  currentCopy()?.reads.add(key);
+  return value === undefined || value === null ? (value as T) : structuredClone(value);
+}
+
+const live = (key: string) => read(key, w().value(key));
+
+// ---- the machine and files --------------------------------------------------
+
+const noComputer = (what: string) => Promise.reject(new Error(`${what} without \`on\` runs on this computer, which Herdr for ChromeOS doesn't have: pass a machine (see docs/herdr-parity.md)`));
+
+function execLimit(options: any): number {
+  const t = options?.timeout;
+  if (t === undefined || t === null) return 30_000;
+  if (typeof t === "number" && Number.isFinite(t) && t > 0) return Math.min(t, 600_000);
+  throw new Error("timeout must be a positive number of milliseconds");
+}
+
+const b64 = (s: unknown) => {
+  if (typeof s !== "string" || s === "") return "";
+  const bin = atob(s);
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+};
+
+async function remote(machine: string, command: string, args: string[], cwd: string | null, limitMs: number): Promise<ExecResult> {
+  let v: any;
+  try {
+    v = await w().core.call("machine.exec", { argv: [command, ...args], cwd, on: machine, timeout: Math.max(1, Math.ceil(limitMs / 1000)) }, limitMs + 5_000);
+  } catch (e) {
+    throw new Error((e as Error).message.replace(/^machine\.exec: /, ""));
+  }
+  if (v?.timed_out === true) throw new Error(`${command} took longer than ${limitMs / 1000} s on ${machine} and was stopped`);
+  return { code: typeof v?.code === "number" ? v.code : -1, stdout: b64(v?.stdout), stderr: b64(v?.stderr) };
+}
+
+export function exec(command: string, args: string[] = [], options: { cwd?: string; on?: string | null; timeout?: number } = {}): Promise<ExecResult> {
+  let limit: number;
+  try {
+    limit = execLimit(options);
+  } catch (e) {
+    return Promise.reject(e);
+  }
+  if (!options?.on) return noComputer("exec");
+  return remote(options.on, command, args, options.cwd ?? null, limit);
+}
+
+export const hc = (args: string[]): Promise<ExecResult> => hcCli(w().core, args);
+export const home = (): string => HOME;
+export const appHome = (): string => APP_HOME;
+export const checking = (): boolean => false;
+
+export async function readTextFile(path: string, options: { on?: string | null } = {}): Promise<string | null> {
+  if (options?.on) {
+    const script = 'test -f "$1" || { [ "${OS-}" = Windows_NT ] && exit 127; exit 1; }\n        exec head -c "$2" -- "$1"';
+    const r = await remote(options.on, "sh", ["-c", script, "sh", path, String(LIMIT + 1)], null, 30_000);
+    if (r.code !== 0) return null;
+    if (new TextEncoder().encode(r.stdout).length > LIMIT) throw new Error("Text file exceeds 1 MiB");
+    return r.stdout;
+  }
+  const h = homes();
+  const rel = AppHome.relative(path);
+  if (rel !== null) return h.read(rel);
+  if (path === HOME || path.startsWith(`${HOME}/`)) return h.readHome(path.slice(HOME.length + 1));
+  return null;
+}
+
+export async function writeTextFile(path: string, text: string, expected: string | null): Promise<null> {
+  const rel = AppHome.relative(path);
+  if (rel === null || rel === "") throw new Error(`Only files under appHome() (${APP_HOME}) can be written in Herdr for ChromeOS`);
+  homes().write(rel, text, expected);
+  return null;
+}
+
+const homes = (): AppHome => {
+  if (!home) throw new Error("herdr: the app has not started (startHerdr)");
+  return home;
+};
+
+const agentChecks = new Map<string, { at: number; commands: string; found: string[] }>();
+
+export async function knownAgents(options: { on?: string | null } = {}) {
+  const on = options?.on;
+  if (!on) return noComputer("knownAgents");
+  const list = P.startable();
+  const commands = list.map((a) => a.run[0]!).filter(Boolean);
+  const key = commands.join("\0");
+  const cached = agentChecks.get(on);
+  let found: string[];
+  if (cached && Date.now() - cached.at < 60_000 && cached.commands === key) found = cached.found;
+  else {
+    const argv = P.check(commands);
+    const r = await remote(on, argv[0]!, argv.slice(1), null, 30_000);
+    if (r.code !== 0 || !r.stdout.split("\n").includes("herdr-check-complete")) throw new Error(`could not check installed agents (exit ${r.code}): ${r.stderr.trim()}`);
+    const has = new Set(r.stdout.split("herdr-has:").slice(1).map((s) => s.trim().split(/\s+/)[0]));
+    found = commands.filter((c) => has.has(c));
+    agentChecks.set(on, { at: Date.now(), commands: key, found });
+  }
+  return list.map((a) => ({ ...a, installed: found.includes(a.run[0]!) }));
+}
+
+export const pickFolder = async (_o?: unknown): Promise<string | null> => null;
+export const pickFiles = async (_o?: unknown): Promise<string[] | null> => null;
+export const playSound = (_sound: string): null => null;
+
+// ---- commands -----------------------------------------------------------------
+
+export function run(name: string, args: Record<string, unknown> = {}): null {
+  if (typeof name !== "string") throw new TypeError("run(name, args): name is a string");
+  const error = AppWindow.check(name, args ?? null);
+  if (error) throw new Error(error);
+  void w().run(name, args ?? null);
+  return null;
+}
+
+// ---- the model -------------------------------------------------------------------
+
+export const machines = () => live("machines") ?? [];
+export const spaces = () => live("spaces") ?? [];
+export const agents = () => live("agents") ?? [];
+export const panes = () => live("panes") ?? [];
+export const terminals = () => live("terminals") ?? [];
+export const focused = () => live("focused");
+export const terminalRows = (_terminal: string, _from: number, _count: number) => null;
+
+export function setAgentOrder(addresses: string[]): null {
+  w().agentOrder = Array.isArray(addresses) ? addresses.filter((a) => typeof a === "string") : null;
+  return null;
+}
+
+export const layout = () => live("layout");
+export const layoutOptions = () => live("layout_options") ?? {};
+export const layouts = (): string[] => ["main"];
+export const commands = () => listing();
+export const window = () => live("window");
+export const setWindowTitle = (title: string | null): null => {
+  if (typeof document !== "undefined") document.title = title ?? "Herdr";
+  return null;
+};
+export const setBadge = (_text: string | null): null => null;
+export const placement = () => null;
+export const theme = () => live("theme") ?? {};
+
+export function themes() {
+  const h = homes();
+  const readFile = (p: string) => h.read(p);
+  const names = [...S.PRESETS, ...h.list("themes/").filter((p) => p.endsWith(".json")).map((p) => p.slice(7, -5))];
+  return names.flatMap((name) => {
+    try {
+      const [p, colors] = S.palette(name, readFile);
+      return [{ name, light: S.isLight(p.background), colors: S.resolve(p, colors) }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+export const fonts = (): string[] => [S.DEFAULT_FONT, "Geist", "monospace"];
+
+export const updates = () => ({
+  app: { version: "0.0.0", ready: null, updates: false },
+  notes: [],
+  core: { version: null, managed: null, ready: null, updating: false, error: null },
+  checked: null,
+  checks: false,
+  checking: false,
+});
+export const presentUpdateNotes = (_v: string[]): null => null;
+export const telemetry = () => null;
+const noFeedback = () => {
+  throw new Error("Feedback is not sent from Herdr for ChromeOS (docs/herdr-parity.md, deviation 11)");
+};
+export const feedbackPreview = (_m: string, _e: string, _i?: number) => ({ body: null, available: false });
+export const feedbackPasteImage = () => null;
+export const feedbackPickImages = async () => noFeedback();
+export const feedbackAttachImages = (_p: string[]) => noFeedback();
+export const feedbackClearImages = (): null => null;
+export const sendFeedback = async (_b: unknown, _i?: string[]) => noFeedback();
+
+export const settings = () => live("settings") ?? {};
+export const keys = () => {
+  currentCopy()?.reads.add("keys");
+  return w().keys();
+};
+
+// ---- overlays and shared values ----------------------------------------------------
+
+export function openOverlay(spec: Record<string, unknown>): string {
+  const a = w();
+  const id = a.newOverlayId();
+  a.openOverlay(id, spec ?? {});
+  return id;
+}
+
+export function closeOverlay(id: string): null {
+  w().closeOverlay(id);
+  return null;
+}
+
+export function notify(n: { title: string; body?: string; level?: string; timeout?: number; icon?: string; action?: unknown }): string {
+  const a = w();
+  const id = a.newOverlayId();
+  a.openOverlay(id, { kind: "toast", notification: n });
+  return id;
+}
+
+export const props = () => (currentCopy() as any)?.props;
+export const shared = (key: string) => read("shared", w().shared(key));
+
+export function setShared(key: string, value: unknown): null {
+  w().setShared(key, value);
+  return null;
+}
+
+/** `<mod>.<command>` from keys.json: not delivered yet (keys are the app's), so it never resolves. */
+export const nextCommand = (): Promise<string> => new Promise(() => {});
+
+/** No folder watch here: it resolves with [] when cancelled (mods poll on a timer too). */
+export function watchFolder(_path: string) {
+  let done: (v: string[]) => void = () => {};
+  const p = new Promise<string[]>((ok) => (done = ok)) as Promise<string[]> & { cancel(): void };
+  p.cancel = () => done([]);
+  return p;
+}

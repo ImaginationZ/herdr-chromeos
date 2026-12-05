@@ -1,0 +1,72 @@
+// hc(args) for mods (herdr.d.ts: "Runs `hc` (herdr-core) with the given
+// arguments"). The app has no hc binary, so the verbs the shipped mods run
+// are answered by the in-app core's own methods, with hc's `--json` output:
+//   hc machine ls --json                                   machine.list
+//   hc machine add <target> [--via] [--name N] [--session S] [--temp] --json   machine.add
+//   hc machine rm <name> --json                            machine.rm
+//   hc label <terminal> key=value...                       terminal.label
+// An error is `{"error":{kind,message,hint}}` with code 1, as `--json` prints
+// it; anything else answers code 2 and says it isn't available here.
+
+import type { Core } from "./core.ts";
+import { CoreError } from "./core.ts";
+
+export interface ExecResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+const ok = (value: unknown): ExecResult => ({ code: 0, stdout: JSON.stringify(value) + "\n", stderr: "" });
+const usage = (args: string[]): ExecResult => ({ code: 2, stdout: "", stderr: `hc ${args.join(" ")}: not available in Herdr for ChromeOS (only machine ls, machine add, machine rm and label)\n` });
+
+function flags(rest: string[]): { positional: string[]; named: Map<string, string | true>; json: boolean } {
+  const positional: string[] = [];
+  const named = new Map<string, string | true>();
+  let json = false;
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!;
+    if (a === "--json") json = true;
+    else if (a === "--via" || a === "--temp") named.set(a, true);
+    else if (a === "--name" || a === "--session") named.set(a, rest[++i] ?? "");
+    else positional.push(a);
+  }
+  return { positional, named, json };
+}
+
+export async function hc(core: Core, args: string[]): Promise<ExecResult> {
+  const [verb, sub, ...rest] = args;
+  try {
+    if (verb === "machine" && sub === "ls") return ok(await core.call("machine.list", {}));
+    if (verb === "machine" && sub === "add") {
+      const { positional, named } = flags(rest);
+      const target = positional[0];
+      if (!target) return { code: 2, stdout: "", stderr: "hc machine add: a target is needed\n" };
+      const params: Record<string, unknown> = named.has("--via") ? { via: target } : { target };
+      if (named.get("--name")) params.name = named.get("--name");
+      if (named.get("--session")) params.session = named.get("--session");
+      if (named.has("--temp")) params.temporary = true;
+      return ok(await core.call("machine.add", params, 60_000));
+    }
+    if (verb === "machine" && sub === "rm") {
+      const { positional } = flags(rest);
+      if (!positional[0]) return { code: 2, stdout: "", stderr: "hc machine rm: a machine name is needed\n" };
+      return ok(await core.call("machine.rm", { machine: positional[0] }));
+    }
+    if (verb === "label" && sub) {
+      const labels: Record<string, string> = {};
+      for (const kv of flags(rest).positional) {
+        const i = kv.indexOf("=");
+        if (i <= 0) return { code: 2, stdout: "", stderr: `hc label: ${kv} is not key=value\n` };
+        labels[kv.slice(0, i)] = kv.slice(i + 1);
+      }
+      return ok(await core.call("terminal.label", { terminal: sub, labels }));
+    }
+  } catch (e) {
+    const err = e as CoreError & { hint?: string };
+    // hc's own message, without the method our client puts in front.
+    const message = (err.message ?? String(e)).replace(/^[a-z]+\.[a-z_]+: /, "");
+    return { code: 1, stdout: JSON.stringify({ error: { kind: err.kind ?? "internal", message } }) + "\n", stderr: "" };
+  }
+  return usage(args);
+}
