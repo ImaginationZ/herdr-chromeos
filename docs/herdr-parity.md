@@ -72,6 +72,19 @@ deviation. `files`, `changes` and `worktree` need no patch: every call they
 make on a machine already takes `on`, and `files` opens its viewer
 read-only in herdr-app too.
 
+## Proposed: This computer, terminal only
+
+Agreed in outline with the owner, 2026-12-05 (PLAN.md, *After M5: This
+computer, terminal only*). Each row replaces the deviation above once it is
+built.
+
+| # | Now | Proposed |
+| --- | --- | --- |
+| 2 | No This computer: patches 0001 and 0005 | As the Herdr app: This computer's group, menu row and footer label, with New space there. Its spaces open terminals only, in the app's own shell; no agents run there |
+| 3 | The device key's line and Try again (patches 0003, 0006) | As the Herdr app: run `hc machine login <m>` in This computer's terminal, which the shell runs. The device key's line stays where the login fails for want of it |
+| 5 | The app asks in the page (`app/questions.ts`) | As the Herdr app: `hc machine add` in This computer's terminal asks there, as ssh would |
+| 9 | The app's home, readable only | This computer's files are the app's home; the shell's commands and Settings write it, mods read it |
+
 ## Mod patches
 
 A deviation that cannot be met outside a mod is met by a patch to herdr-app's
