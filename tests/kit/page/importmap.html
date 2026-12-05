@@ -1,0 +1,11 @@
+<!doctype html>
+<!-- The alternative to bundling: an inline import map for the bare imports. Under the IWA's
+     script-src 'self' it is refused, so the probe's import of "gpui-kit" fails. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <script type="importmap">{ "imports": { "gpui-kit": "/page/main.js" } }</script>
+    <script type="module" src="/importmap-probe.js"></script>
+  </head>
+  <body></body>
+</html>
