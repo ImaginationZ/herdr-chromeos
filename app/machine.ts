@@ -2,12 +2,15 @@
 // device key (app/device-key.ts: generated here, its private half never
 // leaves WebCrypto; tests may pass a private key instead), and on it the exec
 // channels running `hc connect` that the core uses as its lines
-// (docs/in-app-core.md, *What the app supplies*). Host keys are pinned per
-// host:port (app/store.ts): confirmed once, refused once they change.
+// (docs/in-app-core.md, *What the app supplies*). A target resolves as ssh
+// resolves it, with the app's ~/.ssh/config (app/ssh-config.ts); host keys
+// are checked against ~/.ssh/known_hosts (app/known-hosts.ts): a new one is
+// confirmed once, a changed one refused.
 
 import { SshByteLink } from "../src/ssh/ssh-link.ts";
 import { SshMachine, type HostKeyInfo, type KeySigner, type TcpCarrier } from "../src/ssh/ssh.ts";
 import type { ByteLink, OpenLink } from "../src/core/index.ts";
+import { knownHostsName, type HostKeyCheck } from "./known-hosts.ts";
 
 export interface MachineConfig {
   host: string;
@@ -21,16 +24,16 @@ export interface Pin {
 }
 
 /**
- * Where pins are kept, by `host:port`: the only thing SshLines asks of it.
- * app/store.ts PinStore in the app, a map in tests; a known_hosts file in
- * the app's own home can take its place (PLAN.md, M5, 7).
+ * Where host keys are kept, by known_hosts name (`host`, or `[host]:port`
+ * off port 22): the only thing SshLines asks of it. app/known-hosts.ts
+ * KnownHosts, over the app's ~/.ssh/known_hosts.
  */
-export interface Pins {
-  get(address: string): Pin | undefined;
-  set(address: string, pin: Pin): Promise<void> | void;
+export interface HostKeys {
+  check(name: string, info: HostKeyInfo): Promise<HostKeyCheck>;
+  add(name: string, info: HostKeyInfo): Promise<void>;
 }
 
-/** What 0.3.0 kept in localStorage: its one machine and its pinned host keys. */
+/** What 0.3.0 kept in localStorage: its one machine and its pinned host keys (moved to known_hosts, app/known-hosts.ts). */
 export const LEGACY_CONFIG_KEY = "herdr-chromeos.machine";
 export const LEGACY_PINS_KEY = "herdr-chromeos.known-hosts";
 
@@ -79,7 +82,7 @@ export const addressOf = (c: Pick<MachineConfig, "host" | "port">): string => (c
 /** The core's target for a machine: `ssh://user@host:port`, as hc writes `user@host:port`. */
 export const targetOf = (c: MachineConfig): string => `ssh://${c.user}@${addressOf(c)}`;
 
-/** The config a target names; a target without a user or port is refused (the app writes them all). */
+/** The config an `ssh://user@host:port` target names, with no ssh config; a target without a user or port is refused. */
 export function configOf(target: string): MachineConfig {
   const m = /^(?:ssh:\/\/)?([^@\s/]+)@(\[[^\]]+\]|[^:\s/[\]]+):([0-9]{1,5})$/.exec(target);
   if (!m) throw Object.assign(new Error(`cannot reach ${target}: the app reaches machines as user@host:port`), { kind: "unreachable" });
@@ -87,14 +90,18 @@ export function configOf(target: string): MachineConfig {
   return { user: m[1]!, host, port: Number(m[3]) };
 }
 
-/** Asks the owner about a key not pinned yet; resolves true to trust and pin it. */
+/** Asks the owner about a key known_hosts does not have; resolves true to trust it and write it there. */
 export type ConfirmHostKey = (config: MachineConfig, info: HostKeyInfo) => Promise<boolean>;
 
-/** Why a connection was refused because the pinned key changed: fail closed, never ask again in place. */
+/** Why a connection was refused because the known key changed (or is revoked): fail closed, never ask again in place. */
 export class HostKeyChangedError extends Error {
   override readonly name = "HostKeyChangedError";
-  constructor(readonly address: string, readonly pinned: Pin, readonly presented: HostKeyInfo) {
-    super(`The host key of ${address} changed (pinned ${pinned.type} ${pinned.fingerprint}, now ${presented.type} ${presented.fingerprint}). Not connecting.`);
+  constructor(readonly address: string, readonly pinned: Pin | undefined, readonly presented: HostKeyInfo) {
+    super(
+      pinned
+        ? `The host key of ${address} changed (known ${pinned.type} ${pinned.fingerprint}, now ${presented.type} ${presented.fingerprint}). Not connecting. If the machine's key did change, remove its line from ~/.ssh/known_hosts.`
+        : `The host key of ${address} (${presented.type} ${presented.fingerprint}) is revoked in ~/.ssh/known_hosts. Not connecting.`,
+    );
   }
 }
 
@@ -102,7 +109,9 @@ export interface LinesOptions {
   /** A private key (tests); or `signer`, the device key. */
   privateKey?: Uint8Array;
   signer?: KeySigner;
-  pins: Pins;
+  hostKeys: HostKeys;
+  /** How ssh reaches a target (app/ssh-config.ts over the app's home); without it, `ssh://user@host:port` only. */
+  resolve?(target: string): Promise<MachineConfig>;
   openCarrier(host: string, port: number): Promise<TcpCarrier>;
   confirm: ConfirmHostKey;
   /** How long a connection with no channel stays open (an add's probe is followed by its line). */
@@ -119,7 +128,7 @@ interface Conn {
 /**
  * The SSH connections the in-app core's lines run on, one per machine
  * address. A line asked for after its connection ended (sleep, a network
- * change) connects again with the same key and pin. `release` lets go of
+ * change) connects again with the same keys. `release` lets go of
  * every connection while the window is hidden; nothing is replayed here.
  */
 export class SshLines {
@@ -143,7 +152,12 @@ export class SshLines {
   }
 
   /** The core's `openLink`: an exec channel running `hc connect` on the machine. */
-  readonly openLink: OpenLink = async (m) => this.link(configOf(m.target));
+  readonly openLink: OpenLink = async (m) => this.link(await this.resolve(m.target));
+
+  /** Where a target leads, as ssh would resolve it. */
+  resolve(target: string): Promise<MachineConfig> {
+    return this.opts.resolve ? this.opts.resolve(target) : Promise.resolve().then(() => configOf(target));
+  }
 
   /** Connects (or reuses the connection), checking the host key and the device key; the first error says why not. */
   async check(config: MachineConfig): Promise<void> {
@@ -194,8 +208,9 @@ export class SshLines {
   }
 
   async #connect(config: MachineConfig): Promise<Conn> {
-    const { privateKey, signer, openCarrier, pins } = this.opts;
+    const { privateKey, signer, openCarrier, hostKeys } = this.opts;
     const address = addressOf(config);
+    const name = knownHostsName(config.host, config.port);
     let changed: HostKeyChangedError | undefined;
     const carrier = await openCarrier(config.host, config.port);
     const machine = await SshMachine.connect({
@@ -207,14 +222,14 @@ export class SshLines {
       keepAliveMs: 15_000,
       timeoutMs: 20_000,
       checkHostKey: async (info) => {
-        const known = pins.get(address);
-        if (known) {
-          if (known.type === info.type && known.fingerprint === info.fingerprint) return true;
-          changed = new HostKeyChangedError(address, known, info);
+        const known = await hostKeys.check(name, info);
+        if (known.status === "known") return true;
+        if (known.status !== "unknown") {
+          changed = new HostKeyChangedError(address, known.status === "changed" ? known.known : undefined, info);
           return false;
         }
         const ok = await this.#ask(config, info);
-        if (ok) await pins.set(address, { type: info.type, fingerprint: info.fingerprint });
+        if (ok) await hostKeys.add(name, info);
         return ok;
       },
     }).catch((error: unknown) => {

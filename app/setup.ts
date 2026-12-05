@@ -154,7 +154,7 @@ export class SetupScreen {
       el("p", { textContent: "Compare this fingerprint with the one the machine itself prints:" }),
       el("code", { textContent: `${info.type} ${info.fingerprint}` }),
       el("p", {}, "On the machine: ", el("code", { textContent: `ssh-keygen -lf /etc/ssh/ssh_host_${keyFile(info.type)}_key.pub` })),
-      el("p", { textContent: "Once trusted, a different key from this address is refused until you remove it here." }),
+      el("p", { textContent: "Once trusted, the key is kept in the app's ~/.ssh/known_hosts, and a different key from this address is refused." }),
       el("div", { className: "row" }, accept, reject),
     );
     const layer = this.#push(card);

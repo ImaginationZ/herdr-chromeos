@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HcConnection } from "../upstream/doriterm/packages/client/src/connection.ts";
 import { COMMENT, deviceKey, type KeyStore } from "../app/device-key.ts";
+import { AppHome, memoryHomeStore } from "../app/home.ts";
+import { KnownHosts } from "../app/known-hosts.ts";
 import { SshLines } from "../app/machine.ts";
 import { loadWasm, nodeCarrier, splitAddress, startTestSshd, within, type Fixture } from "./support.ts";
 
@@ -77,9 +79,9 @@ describe("deviceKey", () => {
     const key = await deviceKey(memoryStore());
     const [host, port] = splitAddress(f.address);
     const config = { host, port, user: "tester" };
-    const pins = new Map();
+    const hostKeys = new KnownHosts(new AppHome(memoryHomeStore()));
     const links = () =>
-      new SshLines({ signer: key, pins: { get: (a) => pins.get(a), set: (a, p) => void pins.set(a, p) }, openCarrier: nodeCarrier, confirm: async () => true });
+      new SshLines({ signer: key, hostKeys, openCarrier: nodeCarrier, confirm: async () => true });
     await expect(links().check(config)).rejects.toThrow(/unable to authenticate/);
     await appendFile(f.authorizedKeys, key.line + "\n");
     const l = links();
