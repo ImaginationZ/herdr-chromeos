@@ -1,13 +1,17 @@
-// app/machine.ts and app/session.ts against testsshd: host key pinning and
-// its fail-closed rule, the in-app core's lines on SSH, connecting again
-// after a drop, revalidating after a wake, and letting go while hidden.
+// app/machine.ts and app/session.ts against testsshd: host keys in the app's
+// ~/.ssh/known_hosts and the fail-closed rule, targets through its
+// ~/.ssh/config, the in-app core's lines on SSH, connecting again after a
+// drop, revalidating after a wake, and letting go while hidden.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { HcConnection } from "../upstream/doriterm/packages/client/src/connection.ts";
-import { configOf, HostKeyChangedError, SshLines, targetOf, type MachineConfig, type Pin } from "../app/machine.ts";
+import { configOf, HostKeyChangedError, SshLines, targetOf, type MachineConfig } from "../app/machine.ts";
 import { deviceKey } from "../app/device-key.ts";
+import { AppHome, CONFIG, KNOWN_HOSTS, memoryHomeStore } from "../app/home.ts";
+import { KnownHosts } from "../app/known-hosts.ts";
 import { addMachine, AppCore, call } from "../app/session.ts";
-import { coreStorage, PinStore, type Kv } from "../app/store.ts";
+import { resolveTarget } from "../app/ssh-config.ts";
+import { coreStorage, savedPins, type Kv } from "../app/store.ts";
 import { memoryStorage, startCore } from "../src/core/index.ts";
 import { loadWasm, nodeCarrier, splitAddress, startTestSshd, within, type Fixture } from "./support.ts";
 
@@ -28,18 +32,16 @@ function memoryKv(): Kv & { m: Map<string, unknown> } {
   return { m, get: async (k) => structuredClone(m.get(k)), put: async (k, v) => void m.set(k, structuredClone(v)) };
 }
 
-function mapPins(initial: Record<string, Pin> = {}) {
-  const m = new Map(Object.entries(initial));
-  return { m, get: (a: string) => m.get(a), set: (a: string, p: Pin) => void m.set(a, p) };
-}
+const knownHostsName = () => `[${config.host}]:${config.port}`;
 
-function lines(opts: { confirm?: () => Promise<boolean>; pins?: ReturnType<typeof mapPins> } = {}) {
+function lines(opts: { confirm?: () => Promise<boolean>; home?: AppHome } = {}) {
   const carriers: Awaited<ReturnType<typeof nodeCarrier>>[] = [];
   let asked = 0;
-  const pins = opts.pins ?? mapPins();
+  const home = opts.home ?? new AppHome(memoryHomeStore());
   const l = new SshLines({
     privateKey: f.key,
-    pins,
+    hostKeys: new KnownHosts(home),
+    resolve: (target) => resolveTarget(home, target),
     idleMs: 200,
     openCarrier: async (host, port) => {
       const c = await nodeCarrier(host, port);
@@ -51,7 +53,7 @@ function lines(opts: { confirm?: () => Promise<boolean>; pins?: ReturnType<typeo
       return (opts.confirm ?? (async () => true))();
     },
   });
-  return { l, pins, carriers, asked: () => asked };
+  return { l, home, carriers, asked: () => asked };
 }
 
 async function app(l: SshLines) {
@@ -77,26 +79,42 @@ describe("targets", () => {
 });
 
 describe("SshLines", () => {
-  test("asks once, pins the key, and does not ask again", async () => {
+  test("asks once, writes the key to known_hosts, and does not ask again", async () => {
     const a = lines();
     await a.l.check(config);
     expect(a.asked()).toBe(1);
-    expect(a.pins.get(f.address)?.fingerprint).toBe(f.fingerprint);
-    const b = lines({ pins: a.pins, confirm: async () => Promise.reject(new Error("must not be asked: the key is pinned")) });
+    const text = (await a.home.readTextFile(KNOWN_HOSTS))!;
+    expect(text).toStartWith(`${knownHostsName()} ssh-ed25519 AAAA`);
+    const b = lines({ home: a.home, confirm: async () => Promise.reject(new Error("must not be asked: the key is known")) });
     await b.l.check(config);
     expect(b.asked()).toBe(0);
+    expect(await a.home.readTextFile(KNOWN_HOSTS)).toBe(text);
   });
 
-  test("a declined key is not pinned and the connection fails", async () => {
+  test("a declined key is not written and the connection fails", async () => {
     const a = lines({ confirm: async () => false });
     await expect(a.l.check(config)).rejects.toThrow(/host key rejected/);
-    expect(a.pins.m.size).toBe(0);
+    expect(await a.home.readTextFile(KNOWN_HOSTS)).toBeNull();
   });
 
   test("a changed key fails closed without asking", async () => {
-    const a = lines({ pins: mapPins({ [f.address]: { type: "ssh-ed25519", fingerprint: "SHA256:somethingelse" } }) });
+    const home = new AppHome(memoryHomeStore());
+    await home.writeTextFile(KNOWN_HOSTS, `${knownHostsName()} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB\n`, null);
+    const a = lines({ home });
     await expect(a.l.check(config)).rejects.toBeInstanceOf(HostKeyChangedError);
     expect(a.asked()).toBe(0);
+  });
+
+  test("a pin from before known_hosts: the pinned key passes without asking; another fails closed", async () => {
+    const home = new AppHome(memoryHomeStore());
+    await new KnownHosts(home).migrate({ [f.address]: { type: "ssh-ed25519", fingerprint: "SHA256:somethingelse" } });
+    const a = lines({ home });
+    await expect(a.l.check(config)).rejects.toThrow(/changed \(known ssh-ed25519 SHA256:somethingelse/);
+    const ok = new AppHome(memoryHomeStore());
+    await new KnownHosts(ok).migrate({ [f.address]: { type: "ssh-ed25519", fingerprint: f.fingerprint } });
+    const b = lines({ home: ok, confirm: async () => Promise.reject(new Error("must not be asked: the key is pinned")) });
+    await b.l.check(config);
+    expect(await ok.readTextFile(KNOWN_HOSTS)).toContain(`\n${knownHostsName()} ssh-ed25519 AAAA`);
   });
 
   test("the lines of one machine share one connection, closed once none is left", async () => {
@@ -122,16 +140,19 @@ describe("SshLines", () => {
 });
 
 describe("AppCore", () => {
-  test("adds a machine; Doriterm's client sees its terminals under its name", async () => {
+  test("adds a typed machine as a Host; Doriterm's client sees its terminals under its name", async () => {
     const a = lines();
     const s = await app(a.l);
-    const name = await addMachine(s, config);
+    const name = await addMachine(s, config, a.home);
     expect(name).toBe("127.0.0.1");
+    expect(await a.home.readTextFile(CONFIG)).toBe(`Host 127.0.0.1\n  HostName 127.0.0.1\n  User tester\n  Port ${config.port}\n`);
+    expect(s.core.core.machines.map((m) => [m.name, m.target])).toEqual([["127.0.0.1", "127.0.0.1"]]);
     expect(a.carriers.length).toBe(1);
     const hc = await within(HcConnection.open(await s.openHcLink()), STEP, "hello");
     const list = await hc.call("terminal.list", {});
     expect(list.machines.map((m: any) => [m.name, m.state])).toEqual([["127.0.0.1", "connected"]]);
-    expect(await addMachine(s, config)).toBe("127.0.0.1"); // already added
+    expect(await addMachine(s, config, a.home)).toBe("127.0.0.1"); // already added
+    expect(s.core.core.machines.length).toBe(1);
     hc.close();
     await s.core.stop();
   });
@@ -187,16 +208,25 @@ describe("AppCore", () => {
     await s.core.stop();
   });
 
+  test("a machine added before ssh config (ssh://user@host:port) still connects", async () => {
+    const a = lines();
+    const s = await app(a.l);
+    expect(await addMachine(s, config)).toBe("127.0.0.1");
+    expect(s.core.core.machines[0]!.target).toBe(targetOf(config));
+    await until(async () => (await call(s.core, "machine.list")).machines[0].state === "connected", "connected");
+    await s.core.stop();
+  });
+
   test("a key the machine has not authorized: the add fails, a saved machine is needs_login", async () => {
     const a = lines();
     const s = await app(a.l);
-    await addMachine(s, config);
+    await addMachine(s, config, a.home);
     const saved = s.core.core.machines.map((m) => ({ ...m }));
     await s.core.stop();
     const key = await deviceKey({ get: async () => undefined, put: async () => {} });
     const other = new SshLines({ ...a.l.opts, privateKey: undefined, signer: key });
     const t = await app(other);
-    await expect(addMachine(t, config)).rejects.toThrow(/unable to authenticate/);
+    await expect(addMachine(t, config, a.home)).rejects.toThrow(/unable to authenticate/);
     await t.core.stop();
     const core = await startCore({ storage: memoryStorage({ machines: saved }), openLink: other.openLink, name: "test", log: () => {} });
     await until(async () => (await call(core, "machine.list")).machines[0].state === "needs_login", "needs_login");
@@ -205,15 +235,17 @@ describe("AppCore", () => {
 });
 
 describe("store", () => {
-  test("the core's storage and the pins round-trip through a key-value store", async () => {
+  test("the core's storage round-trips through a key-value store; version 2's pins are read", async () => {
     const kv = memoryKv();
     const storage = coreStorage(kv);
     expect(await storage.load()).toEqual({});
     await storage.saveCore({ id: "0".repeat(32), name: "x" });
     await storage.saveDocs({ d: { value: 1, version: 1 } });
     expect(await storage.load()).toEqual({ core: { id: "0".repeat(32), name: "x" }, docs: { d: { value: 1, version: 1 } } });
-    const pins = await PinStore.load(kv);
-    await pins.set("h:22", { type: "ssh-ed25519", fingerprint: "SHA256:x" });
-    expect((await PinStore.load(kv)).get("h:22")).toEqual({ type: "ssh-ed25519", fingerprint: "SHA256:x" });
+    expect(await savedPins(kv)).toEqual({});
+    await kv.put("known-hosts", { "h:22": { type: "ssh-ed25519", fingerprint: "SHA256:x" } });
+    expect(await savedPins(kv)).toEqual({ "h:22": { type: "ssh-ed25519", fingerprint: "SHA256:x" } });
+    await kv.put("known-hosts", { "h:22": { type: 1 } });
+    expect(await savedPins(kv)).toEqual({});
   });
 });

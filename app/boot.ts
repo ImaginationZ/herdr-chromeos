@@ -1,14 +1,17 @@
 // The Isolated Web App's entry point. Runs before Doriterm's UI:
 //   1. starts the SSH module (Go in WebAssembly) and makes or loads this
 //      Chromebook's key (app/device-key.ts);
-//   2. starts the in-app core (src/core/) with its saved machines, each line
+//   2. opens the app's home (app/home.ts), where the app's SSH reads
+//      ~/.ssh/config and ~/.ssh/known_hosts as ssh does; the host keys pinned
+//      before (0.3.0's localStorage, the core's store) move to known_hosts once;
+//   3. starts the in-app core (src/core/) with its saved machines, each line
 //      an SSH connection with the device key (app/machine.ts, app/session.ts);
-//      0.3.0's one saved machine and its pinned host key carry over;
-//   3. asks for a machine only when there is none (the first run), and shows
+//      0.3.0's one saved machine carries over;
+//   4. asks for a machine only when there is none (the first run), and shows
 //      a first-use host key or a refused device key when a line meets one;
-//   4. provides window.doriface.openHcLink (patches/0001) so Doriterm's
+//   5. provides window.doriface.openHcLink (patches/0001) so Doriterm's
 //      loopback mode opens hc on the in-app core, and window.doriface.openLink;
-//   5. saves loopback settings and starts Doriterm's own main module.
+//   6. saves loopback settings and starts Doriterm's own main module.
 // Doriterm's code is unchanged apart from patches/; this file is ours.
 
 import { loadSsh } from "../src/ssh/ssh.ts";
@@ -17,10 +20,13 @@ import { directSockets } from "../src/carrier/direct-sockets.ts";
 import { websocketRelay } from "../src/carrier/websocket-relay.ts";
 import { startCore } from "../src/core/index.ts";
 import { deviceKey, type DeviceKey } from "./device-key.ts";
-import { addressOf, configOf, HostKeyChangedError, legacyConfig, legacyPins, SshLines, type MachineConfig } from "./machine.ts";
+import { AppHome, homeReader } from "./home.ts";
+import { KnownHosts } from "./known-hosts.ts";
+import { addressOf, HostKeyChangedError, legacyConfig, legacyPins, SshLines, type MachineConfig } from "./machine.ts";
 import { addMachine, AppCore, call } from "./session.ts";
 import { RELAY_KEY, SetupScreen } from "./setup.ts";
-import { coreKv, coreStorage, PinStore } from "./store.ts";
+import { resolveTarget } from "./ssh-config.ts";
+import { coreKv, coreStorage, homeStore, savedPins } from "./store.ts";
 /** The carriers this build may use, in order of preference (scripts/build-iwa.mjs --carriers). */
 declare const HERDR_CARRIERS: string;
 
@@ -32,6 +38,8 @@ const DORITERM_SETTINGS_KEY = "doriface.connection";
 const CORE_NAME = "chromebook";
 /** Set in the core's store once 0.3.0's saved machine and pins are carried over (or there were none). */
 const MIGRATED = "migrated-from-0.3";
+/** Set in the core's store once the pins (the core's and 0.3.0's) are in ~/.ssh/known_hosts. */
+const PINS_MOVED = "known-hosts-in-home";
 
 function meta(name: string): string {
   const value = document.querySelector(`meta[name="${name}"]`)?.getAttribute("content");
@@ -101,6 +109,7 @@ function describe(config: MachineConfig, e: unknown): string {
 }
 
 interface Ui {
+  home: AppHome;
   screen: SetupScreen;
   device: DeviceKey;
   relay: { relayUrl?: string; relayToken?: string };
@@ -116,7 +125,7 @@ async function firstMachine(app: AppCore, ui: Ui, saved: MachineConfig | undefin
     if (ui.relayBuild) Object.assign(ui.relay, { relayUrl: answer.relayUrl, relayToken: answer.relayToken });
     const status = ui.screen.status(`Connecting to ${addressOf(answer.config)}…`);
     try {
-      await addMachine(app, answer.config);
+      await addMachine(app, answer.config, ui.home);
       return;
     } catch (e) {
       error = describe(answer.config, e);
@@ -141,7 +150,7 @@ function addMachineEntry(app: AppCore, ui: Ui): void {
         saved = answer.config;
         const status = ui.screen.status(`Connecting to ${addressOf(answer.config)}…`);
         try {
-          const name = await addMachine(app, answer.config);
+          const name = await addMachine(app, answer.config, ui.home);
           console.info(`herdr-chromeos: added ${name}`);
           return;
         } catch (e) {
@@ -192,7 +201,7 @@ function watchRefused(app: AppCore, ui: Ui): void {
     try {
       let config: MachineConfig | undefined;
       try {
-        config = configOf(m.target);
+        config = await app.lines.resolve(m.target);
       } catch {
         config = undefined;
       }
@@ -240,16 +249,23 @@ async function main(): Promise<void> {
     const saved = new URLSearchParams(location.search).get("relay") ?? localStorage.getItem(RELAY_KEY);
     if (saved) relay.relayUrl = saved;
   }
-  const ui: Ui = { screen, device, relay, relayBuild };
+  const home = new AppHome(homeStore(), device);
+  const ui: Ui = { home, screen, device, relay, relayBuild };
 
   const store = coreKv();
-  const pins = await PinStore.load(store);
   const migrated = (await store.get(MIGRATED)) === true;
-  if (!migrated) for (const [address, pin] of Object.entries(legacyPins())) if (!pins.get(address)) await pins.set(address, pin);
+  const knownHosts = new KnownHosts(home);
+  if ((await store.get(PINS_MOVED)) !== true) {
+    // The core's pins over 0.3.0's, as version 2 moved them; both stay where they are.
+    const moved = await knownHosts.migrate({ ...legacyPins(), ...(await savedPins(store)) });
+    if (moved) console.info(`herdr-chromeos: ${moved} pinned host keys moved to ~/.ssh/known_hosts`);
+    await store.put(PINS_MOVED, true);
+  }
 
   const lines = new SshLines({
     signer: device,
-    pins,
+    hostKeys: knownHosts,
+    resolve: (target) => resolveTarget(home, target),
     openCarrier: (host, port) => carrier.open(host, port, relay),
     confirm: (config, info) => screen.confirmHostKey(config, info),
   });
@@ -262,7 +278,7 @@ async function main(): Promise<void> {
     if (legacy && !(relayBuild && !relay.relayUrl)) {
       const status = screen.status(`Connecting to ${addressOf(legacy)}…`);
       try {
-        await addMachine(app, legacy);
+        await addMachine(app, legacy, home);
       } catch (e) {
         error = describe(legacy, e);
       } finally {
@@ -277,7 +293,11 @@ async function main(): Promise<void> {
     openHcLink: (signal?: AbortSignal) => app.openHcLink(signal),
     openLink: (href: string) => void window.open(href, "_blank", "noopener,noreferrer"),
   });
-  if (HERDR_CARRIERS.includes("websocket-relay")) Reflect.set(globalThis, "herdrApp", app); // a test build: for the tests
+  if (HERDR_CARRIERS.includes("websocket-relay")) {
+    // A test build: for the tests.
+    Reflect.set(globalThis, "herdrApp", app);
+    Reflect.set(globalThis, "herdrHome", homeReader(home));
+  }
   watchVisibility(app);
   watchRefused(app, ui);
   addMachineEntry(app, ui);

@@ -1,16 +1,21 @@
 // The app's own storage in IndexedDB (database `herdr-chromeos`): the device
-// key (app/device-key.ts, store `keys`) and, from version 2, the in-app
-// core's identity, machines and documents and the pinned host keys (store
-// `core`). An update keeps both stores; a version 1 database, as 0.3.0 left
-// it, gains `core` and keeps its key.
+// key (app/device-key.ts, store `keys`); from version 2, the in-app core's
+// identity, machines and documents (store `core`); from version 3, the files
+// of the app's home (app/home.ts, store `home`, by absolute path). An update
+// only adds stores: a version 1 database, as 0.3.0 left it, gains `core` and
+// `home` and keeps its key; a version 2 one gains `home` and keeps the rest.
+// The pins version 2 kept in `core` (`known-hosts`) are left there, moved
+// into ~/.ssh/known_hosts once (app/boot.ts).
 
 import type { CoreStorage, Saved } from "../src/core/index.ts";
+import type { HomeStore } from "./home.ts";
 import type { Pin } from "./machine.ts";
 
 const DB = "herdr-chromeos";
-const VERSION = 2;
+const VERSION = 3;
 export const KEYS = "keys";
 const CORE = "core";
+export const HOME_STORE = "home";
 
 export function request<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -23,7 +28,7 @@ export function request<T>(r: IDBRequest<T>): Promise<T> {
 export function openDb(factory: IDBFactory = indexedDB): Promise<IDBDatabase> {
   const r = factory.open(DB, VERSION);
   r.onupgradeneeded = () => {
-    for (const name of [KEYS, CORE]) if (!r.result.objectStoreNames.contains(name)) r.result.createObjectStore(name);
+    for (const name of [KEYS, CORE, HOME_STORE]) if (!r.result.objectStoreNames.contains(name)) r.result.createObjectStore(name);
   };
   return request(r);
 }
@@ -79,34 +84,53 @@ export function coreStorage(store: Kv): CoreStorage {
   };
 }
 
-/** Pinned host keys by `host:port`, kept in memory and written through. */
-export class PinStore {
-  #pins: Record<string, Pin>;
-  #saving: Promise<void> = Promise.resolve();
+/** The host keys version 2 pinned by `host:port` in the core's store (`known-hosts`), now only read to move them. */
+export async function savedPins(store: Kv): Promise<Record<string, Pin>> {
+  const raw = await store.get("known-hosts");
+  return isPins(raw) ? { ...raw } : {};
+}
 
-  private constructor(readonly store: Kv, pins: Record<string, Pin>) {
-    this.#pins = pins;
-  }
-
-  static async load(store: Kv): Promise<PinStore> {
-    const raw = await store.get("known-hosts");
-    return new PinStore(store, isPins(raw) ? { ...raw } : {});
-  }
-
-  get(address: string): Pin | undefined {
-    return this.#pins[address];
-  }
-
-  all(): Record<string, Pin> {
-    return { ...this.#pins };
-  }
-
-  set(address: string, pin: Pin): Promise<void> {
-    this.#pins = { ...this.#pins, [address]: { type: pin.type, fingerprint: pin.fingerprint } };
-    const snapshot = this.#pins;
-    this.#saving = this.#saving.then(() => this.store.put("known-hosts", snapshot));
-    return this.#saving;
-  }
+/** The home's files in IndexedDB; a compare-and-swap is one readwrite transaction. */
+export function homeStore(factory: IDBFactory = indexedDB): HomeStore {
+  const run = async <T>(mode: IDBTransactionMode, body: (s: IDBObjectStore) => Promise<T>): Promise<T> => {
+    const db = await openDb(factory);
+    try {
+      const tx = db.transaction(HOME_STORE, mode);
+      const done = new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = tx.onabort = () => reject(tx.error);
+      });
+      const result = await body(tx.objectStore(HOME_STORE));
+      await done;
+      return result;
+    } finally {
+      db.close();
+    }
+  };
+  return {
+    get: (path) =>
+      run("readonly", async (s) => {
+        const v: unknown = await request(s.get(path));
+        return typeof v === "string" ? v : undefined;
+      }),
+    paths: () => run("readonly", async (s) => (await request(s.getAllKeys())).map(String)),
+    swap: (path, expected, text) =>
+      run(
+        "readwrite",
+        (s) =>
+          // The put is made in the get's success callback, while the transaction is still active.
+          new Promise<boolean>((resolve, reject) => {
+            const r = s.get(path);
+            r.onerror = () => reject(r.error);
+            r.onsuccess = () => {
+              const now = typeof r.result === "string" ? r.result : undefined;
+              if (now !== expected) return resolve(false);
+              s.put(text, path);
+              resolve(true);
+            };
+          }),
+      ),
+  };
 }
 
 export function isPins(v: unknown): v is Record<string, Pin> {

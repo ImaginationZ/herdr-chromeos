@@ -15,7 +15,9 @@
 
 import type { ByteLink } from "../src/core/link.ts";
 import type { InAppCore } from "../src/core/index.ts";
+import type { AppHome } from "./home.ts";
 import { targetOf, type MachineConfig, type SshLines } from "./machine.ts";
+import { addHost } from "./ssh-config.ts";
 
 /** How long a new link waits for machines still connecting: within Doriterm's 10 s attempt. */
 export const SETTLE_MS = 6_000;
@@ -186,18 +188,34 @@ export async function call(core: InAppCore, method: string, params: Record<strin
   }
 }
 
-/** What the app does with a machine: connect once with the SSH key and pin, then add it to the core. */
-export async function addMachine(app: AppCore, config: MachineConfig): Promise<string> {
-  await app.lines.check(config);
+/**
+ * What the app does with a typed `user@host:port`: with the app's home, a
+ * `Host` for it in `~/.ssh/config` (app/ssh-config.ts, addHost), and the
+ * machine added by that alias under the same name, as a Host picked from the
+ * list is added; without one (tests), by `ssh://user@host:port`. It connects
+ * once first, so the host key question and a refused key come before
+ * `machine.add`. Resolves the machine's name.
+ */
+export async function addMachine(app: AppCore, config: MachineConfig, home?: AppHome): Promise<string> {
+  const core = app.core.core;
+  let target = targetOf(config);
+  let name: string | undefined;
+  if (home) {
+    // A name is taken when the core has it for another machine, or for itself.
+    const taken = (n: string) => n === core.info.name || n === core.info.id || core.machines.some((m) => m.name === n && m.target !== n);
+    target = name = await addHost(home, config, taken);
+  }
+  await app.lines.check(await app.lines.resolve(target));
+  // Added already by that alias: hc's name check would come before its already_added.
+  const known = core.machines.find((m) => m.target === target);
+  if (known) return known.name;
   try {
-    const added = await call(app.core, "machine.add", { target: targetOf(config) });
+    const added = await call(app.core, "machine.add", { target, ...(name ? { name } : {}) });
     return String(added.name);
   } catch (e) {
     if (e instanceof CoreError && e.kind === "already_added") {
-      const target = targetOf(config);
-      return app.core.core.machines.find((m) => m.target === target)?.name ?? config.host;
+      return core.machines.find((m) => m.target === target)?.name ?? name ?? config.host;
     }
     throw e;
   }
 }
-
