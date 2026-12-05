@@ -59,6 +59,11 @@ export interface Rig {
   unstall(): void;
   /** Ends every open socket at once: the network changed. */
   dropAll(): void;
+  /**
+   * While on, new sockets fail to open (no network yet, as just after a wake); open ones are untouched. With
+   * `hang`, an opening gets no answer at all until it is off (a connect into a VPN not up yet), and then fails.
+   */
+  offline(on: boolean, hang?: boolean): void;
   /** A connection of the test's own to the same isolated core (or to another testsshd's). */
   fixture(f?: Fixture): Promise<{ hc: HcConnection; close(): void }>;
   stop(): Promise<void>;
@@ -71,12 +76,20 @@ export async function startRig(opts: { headed?: boolean; args?: string[] } = {})
     throw new Error("dist/iwa is not a test build: run `node scripts/build-iwa.mjs --test` first");
   const traffic: Traffic = { up: 0, down: 0, messagesUp: 0, messagesDown: 0, sockets: 0, open: 0 };
   const sockets = new Set<{ data: Socket; close(code?: number): void }>();
+  let offline: boolean | "hang" = false;
+  const hung: Array<() => void> = [];
   const server = Bun.serve<Socket>({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req, srv) {
       const url = new URL(req.url);
       if (url.pathname === "/__bridge") {
+        if (offline === "hang") {
+          // No answer until the network is back; by then the connect has long timed out: it fails.
+          await new Promise<void>((r) => hung.push(r));
+          return new Response("offline", { status: 503 });
+        }
+        if (offline) return new Response("offline", { status: 503 });
         const to = url.searchParams.get("to") ?? "";
         if (!/^127\.0\.0\.1:\d+$/.test(to)) return new Response("loopback only", { status: 403 });
         const asked = req.headers.get("sec-websocket-protocol") ?? "";
@@ -168,6 +181,10 @@ export async function startRig(opts: { headed?: boolean; args?: string[] } = {})
         }
         ws.data.heldDown = ws.data.heldUp = undefined;
       }
+    },
+    offline(on, hang = false) {
+      offline = on ? (hang ? "hang" : true) : false;
+      if (!on) for (const r of hung.splice(0)) r();
     },
     dropAll() {
       for (const ws of sockets) {
