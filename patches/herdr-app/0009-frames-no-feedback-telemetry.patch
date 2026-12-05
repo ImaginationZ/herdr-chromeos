@@ -15,7 +15,7 @@ feedback" lines. Nothing else changes.
  ];
  
  const LOOKS = { main: "Herdr", terminals: "Terminals", win98: "Herdr 98" };
-@@ -1262,9 +1261,7 @@
+@@ -1264,9 +1263,7 @@
          .border_r(1)
          .border_color(t.border)
          .overflow_y_scrollbar()

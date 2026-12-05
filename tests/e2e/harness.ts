@@ -284,17 +284,41 @@ export async function closeMachineAdd(page: Page): Promise<void> {
   await dialog.waitFor({ state: "detached", timeout: STEP });
 }
 
+/** herdr-app's welcome window (defaults/frame/welcome). */
+export const welcome = (page: Page) => page.locator('[data-gk-id="welcome"]');
+
+/** The welcome, if it opens at start (a first install): skipped with its ×. Resolves whether it was open. */
+export async function skipWelcome(page: Page, wait = 3000): Promise<boolean> {
+  const open = await welcome(page).waitFor({ timeout: wait }).then(() => true, () => false);
+  if (!open) return false;
+  await page.locator('[data-gk-id="w-close"]').click();
+  await welcome(page).waitFor({ state: "detached", timeout: STEP });
+  return true;
+}
+
 /**
- * The first run: the app opens with Add machine, `f`'s machine is added
- * through it (the host key trusted, the device key authorized from the
- * refused card), and the window then shows `terminalName`.
+ * The first run: the app opens herdr-app's welcome, as herdr-app does on a
+ * first install; its second page's Add a machine opens Add machine, where
+ * `f`'s machine is added (the host key trusted, the device key authorized
+ * from the refused card); the welcome lists it, is closed, and the window
+ * then shows `terminalName`.
  */
-export async function openApp(rig: Rig, page: Page, terminalName: string, query = "", seen?: (card: "add-machine" | "host-key" | "refused") => Promise<unknown>): Promise<Added> {
+export async function openApp(rig: Rig, page: Page, terminalName: string, query = "", seen?: (card: "welcome" | "welcome-machines" | "add-machine" | "host-key" | "refused") => Promise<unknown>): Promise<Added> {
   await load(rig, page, query);
+  await welcome(page).waitFor({ timeout: STEP });
+  await seen?.("welcome");
+  await page.locator('[data-gk-id="w-next"]').click();
+  await page.locator('[data-gk-id="w-add-machine"]').waitFor({ timeout: STEP });
+  await page.locator('[data-gk-id="w-add-machine"]').click();
   await machineAdd(page).waitFor({ timeout: STEP });
   await seen?.("add-machine");
   const added = await addMachine(page, rig.sshd, { expectHostKey: true, seen });
   await closeMachineAdd(page);
+  // The welcome's page 2 lists the machine within its 3 s refresh.
+  await welcome(page).getByText(terminalName, { exact: true }).first().waitFor({ timeout: STEP });
+  await seen?.("welcome-machines");
+  await page.locator('[data-gk-id="w-close"]').click();
+  await welcome(page).waitFor({ state: "detached", timeout: STEP });
   await page.getByText(terminalName, { exact: false }).first().waitFor({ timeout: STEP });
   return added;
 }
@@ -302,8 +326,9 @@ export async function openApp(rig: Rig, page: Page, terminalName: string, query 
 /** Counts, per page load, each question the app's SSH asks and each time Add machine opens, so a test can show none did. */
 export async function watchQuestions(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const counts = { hostKey: 0, refused: 0, machineAdd: 0 };
+    const counts = { hostKey: 0, refused: 0, machineAdd: 0, welcome: 0 };
     let shown = false;
+    let welcomed = false;
     Reflect.set(window, "herdrAsked", counts);
     new MutationObserver((records) => {
       for (const r of records)
@@ -318,13 +343,16 @@ export async function watchQuestions(page: Page): Promise<void> {
       const open = document.querySelector("[data-gk-id='machine-add']") !== null;
       if (open && !shown) counts.machineAdd++;
       shown = open;
+      const w = document.querySelector("[data-gk-id='welcome']") !== null;
+      if (w && !welcomed) counts.welcome++;
+      welcomed = w;
     }).observe(document, { childList: true, subtree: true });
   });
 }
 
-/** What the page asked since it loaded: host keys, refused keys, and Add machine opened. */
-export const asked = (page: Page): Promise<{ hostKey: number; refused: number; machineAdd: number }> =>
-  page.evaluate(() => Reflect.get(window, "herdrAsked") as { hostKey: number; refused: number; machineAdd: number });
+/** What the page asked since it loaded: host keys, refused keys, Add machine and the welcome opened. */
+export const asked = (page: Page): Promise<{ hostKey: number; refused: number; machineAdd: number; welcome: number }> =>
+  page.evaluate(() => Reflect.get(window, "herdrAsked") as { hostKey: number; refused: number; machineAdd: number; welcome: number });
 
 /** The window's terminal views: address, the grid shown, size control, whether it leads. */
 export function views(page: Page): Promise<Array<{ address: string; cols: number; rows: number; sizeControl: boolean; leads: boolean | null; shown: boolean }>> {
