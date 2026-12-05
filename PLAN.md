@@ -118,7 +118,7 @@ Report the results to the owner, and ask before building M2.
 ### M3: two targets and an update
 - **Add the dev machine.** Direct Sockets use ChromeOS's network, and the app adds
   no network of its own: it assumes ChromeOS's owner tier VPN is always on
-  (the owner, 2026-12-03). That VPN reaches `server.homelab.internal:22`
+  (the owner, 2026-12-03). That VPN reaches server's port 22 by its name there
   (read from the dev machine 2026-12-03: the name resolves, sshd answers;
   notes `hosts/chromebook/STATE.md`, layer 0). Still needed: the app's
   device key on the dev machine, its line limited to `hc connect` and to the

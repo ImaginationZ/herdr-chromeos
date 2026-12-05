@@ -69,7 +69,7 @@ network change (M3).
 
 the dev machine over ChromeOS's owner tier VPN, with the device key (DESIGN.md,
 *Credentials*), with the owner, 2026-12-03: the app (0.2.0) on the
-HP Chromebook connected to `server.homelab.internal:22` as `user` over
+HP Chromebook connected to the dev machine's port 22, by its name on that VPN, as `user` over
 Direct Sockets; the app adds no network of its own. Its line on the dev machine's
 `authorized_keys` is notes's (`hosts/server/STATE.md`).
 
