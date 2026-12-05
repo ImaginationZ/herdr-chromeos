@@ -234,7 +234,7 @@ export interface Added {
  * again. Opens Add machine from the sidebar's machine menu when it is not
  * open. Resolves once the dialog shows the machine added.
  */
-export async function addMachine(page: Page, f: Fixture, opts: { expectHostKey?: boolean; authorize?: boolean } = {}): Promise<Added> {
+export async function addMachine(page: Page, f: Fixture, opts: { expectHostKey?: boolean; authorize?: boolean; seen?: (card: "host-key" | "refused") => Promise<unknown> } = {}): Promise<Added> {
   const dialog = machineAdd(page);
   if (!(await dialog.isVisible())) {
     await page.evaluate(() => (Reflect.get(window, "herdrWindow") as { openMachineAdd(): void }).openMachineAdd());
@@ -254,6 +254,7 @@ export async function addMachine(page: Page, f: Fixture, opts: { expectHostKey?:
       const shown = (await hostKeyCard(page).locator("code").first().textContent()) ?? "";
       if (!shown.includes(f.fingerprint)) throw new Error(`fingerprint shown ${shown}, expected ${f.fingerprint}`);
       out.fingerprint = f.fingerprint;
+      await opts.seen?.("host-key");
       await hostKeyCard(page).getByRole("button", { name: "Trust this key" }).click();
       continue;
     }
@@ -261,6 +262,7 @@ export async function addMachine(page: Page, f: Fixture, opts: { expectHostKey?:
       const line = (await refusedCard(page).locator("code.line").textContent())?.trim() ?? "";
       if (!/^ssh-ed25519 \S+ herdr-chromeos$/.test(line)) throw new Error(`the refused card shows no device key line: ${line}`);
       out.line = line;
+      await opts.seen?.("refused");
       if (opts.authorize === false) return out;
       await appendFile(f.authorizedKeys, line + "\n");
       await refusedCard(page).getByRole("button", { name: "Try again" }).click();
@@ -287,10 +289,11 @@ export async function closeMachineAdd(page: Page): Promise<void> {
  * through it (the host key trusted, the device key authorized from the
  * refused card), and the window then shows `terminalName`.
  */
-export async function openApp(rig: Rig, page: Page, terminalName: string, query = ""): Promise<Added> {
+export async function openApp(rig: Rig, page: Page, terminalName: string, query = "", seen?: (card: "add-machine" | "host-key" | "refused") => Promise<unknown>): Promise<Added> {
   await load(rig, page, query);
   await machineAdd(page).waitFor({ timeout: STEP });
-  const added = await addMachine(page, rig.sshd, { expectHostKey: true });
+  await seen?.("add-machine");
+  const added = await addMachine(page, rig.sshd, { expectHostKey: true, seen });
   await closeMachineAdd(page);
   await page.getByText(terminalName, { exact: false }).first().waitFor({ timeout: STEP });
   return added;
