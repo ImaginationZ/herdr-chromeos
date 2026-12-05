@@ -7,11 +7,12 @@
 // read from the page where the machine refused it, appended to testsshd's
 // authorized_keys.
 //
-// Steps: the first run, through herdr-app's Add machine (its host key asked
+// Steps: the first run, through herdr-app's welcome and Add machine (its host key asked
 // in the page and written to ~/.ssh/known_hosts, a Host written to
 // ~/.ssh/config, the refused key's line and Try again), and a space with a
 // shell there; a relaunch with no question; a second machine from the
-// sidebar's Add machine, each terminal on its own machine; both connections
+// sidebar's Add machine, each terminal on its own machine; Settings' machines,
+// its ~/.ssh/config editor and a live font size; both connections
 // let go while hidden and back when shown; a machine that stops accepting
 // the key (the sidebar's line and Try again, deviation 3); an update from
 // 0.3.0's saved data (one machine and its pin in localStorage, the key in
@@ -28,7 +29,7 @@ import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "playwright";
 import { root, startTestSshd, splitAddress, type Fixture } from "../support.ts";
-import { addMachine, asked, closeMachineAdd, knownName, load, log, machineAdd, openApp, savedCore, screenShows, setHidden, spaceOn, startRig, STEP, typeIn, views, watch } from "./harness.ts";
+import { addMachine, asked, closeMachineAdd, knownName, load, log, machineAdd, openApp, savedCore, screenShows, setHidden, skipWelcome, spaceOn, startRig, STEP, typeIn, views, watch } from "./harness.ts";
 
 const argv = process.argv.slice(2);
 const shots = argv.includes("--shots") ? argv[argv.indexOf("--shots") + 1]! : join(root, "dist/e2e-shots");
@@ -77,9 +78,24 @@ async function newSshd(line?: string): Promise<Fixture> {
   return f;
 }
 
-const noQuestions = async (page: Page, when: string) => {
+const noQuestions = async (page: Page, when: string, welcomed = 0) => {
   const a = await asked(page);
-  if (a.hostKey || a.refused || a.machineAdd) problems.push(`${when}: asked ${JSON.stringify(a)}, want nothing`);
+  if (a.hostKey || a.refused || a.machineAdd || a.welcome !== welcomed) problems.push(`${when}: asked ${JSON.stringify(a)}, want nothing${welcomed ? " but the welcome" : ""}`);
+};
+
+/** Settings, from the sidebar's gear (herdr-app's `app.settings`), on its Machines section. */
+async function settingsMachines(page: Page): Promise<ReturnType<Page["locator"]>> {
+  await page.locator('[data-gk-id="sheet-settings"]').click();
+  const s = page.locator('[data-gk-id="settings"]');
+  await s.waitFor({ timeout: STEP });
+  await page.locator('[data-gk-id="st-s-machines"]').click();
+  await page.locator('[data-gk-id="st-ssh-edit"]').waitFor({ timeout: STEP });
+  return s;
+}
+
+const closeSettings = async (page: Page) => {
+  await page.keyboard.press("Escape");
+  await page.locator('[data-gk-id="settings"]').waitFor({ state: "detached", timeout: STEP });
 };
 
 /** An Ed25519 key as 0.3.0 and version 2 made it, in IndexedDB; resolves its authorized_keys line. */
@@ -97,11 +113,12 @@ try {
   const [h1, p1] = splitAddress(rig.sshd.address);
   const m1 = h1!;
 
-  // 1. The first run: Add machine opens; the typed target asks the host key, then shows the refused key's line; Try again adds it.
+  // 1. The first run: the welcome opens, as herdr-app's on a first install; its Add a machine opens Add machine, where the typed
+  //    target asks the host key, then shows the refused key's line; Try again adds it, and the welcome lists it.
   const first = await openApp(rig, page, m1, "", (card) => shot(page, `1-first-run-${card}`));
   if (!first.line) problems.push("the first run did not show the device key's line where the machine refused it");
   const a1 = await asked(page);
-  if (a1.machineAdd !== 1 || a1.hostKey !== 1 || a1.refused !== 1) problems.push(`the first run asked ${JSON.stringify(a1)}`);
+  if (a1.welcome !== 1 || a1.machineAdd !== 1 || a1.hostKey !== 1 || a1.refused !== 1) problems.push(`the first run asked ${JSON.stringify(a1)}`);
   let saved = await savedCore(page);
   if (!new RegExp(`^\\[${h1!.replace(/\./g, "\\.")}\\]:${p1} ssh-ed25519 AAAA\\S+$`, "m").test(saved.knownHosts)) problems.push(`known_hosts after the first run: ${saved.knownHosts}`);
   if (saved.config !== `Host ${h1}\n  HostName ${h1}\n  User tester\n  Port ${p1}\n`) problems.push(`~/.ssh/config after the first run: ${JSON.stringify(saved.config)}`);
@@ -115,7 +132,7 @@ try {
   if (files.writes !== "undefined") problems.push("the home's reader can write");
   await echoOn(page, m1, rig.sshd);
   await shot(page, "1-first-run");
-  step("first run: Add machine, the host key asked once and in known_hosts, a Host written, the refused key's line and Try again, a shell there");
+  step("first run: the welcome, its Add a machine, the host key asked once and in known_hosts, a Host written, the refused key's line and Try again, a shell there");
 
   // 2. A relaunch: nothing asked, the same key (the only one authorized), the space again.
   const line = first.line!;
@@ -150,6 +167,36 @@ try {
   await shot(page, "3-two-machines");
   step(`two machines: ${saved.machines.map((m) => m.name).join(", ")}, each a Host, each shell on its own machine`);
 
+  // 3b. Settings > Machines (herdr-app's frame): both machines, and the app home's ~/.ssh/config edited (deviation 4).
+  {
+    const s = await settingsMachines(page);
+    for (const m of [m1, m2]) await page.locator(`[data-gk-id="st-m-rename-${m}"]`).waitFor({ timeout: STEP }).catch(() => problems.push(`Settings does not list ${m}`));
+    if (!(await s.innerText()).includes("2 Hosts. Add machine lists them.")) problems.push("Settings does not count the two Hosts of ~/.ssh/config");
+    if (/this computer/i.test(await s.innerText())) problems.push("Settings names this computer");
+    await shot(page, "3b-settings-machines");
+    await page.locator('[data-gk-id="st-ssh-edit"]').click();
+    const area = page.locator('[data-gk-id="st-ssh-input"] textarea');
+    await area.waitFor({ timeout: STEP });
+    const before = await area.inputValue();
+    if (before !== saved.config) problems.push(`Settings' editor holds ${JSON.stringify(before)}, the file ${JSON.stringify(saved.config)}`);
+    await area.fill(`${before}\n# Edited in Settings\n`);
+    await page.locator('[data-gk-id="st-ssh-save"]').click();
+    await s.getByText("Saved.", { exact: true }).waitFor({ timeout: STEP }).catch(() => problems.push("Settings did not save ~/.ssh/config"));
+    if ((await savedCore(page)).config !== `${before}\n# Edited in Settings\n`) problems.push("~/.ssh/config does not hold Settings' edit");
+    await shot(page, "3b-settings-ssh-config");
+    await closeSettings(page);
+    // Settings > Look: a font size written to settings.json takes effect in the open terminal.
+    await page.locator('[data-gk-id="sheet-settings"]').click();
+    await page.locator('[data-gk-id="st-font_size-plus"]').click();
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".herdr-terminal")!).getPropertyValue("--term-font-size").trim() === "15px", null, { timeout: STEP })
+      .catch(() => problems.push("the terminal did not take Settings' font size"));
+    await shot(page, "3b-settings-look");
+    await page.locator('[data-gk-id="st-font_size-minus"]').click();
+    await closeSettings(page);
+    await echoOn(page, m1, rig.sshd);
+    step("Settings: both machines listed, ~/.ssh/config edited and saved in the app's home, the font size live in the terminal");
+  }
+
   // 4. Hidden for long: both machines' connections are let go, and come back when shown.
   await page.goto(`${rig.origin}/?relay=${encodeURIComponent(rig.relayUrl)}&hiddenReleaseMs=1500`);
   await page.waitForSelector("body[data-ready]", { timeout: STEP });
@@ -178,6 +225,14 @@ try {
   if (!(await page.getByText(line.split(" ")[1]!.slice(0, 20), { exact: false }).count())) problems.push("the sidebar does not show the device key's line");
   await noQuestions(page, "a refused key at relaunch");
   await shot(page, "5-refused-sidebar");
+  // Settings > Machines says the same, with the line and Try again (patch 0006).
+  {
+    const s = await settingsMachines(page);
+    await page.locator(`[data-gk-id="st-m-login-retry-${m2}"]`).waitFor({ timeout: STEP }).catch(() => problems.push("Settings has no Try again for the refusing machine"));
+    if (!(await s.innerText()).includes(line.split(" ")[1]!.slice(0, 20))) problems.push("Settings does not show the device key's line");
+    await shot(page, "5-refused-settings");
+    await closeSettings(page);
+  }
   await writeFile(f2.authorizedKeys, keys2);
   await retry.click();
   await echoOn(page, m2, f2);
@@ -213,8 +268,10 @@ try {
   ) as string;
   await appendFile(f3.authorizedKeys, `${oldLine}\n`);
   await load(rig, old);
+  // 0.3.0 had no welcome: herdr-app's first install (no frame.welcomed) shows it once.
+  if (!(await skipWelcome(old, STEP))) problems.push("the update from 0.3.0 did not show the welcome once");
   await echoOn(old, h3!, f3);
-  await noQuestions(old, "the update from 0.3.0");
+  await noQuestions(old, "the update from 0.3.0", 1);
   const migrated = await savedCore(old);
   if (migrated.version !== 3 || !migrated.key) problems.push(`after the update: database version ${migrated.version}, key kept ${migrated.key}`);
   if (migrated.machines.length !== 1 || migrated.machines[0]?.target !== h3) problems.push(`after the update the machines are ${JSON.stringify(migrated.machines)}`);
@@ -228,7 +285,7 @@ try {
   await echoOn(old, h3!, f3);
   await noQuestions(old, "a relaunch after the update");
   if ((await savedCore(old)).machines.length !== 1) problems.push("a relaunch after the update added the machine again");
-  step("update from 0.3.0: the machine (now a Host), its pin (now in known_hosts) and the key carried over, nothing asked");
+  step("update from 0.3.0: the welcome once, the machine (now a Host), its pin (now in known_hosts) and the key carried over, nothing asked");
   await context.close();
 
   // 7. An update from version 2 (fbd586f): the core's machines and pins in IndexedDB v2, no ~/.ssh yet.
@@ -266,8 +323,9 @@ try {
   ) as string;
   await appendFile(f4.authorizedKeys, `${midLine}\n`);
   await load(rig, mid);
+  if (!(await skipWelcome(mid, STEP))) problems.push("the update from version 2 did not show the welcome once");
   await echoOn(mid, "e2e-v2-box", f4);
-  await noQuestions(mid, "the update from version 2");
+  await noQuestions(mid, "the update from version 2", 1);
   const fromV2 = await savedCore(mid);
   if (fromV2.version !== 3 || !fromV2.key) problems.push(`after the update from version 2: database version ${fromV2.version}, key kept ${fromV2.key}`);
   if (fromV2.machines.length !== 1 || fromV2.machines[0]?.target !== `ssh://tester@${f4.address}`) problems.push(`after the update from version 2 the machines are ${JSON.stringify(fromV2.machines)}`);
@@ -279,7 +337,7 @@ try {
   await echoOn(mid, "e2e-v2-box", f4);
   await noQuestions(mid, "a relaunch after the update from version 2");
   if ((await savedCore(mid)).knownHosts !== fromV2.knownHosts) problems.push("a relaunch after the update from version 2 changed known_hosts");
-  step("update from version 2 (fbd586f): the machine, its pin (now in known_hosts) and the key carried over, nothing asked");
+  step("update from version 2 (fbd586f): the welcome once, the machine, its pin (now in known_hosts) and the key carried over, nothing asked");
   await v2.close();
 
   // 8. Two screens on one terminal: two app windows (two contexts, each its own device key and in-app core) on f5's shell.
@@ -290,6 +348,10 @@ try {
     const p = await ctx.newPage();
     watch(p, problems);
     await load(rig, p);
+    // The welcome, skipped; Add machine from the sidebar's machine menu.
+    await skipWelcome(p, STEP);
+    await p.locator('[data-gk-id="sheet-machines"]').click();
+    await p.getByText("Add machine", { exact: true }).first().click();
     await machineAdd(p).waitFor({ timeout: STEP });
     await addMachine(p, f5);
     await closeMachineAdd(p);

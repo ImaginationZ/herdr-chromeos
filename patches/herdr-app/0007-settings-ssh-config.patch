@@ -36,7 +36,7 @@ else changes.
      try {
        const r = await hc(["machine", "ls", "--json"]);
        if (r.code !== 0) throw new Error(r.stderr || r.stdout || "Couldn't read machines.");
-@@ -928,6 +931,78 @@
+@@ -928,6 +931,80 @@
        );
    }
  
@@ -69,7 +69,9 @@ else changes.
 +
 +  sshConfig(t) {
 +    const s = this.ssh;
-+    const mono = (text) => div().font_family(DEFAULT_FONT).text_size(12).line_height("17px").text_color(t.muted).child(text || " ");
++    // A line as it is in the file: its indent kept.
++    const mono = (text) => div().font_family(DEFAULT_FONT).text_size(12).line_height("17px").text_color(t.muted)
++      .child(text.replace(/^[ \t]+/, (lead) => "\u00a0".repeat(lead.replace(/\t/g, "  ").length)) || " ");
 +    const hosts = (s.raw ?? "").split("\n").filter((l) => /^\s*Host\s/i.test(l)).length;
 +    const about = s.raw === null || !s.raw.trim()
 +      ? "Empty. Add machine writes a Host here for a machine you type in."
@@ -115,7 +117,7 @@ else changes.
    machines(t) {
      const version = updates().core.version;
      const activeWsl = settings()?.wsl ?? null;
-@@ -967,7 +1042,9 @@
+@@ -967,7 +1044,9 @@
        .when(Boolean(this.machineError), (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.machineError)))
        .when(Boolean(this.machineNotice), (el) => el.child(div().text_size(12).text_color(t.ansi2).child(this.machineNotice)))
        .child(h_flex().child(this.button(t, "st-m-add", "Add a machine", () => run("mod.open", { name: "machine-add" }))));
