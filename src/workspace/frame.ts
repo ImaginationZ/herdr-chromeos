@@ -174,6 +174,15 @@ export class Workspace {
     this.schedule();
   }
 
+  /**
+   * The core lists `address` as running (window.rs `tend_terminals`): its
+   * views that lost their stream, or whose attach failed while the core or
+   * the machine's line was down, attach again (terminal.rs `reattach_if_needed`).
+   */
+  terminalRunning(address: string): void {
+    for (const t of this.terminals.values()) if (t.address === address) t.reattachIfNeeded();
+  }
+
   /** Holds typing while the connection is checked (wake, a network change), or lets it go. */
   hold(on: boolean): void {
     this.#holding = on;
@@ -207,6 +216,7 @@ export class Workspace {
       background: t.background ?? "#000000",
       cursor: t.cursor ?? t.foreground ?? "#ffffff",
       selection: t.selection ?? "#444444",
+      raised: t.raised,
       palette: Array.from({ length: 16 }, (_, i) => t[`ansi${i}`] ?? "#888888"),
       fontFamily: s.font_family ?? "JetBrains Mono",
       fontSize: s.font_size ?? 14,
@@ -451,7 +461,8 @@ export class Workspace {
       const overlay = prefix.startsWith("o:");
       const address = overlay ? content.terminal : (this.address(n.id) ?? content.terminal);
       const key = overlay ? `ov${prefix}${address}` : address;
-      setChildren(holder, [this.terminal(key, address, overlay ? null : n.id).element]);
+      const t = this.terminal(key, address, overlay ? null : n.id);
+      setChildren(holder, [t.element, t.notice]);
       return holder;
     }
     if (typeof content.mod === "string") return this.slot(prefix.startsWith("o:") ? n.id : n.id, content.mod, content.props ?? null);

@@ -150,6 +150,50 @@ unproven and replace it at once; input still arrives once. A real suspend
 does not run those clocks, so a short real sleep should keep its socket.
 Check it on the Dragonfly (*Owner checks*, 4).
 
+### Back before the network
+
+`bun tests/e2e/away.ts` checks that the shown terminal shows live output
+again after each way of being away: the window hidden past the release,
+the page frozen (with the socket alive, silently dead, or closed), a
+silently dead connection while visible, and a 70 s stall. In three of the
+cases the network is not back yet when the window wakes: new connections
+are refused for a few seconds, or get no answer at all for 25 s (a VPN
+that is not up yet).
+
+Before 2026-12-05 the window's connection to the core came back first in
+those cases. Each view's reattach then failed with `unavailable` (the
+machine's line was still down), the screen stayed blank, and nothing
+attached it again, so only a restart brought it back. As in herdr-app, a
+view whose stream was lost, or whose attach failed for a connection
+problem, now shows `[reconnecting to core…]` and attaches again on the
+first tick that the core lists its terminal as running (terminal.rs
+`reattach_if_needed`). A TCP connect that gets no answer gives up after
+20 s (`CONNECT_TIMEOUT_MS`, `app/machine.ts`), so the next dial starts a
+new one. Before that limit, every dial of the machine joined the first
+connect, which could wait for minutes.
+
+Measured 2026-12-05 in `devbox`: the time to live output from waking,
+or, where the network is late, from its return. Before is the build
+without these changes (`37cc8c7`); "never" means nothing within 90 s,
+with the view blank and its machine's line up again.
+
+| Case | Before | After |
+| :--- | :--- | :--- |
+| Hidden past the release | 0.8-1.8 s | 0.8-1.8 s |
+| The same, connections refused for 3 s | never | 1.3 s |
+| The same, connects unanswered for 25 s | never | 2.1 s |
+| Frozen 5 s | 1.0 s | 1.0 s |
+| Frozen 20 s, the socket silently dead | 1.0 s | 1.0 s |
+| The same, connections refused for 8 s | never | 8.2 s |
+| Frozen, the network changed, connections refused for 3 s | never | 1.5 s |
+| Visible, the socket silently dead | 45 s | 44 s |
+| Visible, a 70 s stall | 1.6 s | 0.8 s |
+
+After a longer outage the machine's line comes back at its next redial,
+which backs off as hc's does (0.25 s, doubling, at most 30 s;
+docs/in-app-core.md), hence the 8 s case. The silently dead socket is
+found by hc's heartbeat timeout (45 s).
+
 Timers count no suspended time (Chrome's clock pauses while the Chromebook
 sleeps), so a sleep does not run down the 10-minute release.
 
