@@ -118,7 +118,7 @@ Report the results to the owner, and ask before building M2.
 ### M3: two targets and an update
 - **Add `devbox`.** Direct Sockets use ChromeOS's network, and the app adds
   no network of its own: it assumes ChromeOS's owner tier VPN is always on
-  (the owner, 2026-12-03). That VPN reaches `devbox.zenhome.internal:22`
+  (the owner, 2026-12-03). That VPN reaches devbox's port 22 by its name there
   (read from `crosbox` 2026-12-03: the name resolves, sshd answers;
   fleet `hosts/dragonfly/STATE.md`, layer 0). Still needed: the app's
   device key on `devbox`, its line limited to `hc connect` and to the

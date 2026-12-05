@@ -69,7 +69,7 @@ network change (M3).
 
 `devbox` over ChromeOS's owner tier VPN, with the device key (DESIGN.md,
 *Credentials*), with the owner, 2026-12-03: the app (0.2.0) on the
-Dragonfly connected to `devbox.zenhome.internal:22` as `zenghuang` over
+Dragonfly connected to devbox's port 22, by its name on that VPN, as `zenghuang` over
 Direct Sockets; the app adds no network of its own. Its line in devbox's
 `authorized_keys` is fleet's (`hosts/devbox/STATE.md`).
 
