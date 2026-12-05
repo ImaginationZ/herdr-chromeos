@@ -227,3 +227,52 @@ to `known_hosts`. If the machine cannot be reached on that first launch,
 its `Host` is written all the same and Add machine opens with it in its
 list, so one click adds it once it answers. **On a first run** Add machine opens at
 start; herdr-app opens its welcome frame there, which is not ported.
+
+### Step 5: Settings, the palette, the welcome and What's new
+
+Automated, 2026-12-05, in `devbox` (branch `herdr-settings`, not yet
+installed on the Dragonfly). herdr-app's own frames run in the window on
+`src/kit/` over the herdr module, with patches 0004 to 0010
+(docs/herdr-parity.md, *Mod patches*).
+
+- `bun run test`: 230 tests in 20 files pass.
+  `tests/workspace/patches.test.ts`: patches 0004 to 0010 apply to the copy
+  and make their changes.
+- `bun test tests/kit tests/herdr tests/workspace`: 123 tests in 10 files
+  pass. `tests/herdr/e2e.test.ts` adds eight on a third screen over the
+  in-app core with two machines: the welcome on a first install (its four
+  pages, no This computer, no feedback line or Herdr 98 card, Ctrl ⇧ P, the
+  header drags it, Escape records `skipped`, the next start opens nothing,
+  `update-notes.json`); Settings as herdr-app's dialog (880 wide), its
+  sections Look, Machines, Alerts and Updates (no Privacy, no Send feedback,
+  no herdr-core group, Herdr 0.3.0 and What's new); Look's zoom (the layers
+  drawn at 110%), the font list (Geist, Geist Mono, JetBrains Mono,
+  monospace), a font, its size and the appearance, each in `settings.json`
+  and applied at once, then back; a machine renamed and removed over the
+  in-app core; `~/.ssh/config` edited, refused when it changed meanwhile
+  (the draft kept), reloaded and saved; the palette (no feedback, updater
+  or quit commands; Enter runs Settings); What's new with 0.3.0's notes.
+- `node scripts/csp-check.mjs dist/iwa`: no findings.
+- `bun tests/e2e/iwa.ts`, nine steps, no CSP or Trusted Types violation:
+  - Step 1, the first run: the welcome opens; its Add a machine opens Add
+    machine, the host key and the refused key's line are asked as before,
+    and the welcome lists the machine added.
+  - Step 4, new: Settings from the sidebar's gear lists both machines, edits
+    and saves the app home's `~/.ssh/config`, and a font size from it shows
+    in the open terminal.
+  - Step 6, a machine that lost the key's line: Settings shows the line and
+    Try again too (patch 0006).
+  - Steps 7 and 8, the updates from 0.3.0 and version 2: the welcome once.
+  - The other steps as before.
+- `bun tests/e2e/power.ts --seconds 5 --query '&hiddenReleaseMs=1500'` and
+  `bun tests/e2e/sleep.ts` pass as before.
+- The Herdr app 0.1.20 in its reference container (docs/reference.md),
+  compared by sight: the welcome, Settings' Look, Machines and Updates and
+  What's new match in layout and text, but for the deviations; the
+  reference shows This computer, Privacy, Send feedback and the herdr-core
+  group.
+
+**On the update from 0.3.0** the owner sees the welcome once, as herdr-app
+shows it on a first install, over the window with 0.3.0's machine; its ×
+or Escape closes it for good. **On a first run** the welcome opens, and its
+second page's Add a machine opens Add machine.
