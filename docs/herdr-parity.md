@@ -94,6 +94,7 @@ nothing else.
 | `0008-settings-own-updates.patch` | 6, 10 | Settings > Updates: no herdr-core group, and the app's row says it installs as an app rather than "a build from source"; a machine's Update says it updates hc there |
 | `0009-frames-no-feedback-telemetry.patch` | 11 | Settings has no Privacy section and no Send feedback button; the welcome's last page and What's new drop their "Send feedback" lines |
 | `0010-welcome-main-layout-only.patch` | 14 | The welcome's last page drops its card on more layouts (Herdr 98) in Settings |
+| `0011-welcome-no-own-computer.patch` | 9, 14 | The welcome's first page says the terminals run in herdr-core on the machines added, not on this computer, and drops *Coming from herdr?*; the last page drops *Make it yours* (an agent editing `~/.config/herdr-app`) |
 
 The palette and What's new carry no patch but 0004 and 0009: the commands the
 app does not run (deviations 10, 11, 12 and 14) are left out of `commands()`
@@ -185,7 +186,7 @@ diff's rows and colors, and the dialogs' text. Where they do not:
 | `worktree` | Opened by others | Runs unchanged from the space menu and `new-menu`: New, Open and Remove, with `worktrees.directory` from `appHome()`'s `settings.json` (`tests/herdr/panels.test.ts`, `tests/e2e/iwa.ts`) |
 | Settings | Opened by `app.settings`, the sidebar's gear, the palette | Runs as herdr-app's `frame-settings` with patches 0005 to 0009 (2, 3, 4, 6, 10, 11); Look writes `settings.json` and applies at once; Machines renames, removes and updates over the in-app core and edits `~/.ssh/config`; fonts as 8 (`tests/herdr/`, `tests/e2e/iwa.ts`) |
 | palette | Opened by `app.palette`, Search or run | Runs unchanged but for 0004 (13); offers only the commands the app runs (`tests/herdr/`) |
-| welcome | Opened on a first install and by `app.welcome` | Runs with 0004, 0005, 0006, 0009 and 0010 (13, 2, 3, 11, 14); its Add a machine opens Add machine (`tests/herdr/`, `tests/e2e/iwa.ts`) |
+| welcome | Opened on a first install and by `app.welcome` | Runs with 0004, 0005, 0006, 0009, 0010 and 0011 (13, 2, 3, 11, 14, 9); its Add a machine opens Add machine (`tests/herdr/`, `tests/e2e/iwa.ts`) |
 | whatsnew | Opened by `app.whats_new` and for a spotlight | Runs unchanged but for 0009 (11), with this project's notes, `CHANGELOG.md` (10) |
 | feedback | Opened by commands | Not supported (11) |
 | `workspace-chrome` | No (it holds the shared icons) | Its icons used by the others |
