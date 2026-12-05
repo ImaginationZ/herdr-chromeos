@@ -52,6 +52,8 @@ in the app's home. `help` lists its commands:
   below.
 - `hc machine add|login|ls|rm|rename|update`, `hc label` and `hc ls`, which
   call the in-app core as hc's commands call hc.
+- `ssh-copy-id [-p port] [user@]host`, which adds the device key there
+  (*Logins*).
 - `ssh-keygen -lf` for a key's fingerprint, and `cat`, `ls`, `edit` (a small
   editor), `cp`, `mv`, `rm`, `mkdir`, `clear` and `exit` over the home.
 
@@ -62,8 +64,9 @@ device key first, then a password or a code (keyboard-interactive) where
 the machine offers them, typed in the terminal and never stored. Where the
 machine refuses the device key and offers nothing else, the shell prints
 the device key's `authorized_keys` line to add there. After a typed login,
-the shell offers to add the device key's line to the machine's
-`authorized_keys`; the answer defaults to No.
+the shell offers nothing, as OpenSSH's `ssh` on Linux; `ssh-copy-id
+[-p port] [user@]host` adds the device key's line to the machine's
+`authorized_keys`, in OpenSSH's words (DESIGN.md, *Logins*).
 
 A connection that `hc machine add` or `hc machine login` logged in with is
 handed to the in-app core, and the machine's lines ride it, as ssh's

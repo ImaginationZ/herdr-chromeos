@@ -261,7 +261,6 @@ func (h *hcRun) add(target, name string, temp bool) (any, string, error) {
 		h.s.printLoginError(err, loginName(h.s, target, ""))
 		return nil, "", &RPCError{Kind: "needs_login", Message: fmt.Sprintf("logging in to %s failed", target), Hint: "ssh said why, above"}
 	}
-	h.s.offerDeviceKey(h.ctx, l)
 	h.s.host.Adopt(l.to.Address(), l.client)
 	params := map[string]any{"target": target}
 	if name != "" {
@@ -337,7 +336,6 @@ func (h *hcRun) login(name string) (any, string, error) {
 		h.s.printLoginError(err, loginName(h.s, target, ""))
 		return nil, "", &RPCError{Kind: "needs_login", Message: fmt.Sprintf("logging in to %s failed", target), Hint: "ssh said why, above"}
 	}
-	h.s.offerDeviceKey(h.ctx, l)
 	h.s.host.Adopt(l.to.Address(), l.client)
 	m, err := h.call("machine.connect", map[string]any{"machine": name})
 	if err != nil {

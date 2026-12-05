@@ -98,7 +98,7 @@ describe("This computer's shell", () => {
 
   test("help, the device key, and files of the app's home", async () => {
     const help = await t.run("help");
-    for (const c of ["ssh", "hc", "ssh-keygen", "cat", "ls", "edit", "clear", "exit"]) expect(help).toContain(c);
+    for (const c of ["ssh", "hc", "ssh-copy-id", "ssh-keygen", "cat", "ls", "edit", "clear", "exit"]) expect(help).toContain(c);
     expect(await t.run("ssh-keygen -lf ~/.ssh/id_ed25519.pub")).toContain(`256 ${device.fingerprint} herdr-chromeos (ED25519)`);
     expect(await t.run("cat ~/.ssh/id_ed25519.pub")).toContain(device.line);
     await t.run("printf 'Host *\\n  ServerAliveInterval 30\\n' > ~/.ssh/config");
@@ -114,11 +114,11 @@ describe("This computer's shell", () => {
     t.type("yes\r");
     await t.wait("Warning: Permanently added");
     await t.wait("tester@127.0.0.1's password: ");
-    t.type("s3cret\r");
-    await t.wait("so it logs in without a password? [y/N] ");
     const dialsBefore = dials.length;
-    t.type("\r");
-    expect(await t.wait(PROMPT)).toMatch(/added pw: \S+ answers, hc \d/);
+    t.type("s3cret\r");
+    const added = await t.wait(PROMPT);
+    expect(added).toMatch(/added pw: \S+ answers, hc \d/);
+    expect(added).not.toContain("[y/N]"); // as OpenSSH: nothing offered after a typed login
     expect(await home.readTextFile("~/.ssh/known_hosts")).toContain("ssh-ed25519");
     // The machine does not take the device key: only the login typed here can carry its line.
     for (const end = Date.now() + STEP; ; await new Promise((r) => setTimeout(r, 50))) {
@@ -163,25 +163,26 @@ describe("This computer's shell", () => {
     expect(await t.run("hc machine ls")).toMatch(/needs login[^:]*: hc machine login pw/);
     t.type("hc machine login pw\r");
     await t.wait("tester@127.0.0.1's password: ");
-    t.type("s3cret\r");
-    await t.wait("[y/N] ");
     const dialsBefore = dials.length;
-    t.type("n\r");
+    t.type("s3cret\r");
     expect(await t.wait(PROMPT)).toContain("logged in to pw: connected");
     expect(dials.length).toBe(dialsBefore);
   }, 60_000);
 
-  test("hc machine login with a code, and the device key offered", async () => {
+  test("hc machine add with a code, then ssh-copy-id adds the device key there", async () => {
     t.type(`hc machine add tester@${withCode.address} --name code\r`);
     await t.wait("(yes/no/[fingerprint])? ");
     t.type("yes\r");
     await t.wait("testsshd asks for a code.");
     await t.wait("Verification code: ");
     t.type("424242\r");
-    await t.wait("[y/N] ");
-    t.type("y\r");
-    await t.wait("Added: ");
     expect(await t.wait(PROMPT)).toContain("added code:");
+    t.type(`ssh-copy-id tester@${withCode.address}\r`);
+    await t.wait('ssh-copy-id: INFO: Source of key(s) to be installed: "');
+    await t.wait("Verification code: ");
+    t.type("424242\r");
+    expect(await t.wait(PROMPT)).toContain("Number of key(s) added: 1");
+    expect(await t.run(`ssh-copy-id tester@${withCode.address}`)).toContain("All keys were skipped because they already exist on the remote system.");
     // The line let go (the window hidden for long): it comes back with the device key now, asking nothing.
     lines.release();
     lines.resume();

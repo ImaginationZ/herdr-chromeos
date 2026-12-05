@@ -230,19 +230,58 @@ func (s *Shell) printLoginError(err error, target string) {
 	}
 }
 
-// offerDeviceKey asks, after a typed login, whether to add the device key's
-// line to authorized_keys there (as ssh-copy-id would), so the next login
-// needs nothing typed.
-func (s *Shell) offerDeviceKey(ctx context.Context, l *loginResult) {
-	line, _ := s.host.DeviceKey()
-	if line == "" || !l.typed {
-		return
+// cmdSshCopyID is `ssh-copy-id [-f] [-i file] [-p port] [user@]host`: it logs
+// in as ssh does and adds the device key's line to ~/.ssh/authorized_keys
+// there, in OpenSSH's words. When the device key already gets in, it adds
+// nothing, unless -f.
+func cmdSshCopyID(ctx context.Context, s *Shell, sio *stdio, args []string) int {
+	const usage = "usage: ssh-copy-id [-f] [-i ~/.ssh/id_ed25519.pub] [-p port] [user@]host\n"
+	force, port := false, 0
+	pub := s.host.Home() + "/.ssh/id_ed25519.pub"
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		switch a := args[0]; {
+		case a == "-f":
+			force = true
+			args = args[1:]
+		case a == "-i" && len(args) > 1:
+			if p := s.fs.abs(sio.dir, args[1]); p != pub && p != strings.TrimSuffix(pub, ".pub") {
+				sio.errorf("ssh-copy-id: the app holds only its own key, ~/.ssh/id_ed25519\n")
+				return 1
+			}
+			args = args[2:]
+		case a == "-p" && len(args) > 1:
+			n, err := strconv.Atoi(args[1])
+			if err != nil || n <= 0 || n > 65535 {
+				sio.errorf("ssh-copy-id: Bad port '%s'\n", args[1])
+				return 1
+			}
+			port = n
+			args = args[2:]
+		default:
+			sio.errorf(usage)
+			return 1
+		}
 	}
-	out := crlf{s.tty}
-	fmt.Fprintf(out, "Add this app's key (~/.ssh/id_ed25519.pub) to ~/.ssh/authorized_keys on %s, so it logs in without a password? [y/N] ", l.to.Alias)
-	answer, err := readLine(ctx, s.tty, true)
-	if err != nil || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(answer)), "y") {
-		return
+	if len(args) != 1 {
+		sio.errorf(usage)
+		return 1
+	}
+	line, _ := s.host.DeviceKey()
+	if line == "" {
+		sio.errorf("ssh-copy-id: ERROR: this app has no device key yet\n")
+		return 1
+	}
+	target := args[0]
+	sio.errorf("ssh-copy-id: INFO: Source of key(s) to be installed: \"%s\"\n", pub)
+	l, err := s.login(ctx, target, "", port)
+	if err != nil {
+		s.printLoginError(err, loginName(s, target, ""))
+		return 1
+	}
+	defer l.client.Close()
+	if !l.typed && !force {
+		sio.errorf("ssh-copy-id: WARNING: All keys were skipped because they already exist on the remote system.\n\t\t(if you think this is a mistake, you may want to use -f option)\n\n")
+		return 0
 	}
 	quoted := "'" + strings.ReplaceAll(line, "'", `'\''`) + "'"
 	script := "umask 077; mkdir -p ~/.ssh && { grep -qxF " + quoted + " ~/.ssh/authorized_keys 2>/dev/null || printf '%s\\n' " + quoted + " >> ~/.ssh/authorized_keys; }"
@@ -253,10 +292,15 @@ func (s *Shell) offerDeviceKey(ctx context.Context, l *loginResult) {
 		err = e.Wait()
 	}
 	if err != nil {
-		fmt.Fprintf(out, "Could not add the key: %v%s\n", err, suffix(e))
-		return
+		sio.errorf("ssh-copy-id: ERROR: %v%s\n", err, suffix(e))
+		return 1
 	}
-	fmt.Fprintf(out, "Added: %s takes this app's key from now on.\n", l.to.Alias)
+	again := fmt.Sprintf("ssh '%s@%s'", l.to.User, l.to.Host)
+	if port > 0 {
+		again = fmt.Sprintf("ssh -p '%d' '%s@%s'", port, l.to.User, l.to.Host)
+	}
+	sio.printf("\nNumber of key(s) added: 1\n\nNow try logging into the machine, with:   \"%s\"\nand check to make sure that only the key(s) you wanted were added.\n\n", again)
+	return 0
 }
 
 func suffix(e *sshlink.Exec) string {

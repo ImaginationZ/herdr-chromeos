@@ -536,7 +536,7 @@ func fakeCore(h *fakeHost, state string) {
 	}
 }
 
-func TestHcMachineLoginWithPasswordAndKeyOffer(t *testing.T) {
+func TestHcMachineLoginWithPassword(t *testing.T) {
 	h := newHost(t)
 	d := startSshd(t, "hunter2", "")
 	h.addr = d.addr
@@ -550,10 +550,7 @@ func TestHcMachineLoginWithPasswordAndKeyOffer(t *testing.T) {
 	r.typed("yes\r")
 	r.wait("password: ")
 	r.typed("hunter2\r")
-	r.wait("so it logs in without a password? [y/N] ")
-	r.typed("y\r")
-	r.wait("Could not add the key: Process exited with status 7") // the test sshd only says what it would run
-	r.wait("logged in to box: connected")
+	r.wait("logged in to box: connected") // as OpenSSH, nothing offered after a typed login
 	if len(h.adopted) != 1 || h.adopted[0] != d.addr {
 		t.Fatalf("adopted %v, want %s", h.adopted, d.addr)
 	}
@@ -571,9 +568,34 @@ func TestHcMachineLoginWithCode(t *testing.T) {
 	r := run(t, h, "hc", "machine", "login", "box")
 	r.wait("Two steps.\r\nCode: ")
 	r.typed("424242\r")
-	r.wait("[y/N] ")
-	r.typed("\r")
 	r.wait("logged in to box: connected")
+	if s := r.exited(); s != 0 {
+		t.Fatalf("status %d", s)
+	}
+}
+
+func TestSshCopyID(t *testing.T) {
+	h := newHost(t)
+	d := startSshd(t, "hunter2", "")
+	h.addr = d.addr
+	h.known["[127.0.0.1]:"+d.addr[strings.LastIndex(d.addr, ":")+1:]] = sshlink.Fingerprint(d.hostKey.PublicKey())
+	r := run(t, h, "ssh-copy-id", "box")
+	r.wait(`ssh-copy-id: INFO: Source of key(s) to be installed: "` + h.Home() + `/.ssh/id_ed25519.pub"`)
+	r.wait("tester@127.0.0.1's password: ")
+	r.typed("hunter2\r")
+	r.wait("ssh-copy-id: ERROR: Process exited with status 7") // the test sshd only says what it would run
+	if s := r.exited(); s != 1 {
+		t.Fatalf("status %d", s)
+	}
+}
+
+func TestSshCopyIDKeyAlreadyThere(t *testing.T) {
+	h := newHost(t)
+	d := startSshd(t, "", "", h.signer.PublicKey())
+	h.addr = d.addr
+	h.known["[127.0.0.1]:"+d.addr[strings.LastIndex(d.addr, ":")+1:]] = sshlink.Fingerprint(d.hostKey.PublicKey())
+	r := run(t, h, "ssh-copy-id", "box")
+	r.wait("ssh-copy-id: WARNING: All keys were skipped because they already exist on the remote system.")
 	if s := r.exited(); s != 0 {
 		t.Fatalf("status %d", s)
 	}
