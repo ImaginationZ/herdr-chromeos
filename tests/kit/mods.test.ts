@@ -258,6 +258,77 @@ describe("the kit against GPUI's rules", () => {
     expect(await spike(page, "s.errors()")).toEqual(["Error: gpui-kit (DOM subset): text_xs() is not implemented"]);
     await page.screenshot({ path: join(SHOTS, "kit-probe.png"), clip: { x: 0, y: 0, width: 400, height: 160 } });
   });
+
+  test("v_virtual_list builds the rows on screen only, places them by size, and keeps its scroll across renders", async () => {
+    const { page, errors } = await open("probe");
+    const list = page.locator('[data-gk-id="vl"]');
+    const drawn = () => list.evaluate((n) => [...n.firstElementChild!.children].map((c) => (c as HTMLElement).innerText));
+    expect(await list.evaluate((n) => [n.clientHeight, n.scrollHeight])).toEqual([200, 20_000]);
+    expect(await drawn()).toEqual(Array.from({ length: 11 }, (_, i) => `row ${i}`)); // 200 px of 20 px rows, and the one under the edge
+    expect(await list.evaluate((n) => (n.firstElementChild!.children[3] as HTMLElement).style.top)).toBe("60px");
+    await list.evaluate((n) => (n.scrollTop = 5000));
+    await page.waitForFunction(() => document.querySelector('[data-gk-id="vl"]')!.firstElementChild!.firstElementChild!.textContent === "row 250");
+    expect((await drawn()).at(-1)).toBe("row 260");
+    // A render of the mod (cx.notify) builds the list again where it was.
+    await spike(page, "(s.copies.VirtualRows.cx.notify(), 0)");
+    await settle(page);
+    expect(await spike(page, "s.copies.VirtualRows.view.renders")).toBe(2);
+    expect(await list.evaluate((n) => n.scrollTop)).toBe(5000);
+    expect((await drawn())[0]).toBe("row 250");
+    // The Scrollbar of the same id drives it.
+    expect(await page.locator('[data-gk-id="vl-box"] [data-gk-mode], [data-gk-id="vl-box"] > div:last-child').count()).toBeGreaterThan(0);
+    expect(errors.filter((e) => !e.includes("mod Missing"))).toEqual([]); // the Missing probe fails on purpose
+  });
+
+  test("the read-only Editor: numbered lines, golden-ratio rows, semantic colors, Ctrl+A copies all", async () => {
+    const { page, errors } = await open("probe");
+    const ed = page.locator('[data-gk-id="code-box"] .gk-editor');
+    await page.waitForFunction(() => document.querySelector(".gk-editor div[data-gk-line]"));
+    const rows = await ed.evaluate((n) => [...n.querySelectorAll("[data-gk-line]")].map((r) => [(r as HTMLElement).style.top, (r as HTMLElement).style.height]));
+    expect(rows[1]).toEqual(["21px", "21px"]); // round(13 × 1.618)
+    expect(rows.length).toBeLessThan(20); // 160 px of 100 lines: those on screen and a few more
+    const nums = await ed.evaluate((n) => [...n.querySelectorAll("div[style*='sticky'] > div")].map((d) => [d.textContent, getComputedStyle(d).color]));
+    expect(nums[0]![0]).toBe("1");
+    expect(nums[0]![1]).toBe("rgb(17, 17, 17)"); // the cursor's line: the foreground
+    expect(nums[1]![1]).not.toBe(nums[0]![1]); // the others: muted
+    const color = (text: string) => ed.locator("span", { hasText: new RegExp(`^${text.replace(/[()+]/g, "\\$&")}$`) }).first().evaluate((n) => getComputedStyle(n).color);
+    expect(await color("export")).toBe("rgb(170, 0, 170)"); // keyword
+    expect(await color("f")).toBe("rgb(0, 0, 170)"); // function, after `function`
+    expect(await color("// one")).toBe("rgb(136, 136, 136)"); // comment
+    expect(await color('"s"')).toBe("rgb(0, 170, 0)"); // string
+    expect(await color("42")).toBe("rgb(170, 0, 0)"); // number
+    expect(await color("B")).toBe("rgb(170, 170, 0)"); // type, after `extends`
+    expect(await ed.evaluate((n) => getComputedStyle(n).fontFamily)).toBe("monospace");
+    // The indent is kept; typing changes nothing; Ctrl+A then copy gives the whole text.
+    expect(await ed.locator('[data-gk-line="1"]').innerText()).toBe("  // one");
+    await ed.click();
+    await page.keyboard.type("zz");
+    expect(await ed.innerText()).not.toContain("zz");
+    const copied = await ed.evaluate((n) => {
+      n.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true }));
+      const data = new DataTransfer();
+      n.dispatchEvent(new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true }));
+      return data.getData("text/plain");
+    });
+    expect(copied.split("\n")).toHaveLength(100);
+    expect(copied.startsWith("export function f(x) {\n  // one")).toBe(true);
+    // Scrolled to the end, the last lines are drawn.
+    await ed.evaluate((n) => { const s = n.firstElementChild as HTMLElement; s.scrollTop = s.scrollHeight; });
+    await page.waitForFunction(() => [...document.querySelectorAll(".gk-editor [data-gk-line]")].some((r) => r.textContent === "const v94 = 94;"));
+    expect(errors.filter((e) => !e.includes("mod Missing"))).toEqual([]);
+  });
+
+  test("text keeps its spaces; a host call's await resumes as the copy; localeCompare is QuickJS's", async () => {
+    const { page } = await open("probe");
+    const lead = page.locator('[data-gk-id="sp-lead"] span');
+    expect(await lead.evaluate((n) => getComputedStyle(n).whiteSpace)).toBe("pre-wrap");
+    expect(await lead.evaluate((n) => n.textContent)).toBe("    four");
+    expect(await page.locator('[data-gk-id="sp-trunc"] span').evaluate((n) => [getComputedStyle(n).whiteSpace, getComputedStyle(n).textOverflow])).toEqual(["pre", "ellipsis"]);
+    await page.waitForFunction(() => document.querySelector('[data-gk-id="rs"]')?.textContent?.includes(","));
+    expect(await page.locator('[data-gk-id="rs"]').innerText()).toBe("mine,mine,");
+    // Code point order, as QuickJS compares without locale data: upper case first.
+    expect(await page.evaluate(() => ["package.json", "README.md", "docs", "Zeta", "éa", "eb"].sort((a, b) => a.localeCompare(b)))).toEqual(["README.md", "Zeta", "docs", "eb", "package.json", "éa"]);
+  });
 });
 
 describe("the IWA's policy", () => {

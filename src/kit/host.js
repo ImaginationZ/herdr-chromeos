@@ -12,9 +12,52 @@ import { materialize, afterMount, beforeUnmount } from "./element.js";
 
 let current = null; // { copy, phase, event }
 
+// herdr-app runs mods in QuickJS, which has no locale data: its
+// String.prototype.localeCompare compares the NFC forms code point by code
+// point, so "README.md" sorts before "package.json" (the files mod's tree,
+// Settings' layouts). The browser's compares by locale, and would put them the
+// other way round. The page holds only the mods and this project's code, so
+// the mods' rule is the page's.
+if (typeof String.prototype.localeCompare === "function" && !String.prototype.localeCompare.quickjs) {
+  const compare = function (that) {
+    const [a, b] = [String(this).normalize("NFC"), String(that).normalize("NFC")];
+    const [x, y] = [[...a], [...b]];
+    for (let i = 0; i < Math.min(x.length, y.length); i++) {
+      const d = x[i].codePointAt(0) - y[i].codePointAt(0);
+      if (d) return d < 0 ? -1 : 1;
+    }
+    return x.length === y.length ? 0 : x.length < y.length ? -1 : 1;
+  };
+  compare.quickjs = true;
+  Object.defineProperty(String.prototype, "localeCompare", { value: compare, writable: true, configurable: true });
+}
+
 /** The copy whose code is running, or null. The herdr module reads it for props() and live reads. */
-export const currentCopy = () => current?.copy ?? null;
-export const currentPhase = () => current?.phase ?? null;
+export const currentCopy = () => current?.copy ?? resumed;
+export const currentPhase = () => current?.phase ?? (resumed ? "task" : null);
+
+// After an await, herdr-app's mods still know which copy they are: props(),
+// live reads and the copy's state work in a task's later steps, because
+// herdr-shell resumes a copy's task as that copy. A browser's await keeps no
+// such context, so every host call that a mod awaits (the herdr module's exec,
+// readTextFile, hc and the rest, and cx.sleep) settles in a task of its own
+// with that copy marked `resumed`: the awaiting code, which runs in the
+// microtasks right after, runs as the copy. The mark is cleared by the next
+// such task or soon after; code run by within() names its copy itself.
+let resumed = null;
+
+/** `p`, settled as `copy` (the copy that started it): what awaits it runs as that copy. */
+export function asCopy(p, copy = currentCopy()) {
+  if (!copy || !p || typeof p.then !== "function") return p;
+  const settle = (f) => setTimeout(() => {
+    resumed = copy;
+    f();
+    setTimeout(() => resumed === copy && (resumed = null));
+  });
+  const out = new Promise((ok, fail) => p.then((v) => settle(() => ok(v)), (e) => settle(() => fail(e))));
+  if (typeof p.cancel === "function") out.cancel = () => p.cancel();
+  return out;
+}
 
 /** Runs `fn` as `copy`, in `phase` ("init", "render", "event", "task"), with the DOM event a handler answers. */
 export function within(copy, phase, fn, event = null) {
@@ -94,7 +137,7 @@ function context(copy) {
         .finally(() => (done = true));
       return { cancel: () => void (cancelled = true), is_done: () => done };
     },
-    sleep: (ms = 0) => new Promise((ok) => setTimeout(ok, ms)),
+    sleep: (ms = 0) => asCopy(new Promise((ok) => setTimeout(ok, ms)), copy),
     timer: {
       after(ms, handler) {
         const id = setTimeout(() => within(copy, "task", () => handler(cx)), ms);
