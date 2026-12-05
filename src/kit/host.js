@@ -32,6 +32,9 @@ export function within(copy, phase, fn, event = null) {
 
 const copies = new Set();
 
+// A render that read `window.viewport_size()` draws again when the window's size changes.
+if (typeof addEventListener === "function") addEventListener("resize", () => invalidate((copy) => copy.readsViewport));
+
 /**
  * Re-renders every copy for which `test(copy)` holds (a live read changed, or everything).
  * @param {(copy: any) => boolean} [test]
