@@ -9,8 +9,8 @@
 
 import { config, missing } from "../../../src/kit/element.js";
 import { mountCopy } from "../../../src/kit/host.js";
-import { calls, changed, configure } from "../../../src/herdr/herdr.js";
-import { resolveTheme } from "../../../src/herdr/theme.js";
+import { calls, changed, configure } from "./fake-herdr.js";
+import { parseThemeFile, resolve } from "../../../src/herdr/settings.ts";
 import { probes } from "./probe.js";
 import { makeModel } from "./model.js";
 
@@ -18,7 +18,7 @@ const HOME = "/fixtures/home/";
 config.assets = HOME;
 
 const json = async (path) => (await fetch(HOME + path)).json();
-const theme = resolveTheme(await json("themes/atom-one-dark.json"));
+const theme = resolve(...parseThemeFile("atom-one-dark", JSON.stringify(await json("themes/atom-one-dark.json"))));
 const model = makeModel({ layout: await json("layouts/main.json"), theme });
 config.tokens = { background: theme.background, foreground: theme.foreground, border: theme.border };
 

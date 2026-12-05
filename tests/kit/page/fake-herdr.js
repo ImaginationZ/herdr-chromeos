@@ -1,7 +1,7 @@
-// A fake "herdr" module for the mods spike: herdr-app's defaults/herdr.d.ts
-// (a5b0c75000d0), only the functions confirm and sheet-tabs import, over a
-// fixed model the page hands to configure(). It keeps the real module's
-// rules that a mod can see:
+// The mods spike's fake "herdr" module (the real one is src/herdr/herdr.ts):
+// herdr-app's defaults/herdr.d.ts (a5b0c75000d0), only the functions
+// confirm and sheet-tabs import, over a fixed model the page hands to
+// configure(). It keeps the real module's rules that a mod can see:
 // - readers return a copy of a snapshot value and record a live read, so a
 //   copy re-renders when that value changes (src/mods.rs LiveReads);
 // - run() returns null at once and the command lands after the caller
@@ -12,7 +12,7 @@
 // The commands that change the model here are the ones sheet-tabs sends:
 // tab.select/close/move/next/prev, layout.show/hide/select/resize.
 
-import { currentCopy, invalidate } from "../kit/host.js";
+import { currentCopy, invalidate } from "../../../src/kit/host.js";
 
 let model = null;
 let hooks = {};
