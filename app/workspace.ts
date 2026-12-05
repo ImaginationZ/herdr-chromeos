@@ -1,0 +1,86 @@
+// The app's window: herdr-app's interface, ported (DESIGN.md, *The Herdr
+// app's interface*). The herdr module (src/herdr/) runs the window's model
+// over the in-app core; src/workspace/ draws the main layout
+// (layouts/main.json) with herdr-app's own mods, from the patched copy of
+// its defaults the build bundles (scripts/herdr-app-defaults.mjs), and
+// Doriterm's terminal in each pane. The core's connection is kept up by
+// CoreLink; `hc machine add` goes through the app's SSH (app/add.ts).
+
+import { config } from "../src/kit/element.js";
+import * as herdr from "../src/herdr/herdr.ts";
+import type { AppWindow } from "../src/herdr/window.ts";
+import { Workspace } from "../src/workspace/frame.ts";
+import { withMachineAdd } from "./add.ts";
+import { CoreLink } from "./core-link.ts";
+import { homeReader, type AppHome } from "./home.ts";
+import type { Questions } from "./questions.ts";
+import { DEFAULTS, MODS } from "./mods.ts";
+import type { AppCore } from "./session.ts";
+
+export interface AppWindowHandle {
+  app: AppWindow;
+  ws: Workspace;
+  link: CoreLink;
+  /** Opens herdr-app's Add machine as its sidebar does (`mod.open machine-add`). */
+  openMachineAdd(): void;
+}
+
+export async function startWindow(o: { core: AppCore; home: AppHome; questions: Questions; root: HTMLElement }): Promise<AppWindowHandle> {
+  config.assets = DEFAULTS;
+  // The mods load before the window draws, as herdr-app finds them in mods/ at start.
+  const modJson: Record<string, unknown> = {};
+  // deno-lint-ignore no-explicit-any
+  const views: Record<string, any> = {};
+  await Promise.all(
+    MODS.map(async (m) => {
+      const r = await fetch(`${DEFAULTS}mods/${m}/mod.json`);
+      if (!r.ok) return;
+      modJson[m] = await r.json();
+      views[m] = (await import(/* @vite-ignore */ `${DEFAULTS}mods/${m}/main.js`)).default;
+    }),
+  );
+  const keysText = await (await fetch(`${DEFAULTS}keys.json`)).text();
+
+  const link = new CoreLink(() => o.core.openHcLink());
+  await link.start();
+  let ws: Workspace | null = null;
+  const app = herdr.startHerdr({
+    core: withMachineAdd(link.core(), o.core, o.home, o.questions),
+    storage: localStorage,
+    home: homeReader(o.home),
+    systemDark: matchMedia("(prefers-color-scheme: dark)").matches,
+    terminalRows: (t, from, count) => ws?.terminals.get(t)?.rows(from, count) ?? null,
+    hooks: {
+      modJson: (name) => modJson[name] ?? null,
+      openOverlay: (id, spec) => ws?.openOverlay(id, spec),
+      closeOverlay: (id) => ws?.closeOverlay(id),
+      changed: () => ws?.schedule(),
+      drawn: (name, args) => ws!.drawn(name, args),
+      modCommand: (m, c) => ws?.modCommand(m, c) ?? false,
+    },
+  });
+  await app.idle();
+  o.questions.theme = () => herdr.theme() as Record<string, string>;
+  ws = new Workspace({
+    root: o.root,
+    app,
+    herdr,
+    connection: link,
+    views,
+    modJson: (name) => modJson[name] ?? null,
+    keysText: () => app.home.read("keys.json") ?? keysText,
+  });
+  ws.render();
+  link.onReconnected = () => {
+    app.reconnected();
+    ws?.reconnected();
+  };
+  return {
+    app,
+    ws,
+    link,
+    openMachineAdd: () => {
+      if (!app.overlays.some((x) => x.id === "mod-machine-add")) herdr.run("mod.open", { name: "machine-add" });
+    },
+  };
+}

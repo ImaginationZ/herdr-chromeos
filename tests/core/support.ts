@@ -25,6 +25,8 @@ export class FakeMachine {
   links: ByteLink[] = [];
   eventsChannel = 1;
   refuse: Error | undefined;
+  /** Each frame it gets, as it gets it: for a test that answers on terminal channels. */
+  onFrame: ((f: wire.Frame) => void) | undefined;
   #waiters = new Set<() => void>();
 
   constructor(id: string, name: string) {
@@ -74,6 +76,7 @@ export class FakeMachine {
   #frame(link: ByteLink, f: wire.Frame): void {
     this.frames.push(f);
     this.#wake();
+    this.onFrame?.(f);
     if (f.channel !== 0 || f.kind !== wire.DATA) return;
     const msg = JSON.parse(dec.decode(f.payload));
     if (msg.id === undefined || msg.method === undefined) return;

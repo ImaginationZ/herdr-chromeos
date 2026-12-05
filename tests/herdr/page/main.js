@@ -14,7 +14,7 @@ import { HcConnection } from "../../../upstream/doriterm/packages/client/src/con
 
 const HOME = "/dist/herdr-app/defaults/";
 config.assets = HOME;
-const MODS = ["sheet-tabs", "sheet-side", "sheet-pane", "confirm", "agents", "menu", "new-menu", "toast", "peek", "picker", "prompt", "help"];
+import { MODS } from "../../../app/mods.ts";
 
 // ---- the core over a WebSocket -------------------------------------------------
 function socketLink(url) {

@@ -2,7 +2,7 @@
 // and the testsshd fixture (go/cmd/testsshd) with an isolated hc core.
 
 import { connect, type Socket } from "node:net";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { loadSsh, SshMachine, type TcpCarrier } from "../src/ssh/ssh.ts";
 
@@ -54,6 +54,8 @@ export interface Fixture {
   keyPath: string;
   /** testsshd's authorized_keys, read on each login. */
   authorizedKeys: string;
+  /** The machine's scratch home (HOME there). */
+  scratch: string;
   stop(): Promise<void>;
 }
 
@@ -68,13 +70,16 @@ export async function startTestSshd(): Promise<Fixture> {
     text += new TextDecoder().decode(value);
   }
   reader.releaseLock();
-  const info = JSON.parse(text.split("\n")[0]!) as { address: string; fingerprint: string; key: string; authorizedKeys: string };
+  const info = JSON.parse(text.split("\n")[0]!) as { address: string; fingerprint: string; key: string; authorizedKeys: string; scratch: string };
+  // A shell started there (a new space) finds a startup file, so zsh asks no first-use questions.
+  await writeFile(join(info.scratch, ".zshrc"), "PS1='$ '\n");
   return {
     address: info.address,
     fingerprint: info.fingerprint,
     key: new Uint8Array(await readFile(info.key)),
     keyPath: info.key,
     authorizedKeys: info.authorizedKeys,
+    scratch: info.scratch,
     async stop() {
       void child.stdin.end();
       await child.exited;

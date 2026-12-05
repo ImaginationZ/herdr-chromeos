@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- First: the Trusted Types default policy, then Go's WebAssembly runtime for the SSH module. -->
+    <script src="/app/trusted-types.js"></script>
+    <script src="/app/wasm_exec.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="herdr-ssh-wasm" content="/app/herdr-ssh.wasm" />
+    <title>Herdr</title>
+    <link rel="icon" href="/icons/herdr.png" />
+    <link rel="stylesheet" href="/app/style.css" />
+    <link rel="stylesheet" href="/terminal.css" />
+    <style>
+      @font-face { font-family: "JetBrains Mono"; src: url("/fonts/JetBrainsMono-Variable.ttf"); font-weight: 100 800; }
+      @font-face { font-family: "JetBrains Mono"; src: url("/fonts/JetBrainsMono-Italic-Variable.ttf"); font-weight: 100 800; font-style: italic; }
+    </style>
+    <script type="module" src="/app/boot.js"></script>
+  </head>
+  <body></body>
+</html>
