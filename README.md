@@ -16,6 +16,7 @@ or Android on the Chromebook, which saves battery: an idle Linux costs about
 - [Design](DESIGN.md)
 - [Execution plan](PLAN.md)
 - [Parity with the Herdr app](docs/herdr-parity.md)
+- [In-app core](docs/in-app-core.md)
 - [Glossary](docs/glossary.md)
 
 Status (2026-12-04): the app (0.3.0, Doriterm v0.1.35) runs in native
