@@ -1,0 +1,363 @@
+// gpui-kit's `NativeElement` for the DOM: the fluent builder the mods chain,
+// and materialize(), which turns one render's description into DOM nodes.
+// Implements, as api/gpui-kit.d.ts declares them at herdr-app a5b0c75000d0:
+// `div`, `svg`, `image`; children (`child`, `children`, `map`, `when`, `id`);
+// the style methods the target mods call (sizes, padding, margin, position,
+// flex, colors, text, borders, corners, opacity, overflow, cursor); state
+// styles (`hover`, `focus`); `spin`; `tooltip`, `accessibility_label`;
+// `track_focus`, `track_scroll`; and the handlers `on_click`,
+// `on_mouse_down`, `on_mouse_up`, `on_key_down`, `on_scroll_wheel`,
+// `on_size_change`, `on_window_mouse_move`.
+//
+// How GPUI's layout maps (vendor/gpui-pre/src/style.rs `Style::default`,
+// crates/herdr-shell/src/style.rs):
+// - every element is `display: block`, `position: relative`, border-box
+//   (taffy), flex-direction row once `flex()`, flex-shrink 1, min-size auto;
+// - a bare number is px; a string is "auto", "50%", "12px" or "1rem", where
+//   1 rem is the window's rem (herdr-app: ui_font_size, 13 px), not CSS's;
+// - a color is "#rrggbb", "#rrggbbaa" or a Base token name;
+// - a string child is a text node of its own (a taffy leaf), so it is a block
+//   span here, and the text style (`text_overflow` included) is inherited, as
+//   GPUI's TextStyleRefinement is; CSS does not inherit text-overflow, so the
+//   span that holds the text gets the ellipsis;
+// - a border has no color until `border_color` (CSS would use currentColor).
+
+import { currentCopy, within } from "./host.js";
+
+export const config = {
+  rem: 13, // herdr-app src/window.rs:6148 window.set_rem_size(ui_font_size), settings.rs:577
+  assets: "/", // where paths like "mods/pane/close.svg" resolve (the app home)
+  tokens: {}, // Base color tokens, set by the host from the theme
+};
+
+const len = (v) => {
+  if (typeof v === "number") return `${v}px`;
+  if (v === "auto") return "auto";
+  const rem = /^(-?[\d.]+)rem$/.exec(v);
+  if (rem) return `${Number(rem[1]) * config.rem}px`;
+  if (/^-?[\d.]+(px|%)$/.test(v)) return v;
+  throw new Error(`not a length: ${JSON.stringify(v)}`);
+};
+const color = (v) => {
+  if (/^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)) return v;
+  if (v in config.tokens) return config.tokens[v];
+  throw new Error(`not a color: ${JSON.stringify(v)}`);
+};
+
+// Style methods: name -> CSS declarations. One argument unless noted.
+const one = (...props) => (v) => Object.fromEntries(props.map((p) => [p, len(v)]));
+const fixed = (decls) => () => decls;
+const STYLES = {
+  w: one("width"), h: one("height"), size: one("width", "height"),
+  min_w: one("minWidth"), min_h: one("minHeight"), max_w: one("maxWidth"), max_h: one("maxHeight"),
+  p: one("padding"), px: one("paddingLeft", "paddingRight"), py: one("paddingTop", "paddingBottom"),
+  pt: one("paddingTop"), pb: one("paddingBottom"), pl: one("paddingLeft"), pr: one("paddingRight"),
+  m: one("margin"), mx: one("marginLeft", "marginRight"), my: one("marginTop", "marginBottom"),
+  mt: one("marginTop"), mb: one("marginBottom"), ml: one("marginLeft"), mr: one("marginRight"),
+  top: one("top"), bottom: one("bottom"), left: one("left"), right: one("right"), inset: one("inset"),
+  gap: one("gap"), gap_x: one("columnGap"), gap_y: one("rowGap"),
+  flex_grow: (v) => ({ flexGrow: String(v) }), flex_shrink: (v) => ({ flexShrink: String(v) }),
+  flex_basis: one("flexBasis"),
+  bg: (v) => ({ backgroundColor: color(v) }),
+  text_color: (v) => ({ color: color(v) }),
+  text_size: one("fontSize"),
+  font_weight: (v) => ({ fontWeight: String(v) }),
+  line_height: (v) => ({ lineHeight: typeof v === "number" ? String(v) : len(v) }),
+  opacity: (v) => ({ opacity: String(v) }),
+  border: one("borderWidth"), border_t: one("borderTopWidth"), border_b: one("borderBottomWidth"),
+  border_l: one("borderLeftWidth"), border_r: one("borderRightWidth"),
+  border_color: (v) => ({ borderColor: color(v) }),
+  rounded: one("borderRadius"),
+  rounded_t: one("borderTopLeftRadius", "borderTopRightRadius"),
+  rounded_b: one("borderBottomLeftRadius", "borderBottomRightRadius"),
+  // No argument (GPUI's reflected Styled methods, vendor/gpui-pre/src/styled.rs).
+  flex: fixed({ display: "flex" }),
+  flex_row: fixed({ display: "flex", flexDirection: "row" }),
+  flex_col: fixed({ display: "flex", flexDirection: "column" }),
+  flex_1: fixed({ flexGrow: "1", flexShrink: "1", flexBasis: "0%" }),
+  flex_initial: fixed({ flexGrow: "0", flexShrink: "1", flexBasis: "auto" }),
+  flex_none: fixed({ flexGrow: "0", flexShrink: "0", flexBasis: "auto" }),
+  size_full: fixed({ width: "100%", height: "100%" }),
+  w_full: fixed({ width: "100%" }), h_full: fixed({ height: "100%" }),
+  items_center: fixed({ alignItems: "center" }), items_start: fixed({ alignItems: "flex-start" }),
+  items_end: fixed({ alignItems: "flex-end" }),
+  self_end: fixed({ alignSelf: "flex-end" }), self_start: fixed({ alignSelf: "flex-start" }),
+  justify_center: fixed({ justifyContent: "center" }), justify_end: fixed({ justifyContent: "flex-end" }),
+  justify_between: fixed({ justifyContent: "space-between" }),
+  absolute: fixed({ position: "absolute" }), relative: fixed({ position: "relative" }),
+  border_1: fixed({ borderWidth: "1px" }),
+  overflow_hidden: fixed({ overflow: "hidden" }),
+  // GPUI's plain scroll areas paint no bar; overflow_*_scrollbar paints Base's.
+  overflow_x_scroll: fixed({ overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" }),
+  overflow_y_scroll: fixed({ overflowY: "auto", overflowX: "hidden", scrollbarWidth: "none" }),
+  overflow_y_scrollbar: fixed({ overflowY: "auto", overflowX: "hidden", scrollbarWidth: "thin" }),
+  cursor_pointer: fixed({ cursor: "pointer" }),
+  font_medium: fixed({ fontWeight: "500" }), font_semibold: fixed({ fontWeight: "600" }),
+  font_bold: fixed({ fontWeight: "700" }),
+  whitespace_nowrap: fixed({ whiteSpace: "nowrap" }),
+  truncate: fixed({ overflow: "hidden", whiteSpace: "nowrap", gkEllipsis: true }),
+};
+
+/** Names a mod called that this subset lacks: the test reads it to list what is missing. */
+export const missing = new Set();
+
+class NativeElement {
+  constructor(kind, arg) {
+    this.kind = kind; // "div", "svg", "image", "button", "scrollbar"
+    this.arg = arg;
+    this.css = {};
+    this.kids = [];
+    this.handlers = [];
+    this.attrs = {};
+    this.used = false;
+    // Every field read later is set here: a missing one would reach the Proxy below.
+    this.gkId = null;
+    this.hoverCss = this.focusCss = this.focusHandle = this.scrollHandle = null;
+    this.spinMs = 0;
+  }
+  child(c) {
+    if (c instanceof NativeElement) {
+      if (c.used) throw new Error("an element is used once");
+      c.used = true;
+    }
+    this.kids.push(c);
+    return this;
+  }
+  children(list) {
+    for (const c of list) this.child(c);
+    return this;
+  }
+  map(f) { return f(this); }
+  when(cond, branch) { return cond ? branch(this) : this; }
+  id(name) { this.gkId = String(name); return this; }
+  tooltip(text) { this.attrs.title = text; return this; }
+  accessibility_label(text) { this.attrs["aria-label"] = text; return this; }
+  hover(declare) { this.hoverCss = stateStyle(declare); return this; }
+  focus(declare) { this.focusCss = stateStyle(declare); return this; }
+  spin(ms) { this.spinMs = Math.max(100, ms); return this; }
+  track_focus(handle) { this.focusHandle = handle; return this; }
+  track_scroll(handle) { this.scrollHandle = handle; return this; }
+  viewport_from_layout() { return this; } // the bar measures its own box anyway (gpui-base.js Scrollbar)
+  on_click(h) { return this.on("click", h); }
+  on_mouse_down(button, h) { return this.on("mousedown", h, button); }
+  on_mouse_up(button, h) { return this.on("mouseup", h, button); }
+  on_key_down(h) { return this.on("keydown", h); }
+  on_scroll_wheel(h) { return this.on("wheel", h); }
+  on_size_change(h) { return this.on("size", h); }
+  on_window_mouse_move(h) { return this.on("windowmove", h); }
+  on(type, handler, button) {
+    this.handlers.push({ type, handler, button });
+    return this;
+  }
+}
+for (const [name, f] of Object.entries(STYLES)) {
+  NativeElement.prototype[name] = function (...args) {
+    Object.assign(this.css, f(...args));
+    return this;
+  };
+}
+// A method this subset lacks fails loudly, as herdr-shell's suggest() does for a typo.
+Object.setPrototypeOf(NativeElement.prototype, new Proxy({}, {
+  get(_, name) {
+    if (typeof name === "symbol" || name === "then" || name === "toJSON") return undefined;
+    missing.add(name);
+    throw new Error(`gpui-kit (DOM subset): ${String(name)}() is not implemented`);
+  },
+}));
+
+function stateStyle(declare) {
+  const el = new NativeElement("div");
+  declare(el);
+  return el.css;
+}
+
+export const element = (kind, arg) => new NativeElement(kind, arg);
+export const isElement = (v) => v instanceof NativeElement;
+
+// ---- materialize ---------------------------------------------------------
+
+const BUTTONS = { 0: "left", 1: "middle", 2: "right", 3: "back", 4: "forward" };
+const KEYS = { Enter: "enter", Escape: "escape", " ": "space", Tab: "tab", Backspace: "backspace", Delete: "delete",
+  ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Home: "home", End: "end",
+  PageUp: "pageup", PageDown: "pagedown" };
+const modifiers = (e) => ({ shift: e.shiftKey, control: e.ctrlKey, alt: e.altKey, platform: e.metaKey, function: false });
+const point = (x, y) => ({ x, y });
+
+function keyEvent(e) {
+  const key = KEYS[e.key] ?? e.key.toLowerCase();
+  const mods = [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "cmd"].filter(Boolean);
+  return { key, keystroke: [...mods, key].join("-"), key_char: e.key.length === 1 ? e.key : undefined,
+    modifiers: modifiers(e), is_held: e.repeat };
+}
+
+function mouseEvent(e, node) {
+  const r = node.getBoundingClientRect();
+  return { button: BUTTONS[e.button], click_count: e.detail || 1, position: point(e.clientX, e.clientY),
+    local_position: point(e.clientX - r.left, e.clientY - r.top),
+    bounds: { x: r.left, y: r.top, width: r.width, height: r.height }, modifiers: modifiers(e) };
+}
+
+// GPUI's scroll delta is positive towards the start (wheel up): the opposite of the DOM's deltaY.
+function wheelEvent(e) {
+  const lines = e.deltaMode === 1;
+  const px = lines ? 16 : 1;
+  const delta = point(-e.deltaX * px, -e.deltaY * px);
+  return { delta, delta_lines: lines ? point(-e.deltaX, -e.deltaY) : undefined, touch_phase: "moved",
+    position: point(e.clientX, e.clientY), modifiers: modifiers(e) };
+}
+
+// A click is a press and a release on the same element id, as GPUI's on_click; the DOM's
+// own click would be lost when a render between the two replaces the node.
+let pressed = null;
+addEventListener("mouseup", () => setTimeout(() => (pressed = null)), true);
+
+function listen(node, el, h, copy, path) {
+  const run = (e, ...args) => within(copy, "event", () => h.handler(...args, copy.cx), e);
+  const forButton = (e) => h.button === undefined || BUTTONS[e.button] === h.button;
+  switch (h.type) {
+    case "mousedown":
+    case "mouseup":
+      if (h.button === "right") node.addEventListener("contextmenu", (e) => e.preventDefault());
+      node.addEventListener(h.type, (e) => forButton(e) && run(e, mouseEvent(e, node)));
+      break;
+    case "click":
+      node.addEventListener("mousedown", (e) => { if (e.button === 0 && !pressed) pressed = path; });
+      node.addEventListener("mouseup", (e) => {
+        if (e.button === 0 && pressed === path) run(e, { click_count: e.detail || 1, modifiers: modifiers(e) });
+      });
+      break;
+    case "keydown":
+      node.addEventListener("keydown", (e) => run(e, keyEvent(e)));
+      break;
+    case "wheel":
+      node.addEventListener("wheel", (e) => run(e, wheelEvent(e)), { passive: true });
+      break;
+    case "size":
+      copy.mounted.observe.push({ node, path, h });
+      break;
+    case "windowmove": {
+      const f = (e) => run(null, { position: point(e.clientX, e.clientY), modifiers: modifiers(e),
+        pressed_button: e.buttons & 1 ? "left" : e.buttons & 2 ? "right" : e.buttons & 4 ? "middle" : undefined });
+      addEventListener("mousemove", f);
+      copy.mounted.cleanup.push(() => removeEventListener("mousemove", f));
+      break;
+    }
+  }
+}
+
+function applyState(node, css, on) {
+  if (!on) {
+    for (const [k, v] of Object.entries(node.gkSaved?.get(css) ?? {})) node.style[k] = v;
+    return;
+  }
+  const saved = {};
+  for (const k of Object.keys(css)) saved[k] = node.style[k];
+  (node.gkSaved ??= new Map()).set(css, saved);
+  Object.assign(node.style, css);
+}
+
+const BASE = { boxSizing: "border-box", position: "relative", display: "block", borderStyle: "solid",
+  borderWidth: "0", borderColor: "transparent", minWidth: "auto", minHeight: "auto", flexShrink: "1" };
+
+/** Builds DOM for one render's tree. `copy.mounted` gathers what runs after the nodes are in the page. */
+export function materialize(tree, copy) {
+  copy.mounted = { observe: [], cleanup: [], focus: [], scroll: [], bars: [], hover: [] };
+  return build(tree, copy, { path: "", ellipsis: false });
+}
+
+function build(el, copy, ctx) {
+  if (!(el instanceof NativeElement)) {
+    const span = document.createElement("span");
+    Object.assign(span.style, { display: "block", position: "relative" });
+    if (ctx.ellipsis) Object.assign(span.style, { overflow: "hidden", textOverflow: "ellipsis" });
+    span.textContent = String(el);
+    return span;
+  }
+  const { gkEllipsis, ...css } = el.css;
+  const path = el.gkId ? `${ctx.path}/${el.gkId}` : ctx.path;
+  const tag = el.kind === "image" ? "img" : el.kind === "svg" ? "span" : "div";
+  const node = document.createElement(tag);
+  Object.assign(node.style, BASE, css);
+  if (el.gkId) node.dataset.gkId = el.gkId;
+  if (el.gkId) node.dataset.gkPath = path;
+  for (const [k, v] of Object.entries(el.attrs)) node.setAttribute(k, v);
+  if (el.kind === "svg") {
+    // Drawn as a mask in the text color, as GPUI draws an svg (currentColor glyphs).
+    const url = `url("${config.assets}${el.arg}")`;
+    Object.assign(node.style, { backgroundColor: "currentColor", maskImage: url, maskSize: "100% 100%",
+      maskRepeat: "no-repeat", flexShrink: css.flexShrink ?? "0" });
+    if (!css.width) node.style.width = node.style.height = "1em";
+  }
+  if (el.kind === "image") node.src = `${config.assets}${el.arg}`;
+  if (el.kind === "button") { node.setAttribute("role", "button"); node.tabIndex = 0; }
+  if (el.spinMs) copy.mounted.cleanup.push(spinner(node, el.spinMs));
+  if (el.hoverCss) {
+    node.addEventListener("pointerenter", () => applyState(node, el.hoverCss, true));
+    node.addEventListener("pointerleave", () => applyState(node, el.hoverCss, false));
+    copy.mounted.hover.push({ node, css: el.hoverCss });
+  }
+  if (el.focusHandle) {
+    node.tabIndex = -1;
+    node.style.outline = "none";
+    el.focusHandle.element = node;
+    copy.mounted.focus.push(el.focusHandle);
+  }
+  if (el.focusCss) {
+    node.addEventListener("focus", () => applyState(node, el.focusCss, true));
+    node.addEventListener("blur", () => applyState(node, el.focusCss, false));
+  }
+  if (el.scrollHandle) el.scrollHandle.attach(node);
+  if (/auto|scroll/.test(`${css.overflowX ?? ""}${css.overflowY ?? ""}`) && el.gkId) copy.mounted.scroll.push({ node, path });
+  if (el.kind === "scrollbar") copy.mounted.bars.push({ node, target: String(el.arg) });
+  for (const h of el.handlers) listen(node, el, h, copy, path);
+  const inner = { path, ellipsis: gkEllipsis ?? ctx.ellipsis };
+  for (const kid of el.kids) node.append(build(kid, copy, inner));
+  return node;
+}
+
+// Turns at a steady clock shared by every spinner, so a re-render doesn't restart one.
+function spinner(node, ms) {
+  const anim = node.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }],
+    { duration: ms, iterations: Infinity });
+  anim.currentTime = (document.timeline.currentTime ?? 0) % ms;
+  return () => anim.cancel();
+}
+
+/** Before a render replaces the nodes: keep scroll offsets by element id path, drop listeners. */
+export function beforeUnmount(copy) {
+  for (const { node, path } of copy.mounted?.scroll ?? []) copy.state.set(`scroll:${path}`, [node.scrollLeft, node.scrollTop]);
+  for (const f of copy.mounted?.cleanup ?? []) f();
+  copy.observer?.disconnect();
+}
+
+/** After the nodes are in the page: focus, hover, scroll offsets, bars, sizes. */
+export function afterMount(copy) {
+  const m = copy.mounted;
+  for (const { node, path } of m.scroll) {
+    const [x, y] = copy.state.get(`scroll:${path}`) ?? [0, 0];
+    node.scrollLeft = x;
+    node.scrollTop = y;
+  }
+  for (const handle of m.focus) if (handle.wanted && document.activeElement !== handle.element) handle.focus();
+  for (const { node, css } of m.hover) if (node.matches(":hover")) applyState(node, css, true);
+  for (const bar of m.bars) config.wireBar?.(bar.node, copy.container, bar.target);
+  for (const handle of copy.scrollHandles ?? []) handle.flush();
+  if (m.observe.length) {
+    copy.observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const o = m.observe.find((o) => o.node === entry.target);
+        if (!o) continue;
+        const width = Math.round(entry.borderBoxSize[0].inlineSize * 100) / 100;
+        const height = Math.round(entry.borderBoxSize[0].blockSize * 100) / 100;
+        const key = `size:${o.path}:${m.observe.indexOf(o)}`;
+        const last = copy.state.get(key);
+        if (last && last.width === width && last.height === height) continue;
+        copy.state.set(key, { width, height });
+        within(copy, "event", () => o.h.handler({ width, height }, copy.cx));
+      }
+    });
+    for (const { node } of m.observe) copy.observer.observe(node);
+  }
+}
+
+export { currentCopy };
