@@ -15,7 +15,7 @@ feedback" lines. Nothing else changes.
  ];
  
  const LOOKS = { main: "Herdr", terminals: "Terminals", win98: "Herdr 98" };
-@@ -1264,9 +1263,7 @@
+@@ -1253,9 +1252,7 @@
          .border_r(1)
          .border_color(t.border)
          .overflow_y_scrollbar()
@@ -28,7 +28,7 @@ feedback" lines. Nothing else changes.
          // people should see that they scroll.
 --- a/defaults/frame/welcome/main.js
 +++ b/defaults/frame/welcome/main.js
-@@ -515,8 +515,7 @@
+@@ -503,8 +503,7 @@
            .bg(t.raised)
            .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child("More examples in Settings"))
            .child(this.para(t, "Settings \u203a Look has more layouts to try or start from, Herdr 98 among them. Your agent can copy any of them and change anything.")),

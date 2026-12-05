@@ -1,9 +1,11 @@
 // The in-app core: the part of hc (herdr-core) that acts as a hub for the
-// machines it added, ported to TypeScript (docs/in-app-core.md). It runs no
-// terminals; each machine is reached over a link the app opens.
+// machines it added, ported to TypeScript (docs/in-app-core.md). Each machine
+// is reached over a link the app opens. Given `spawn`, it also runs This
+// computer's terminals (local.ts), each a program the app starts.
 
 import { cleanName } from "./addr.ts";
 import { memoryLinkPair, type ByteLink } from "./link.ts";
+import { LocalTerminals, type Spawn } from "./local.ts";
 import type { Machine } from "./machines.ts";
 import { forget, startAll } from "./remote.ts";
 import { Core, TIMING, randomHex, type CoreInfo, type CoreStorage, type Doc, type OpenLink, type Saved, type Timing } from "./runtime.ts";
@@ -12,6 +14,7 @@ import { serve } from "./server.ts";
 export type { ByteLink } from "./link.ts";
 export type { Machine } from "./machines.ts";
 export type { CoreInfo, CoreStorage, Doc, OpenLink, Saved, Timing } from "./runtime.ts";
+export type { Program, ProgramIo, ProgramSpec, SavedTerminals, Spawn } from "./local.ts";
 export { TIMING, VERSION } from "./runtime.ts";
 
 export interface InAppCore {
@@ -41,6 +44,12 @@ export interface CoreOptions {
   name: string;
   timing?: Partial<Timing>;
   log?: (message: string) => void;
+  /** Starts a program for a terminal here; without it, this core runs no terminals. */
+  spawn?: Spawn;
+  /** The program a terminal runs when it names none (hc: the user's shell). */
+  shell?: string[];
+  /** A terminal's cwd when it names none. */
+  home?: string;
 }
 
 /** Loads the core's identity, machines and documents, and starts keeping each machine's line up. */
@@ -76,6 +85,10 @@ export async function startCore(opts: CoreOptions): Promise<InAppCore> {
     docs,
     log: opts.log ?? ((m) => console.warn(m)),
   });
+  if (opts.spawn) {
+    core.local = new LocalTerminals(core, opts.spawn, opts.shell ?? ["sh"], opts.home ?? "/");
+    core.local.load(saved.terminals);
+  }
   startAll(core);
   return {
     info,
@@ -92,6 +105,7 @@ export async function startCore(opts: CoreOptions): Promise<InAppCore> {
         forget(core, m.id);
       }
       await core.saved();
+      await core.local?.saved();
     },
     release() {
       for (const m of [...core.machines]) forget(core, m.id);
@@ -111,5 +125,6 @@ export function memoryStorage(initial: Saved = {}): CoreStorage & { state: Saved
     saveCore: async (info) => void (state.core = { ...info }),
     saveMachines: async (machines) => void (state.machines = structuredClone(machines)),
     saveDocs: async (docs) => void (state.docs = structuredClone(docs)),
+    saveTerminals: async (terminals) => void (state.terminals = structuredClone(terminals)),
   };
 }

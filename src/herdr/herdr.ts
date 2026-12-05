@@ -8,7 +8,9 @@
 // one) and queues the command, which lands after the caller returns.
 //
 // What the app has no counterpart for is cut as docs/herdr-parity.md says:
-// this computer (exec, readTextFile and knownAgents without `on`), the
+// This computer runs terminals only (exec without `on` fails; knownAgents
+// without `on` lists every agent, none installed; its files are the app's
+// home, deviation 9), the
 // system's pickers, fonts beyond the app's (deviation 8), telemetry and
 // feedback (11), and the updater (10: this project's versions and notes).
 // herdr-app is Apache-2.0, by its authors; this port is part of herdr-chromeos.
@@ -128,7 +130,8 @@ const live = (key: string) => read(key, w().value(key));
 
 // ---- the machine and files --------------------------------------------------
 
-const noComputer = (what: string) => Promise.reject(new Error(`${what} without \`on\` runs on this computer, which Herdr for ChromeOS doesn't have: pass a machine (see docs/herdr-parity.md)`));
+/** This computer runs terminals only, each the app's shell: no program runs there for a mod (deviation 2). */
+const noComputer = (what: string) => Promise.reject(new Error(`${what} without \`on\` runs on this computer, which runs terminals only in Herdr for ChromeOS: pass a machine (see docs/herdr-parity.md)`));
 
 function execLimit(options: any): number {
   const t = options?.timeout;
@@ -226,8 +229,9 @@ export const knownAgents = (options: { on?: string | null } = {}) => asCopy(know
 
 async function knownNow(options: { on?: string | null } = {}) {
   const on = options?.on;
-  if (!on) return noComputer("knownAgents");
   const list = P.startable();
+  // No agent runs on this computer: each is listed, none installed (deviation 2).
+  if (!on) return list.map((a) => ({ ...a, installed: false }));
   const commands = list.map((a) => a.run[0]!).filter(Boolean);
   const key = commands.join("\0");
   const cached = agentChecks.get(on);

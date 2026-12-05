@@ -20,7 +20,9 @@ The app's home is `/home/herdr-chromeos`: files kept in IndexedDB (database
 | `~/.ssh/id_ed25519` | Made from the device key: a handle. It reads as four comment lines that say the key is a non-extractable WebCrypto key, with its fingerprint. No byte of the private key is in it, because the app cannot read the key either. |
 
 Other files under `~/.ssh` (an `Include`'s, for example) are stored like
-`config`.
+`config`, and so is any file the shell writes elsewhere in the home. An
+empty folder the shell makes (`mkdir`) is kept as a `dir/` marker, which
+goes once a file is written in it.
 
 Two interfaces reach the home:
 
@@ -28,15 +30,46 @@ Two interfaces reach the home:
   which resolves a file's text or `null`, as herdr-app's `readTextFile`
   does. The `herdr.d.ts` layer gives mods this, for `home()` and
   `readTextFile`; it cannot write (docs/herdr-parity.md, deviation 9).
-- **`AppHome`** also writes, for the app's SSH and Settings only.
+- **`AppHome`** also writes, for the app's SSH, Settings and the shell.
   `writeTextFile(path, text, expected)` is herdr-app's compare-and-swap:
   `expected` is the text the caller read, or `null` to create the file, and
   a mismatch rejects with herdr-app's message. `update(path, change)`
-  retries a lost race. Only files under `~/.ssh` take a write, never the
-  device key's two; each file is at most 1 MiB.
+  retries a lost race. Through these, only files under `~/.ssh` take a
+  write. The shell's commands (`edit`, `cp`, `mv`, `rm`, `mkdir`) write
+  through `shellWrite` and `mkdir`, anywhere in the home. Neither writes
+  the device key's two files; each file is at most 1 MiB.
 
-Settings will edit `~/.ssh/config` through `AppHome.writeTextFile` once it
-is ported (PLAN.md, M5, step 5).
+Settings edits `~/.ssh/config` through `AppHome.writeTextFile` (patch
+0007).
+
+## The shell
+
+Each of This computer's terminals runs the app's shell (`go/shell/`, on
+`mvdan.cc/sh` and `golang.org/x/term`, in the same wasm as the SSH layer),
+in the app's home. `help` lists its commands:
+
+- `ssh [user@]host[:port]` or an alias, with a pty, resolved and checked as
+  below.
+- `hc machine add|login|ls|rm|rename|update`, `hc label` and `hc ls`, which
+  call the in-app core as hc's commands call hc.
+- `ssh-keygen -lf` for a key's fingerprint, and `cat`, `ls`, `edit` (a small
+  editor), `cp`, `mv`, `rm`, `mkdir`, `clear` and `exit` over the home.
+
+### Logins
+
+`ssh`, `hc machine add` and `hc machine login` log in as ssh does: the
+device key first, then a password or a code (keyboard-interactive) where
+the machine offers them, typed in the terminal and never stored. Where the
+machine refuses the device key and offers nothing else, the shell prints
+the device key's `authorized_keys` line to add there. After a typed login,
+the shell offers to add the device key's line to the machine's
+`authorized_keys`; the answer defaults to No.
+
+A connection that `hc machine add` or `hc machine login` logged in with is
+handed to the in-app core, and the machine's lines ride it, as ssh's
+`ControlMaster` with `ControlPersist=600`: it stays 10 minutes after its
+last channel closes. After that, a line dials with the device key, and a
+machine that needs a typed login shows `needs_login` again.
 
 ## Resolving a target
 
@@ -102,10 +135,12 @@ A host is looked up by the name ssh uses: the `HostName` on port 22, and
 `[HostName]:port` on any other port, lowercased.
 
 - **A key the file has for the name**: the connection goes on.
-- **No line for the name**: the page shows the fingerprint to confirm,
-  where ssh would ask in a terminal. Once confirmed, the key is written as a
-  plain line at the end, as ssh writes it: `[127.0.0.1]:2222 ssh-ed25519
-  AAAA…`. Declined, nothing is written and the connection fails.
+- **No line for the name**: in This computer's terminal, the shell shows
+  the fingerprint and asks `(yes/no/[fingerprint])?`, as ssh does. Once
+  confirmed, the key is written as a plain line at the end, as ssh writes
+  it: `[127.0.0.1]:2222 ssh-ed25519 AAAA…`. Declined, nothing is written and
+  the connection fails. A machine's lines and Add machine ask nothing: they
+  fail with "Host key verification failed.", as ssh with `BatchMode`.
 - **Another key for the name**, or the key in a `@revoked` line: the
   connection is refused without a question (fail closed). To accept a
   machine's new key, remove its line from `~/.ssh/known_hosts`.
@@ -158,7 +193,8 @@ A version 3 database cannot be opened by an older version of the app.
 | `Include` of any file, `glob(3)` | Files of the app's home only | The app has no other files. |
 | A key of another type known for the host: ssh asks (or uses the known type) | Refused, as a changed key | The pins refused any other key, type included; failing closed keeps that. |
 | `@cert-authority` lines vouch for host certificates | Ignored | The app's SSH takes no host certificates. |
-| `StrictHostKeyChecking`, `UserKnownHostsFile`, `HashKnownHosts`, `CheckHostIP` | Always ask in the page; one file; plain lines written | The owner confirms each new key; `known_hosts` stays readable. |
-| A password or keyboard-interactive prompt | None: the device key's `authorized_keys` line and Try again | No password login (DESIGN.md, *Credentials*; docs/herdr-parity.md, deviation 3). |
+| `StrictHostKeyChecking`, `UserKnownHostsFile`, `HashKnownHosts`, `CheckHostIP` | The shell always asks; lines never ask; one file; plain lines written | The owner confirms each new key; `known_hosts` stays readable. |
+| A password or keyboard-interactive prompt, any time ssh authenticates | In the shell only (*Logins*); a machine's lines use the device key or a shared login | A typed login is the owner's, in a terminal (docs/herdr-parity.md, deviation 3). |
+| `ControlMaster`, `ControlPath`, `ControlPersist` | A typed login is always shared with the machine's lines for 10 minutes | As hc's `machine login` keeps a login for its lines (PLAN.md, *After M5: This computer, terminal only*). |
 | ssh never writes `~/.ssh/config` | Add machine writes a `Host` for a typed target | DESIGN.md, *Credentials*: the machine is then reached by its alias, as a picked one is. |
 | known_hosts has no fingerprint-only lines | Pin lines, comments to ssh | The pins kept no key (*Updates*). |

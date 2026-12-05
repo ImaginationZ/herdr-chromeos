@@ -11,35 +11,26 @@ const UPSTREAM = new URL("../../upstream/herdr-app/defaults/", import.meta.url).
 
 test("the patches apply to a copy and leave the submodule as it is", () => {
   expect(patches()).toEqual([
-    "0001-sheet-side-no-this-computer.patch", "0002-search-key-name.patch", "0003-device-key-line.patch",
-    "0004-frames-search-key-name.patch", "0005-frames-no-this-computer.patch", "0006-frames-device-key-line.patch",
-    "0007-settings-ssh-config.patch", "0008-settings-own-updates.patch", "0009-frames-no-feedback-telemetry.patch",
+    "0002-search-key-name.patch", "0004-frames-search-key-name.patch", "0007-settings-ssh-config.patch", "0008-settings-own-updates.patch", "0009-frames-no-feedback-telemetry.patch",
     "0010-welcome-main-layout-only.patch", "0011-welcome-no-own-computer.patch",
   ]);
   const out = mkdtempSync(join(tmpdir(), "herdr-app-"));
   try {
     const dir = patchedDefaults(out);
     const read = (base: string, p: string) => readFileSync(join(base, p), "utf8");
-    // Deviation 2: no "This computer" group, row or footer label.
-    expect(read(UPSTREAM, "mods/sheet-side/spaces.js")).toContain("[null, ...remote]");
-    expect(read(dir, "mods/sheet-side/spaces.js")).not.toContain("[null, ...remote]");
-    expect(read(dir, "mods/sheet-side/menus.js")).not.toContain("new Map([[null, null]])");
-    expect(read(dir, "mods/sheet-side/main.js")).toContain('machine ?? "Machines"');
+    // Deviation 2: This computer is there, as herdr-app has it (its group, menu row and footer label).
+    for (const m of ["mods/sheet-side/spaces.js", "mods/sheet-side/main.js"]) expect(read(dir, m)).toBe(read(UPSTREAM, m));
+    expect(read(dir, "mods/sheet-side/spaces.js")).toContain("[null, ...remote]");
+    expect(read(dir, "mods/sheet-side/menus.js")).toContain("new Map([[null, null]])");
     // Deviation 13: the platform key is Search.
     for (const m of ["help/main.js", "new-menu/main.js", "menu/main.js", "sheet-side/menus.js"]) {
       expect(read(UPSTREAM, `mods/${m}`)).toContain('platform: "Super"');
       expect(read(dir, `mods/${m}`)).toContain('platform: "Search"');
       expect(read(dir, `mods/${m}`)).not.toContain('platform: "Super"');
     }
-    // Deviation 3: a machine that refuses the key shows the device key's line and Try again, in the sidebar and the toast.
-    expect(read(UPSTREAM, "mods/sheet-side/spaces.js")).toContain("hc machine login ${m}");
-    const side = read(dir, "mods/sheet-side/spaces.js");
-    expect(side).toContain("doesn't accept this app's key: add to ~/.ssh/authorized_keys there");
-    expect(side).toContain("machine-login-retry-");
-    expect(side).toContain("/.ssh/id_ed25519.pub");
-    const toast = read(dir, "mods/toast/main.js");
-    expect(toast).toContain("toast-login-retry");
-    expect(read(UPSTREAM, "mods/toast/main.js")).not.toContain("toast-login-retry");
+    // Deviation 3 is gone: a machine that needs a login says to run `hc machine login <m>`, as herdr-app says it.
+    expect(read(dir, "mods/sheet-side/spaces.js")).toContain("hc machine login ${m}");
+    expect(read(dir, "mods/toast/main.js")).toBe(read(UPSTREAM, "mods/toast/main.js"));
     // The frames (0004 to 0011).
     const settings = read(dir, "frame/settings/main.js");
     const welcome = read(dir, "frame/welcome/main.js");
@@ -49,16 +40,11 @@ test("the patches apply to a copy and leave the submodule as it is", () => {
       expect(read(UPSTREAM, f)).toContain('platform: "Super"');
       expect(read(dir, f)).toContain('platform: "Search"');
     }
-    // 2: no This computer row in Settings or the welcome.
-    expect(read(UPSTREAM, "frame/settings/main.js")).toContain('"This computer"');
-    expect(settings).not.toContain('"This computer"');
-    expect(welcome).not.toContain('"This computer"');
-    // 3: the device key's line and Try again in Settings and the welcome.
-    for (const [text, retry] of [[settings, "st-m-login-retry-"], [welcome, "w-login-retry-"]] as const) {
-      expect(text).toContain("doesn't accept this app's key: add to ~/.ssh/authorized_keys there");
-      expect(text).toContain("/.ssh/id_ed25519.pub");
-      expect(text).toContain(retry);
-      expect(text).not.toContain('"needs a login: run"');
+    // 2 and 3: This computer's row, and "needs a login: run" with `hc machine login <m>`, in Settings and the welcome, as herdr-app has them.
+    for (const text of [settings, welcome]) {
+      expect(text).toContain('"This computer"');
+      expect(text).toContain('"needs a login: run"');
+      expect(text).not.toContain("id_ed25519.pub");
     }
     // 4: the ssh config editor, written with the text it was read as.
     expect(settings).toContain("await writeTextFile(this.sshFile(), text, this.ssh.raw);");

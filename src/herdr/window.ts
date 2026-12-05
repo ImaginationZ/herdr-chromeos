@@ -380,6 +380,13 @@ export class AppWindow {
         });
         refresh = true;
         terminals = true;
+        // This computer's document first, as window.rs:803-819 reads it on each new subscription.
+        const result = await round(this.core, { machine: "", version: 0, write: null });
+        await this.serial(() => {
+          this.slot("").connection(true, null, null);
+          this.documentsUpdated(null, [result]);
+          this.sync();
+        });
       } catch {
         this.feed = null;
       }
@@ -404,6 +411,7 @@ export class AppWindow {
     await this.serial(() => {
       if (resynced) this.writtenSeen.clear();
       else for (const [a, w] of [...this.writtenSeen]) if ((seen.get(a) ?? -1) >= w) this.writtenSeen.delete(a);
+      if (this.feed !== null && !this.feed.closed) this.slot("").connection(true, null, null);
       const changed = this.documentsUpdated(machines, []);
       if (listed) this.terminalsListed(listed);
       else this.tendTerminals(false);
@@ -413,6 +421,13 @@ export class AppWindow {
   }
 
   // ---- documents (window.rs:2276-2448) --------------------------------------
+
+  /** `documents.entry(machine).or_default()`. */
+  private slot(machine: string): Slot {
+    let slot = this.documents.get(machine);
+    if (!slot) this.documents.set(machine, (slot = new Slot()));
+    return slot;
+  }
 
   flushDocuments(refresh: boolean): void {
     if (this.feed === null) return;
@@ -799,7 +814,8 @@ export class AppWindow {
       const cwd = addr ? (this.cwds.get(addr) ?? null) : null;
       focused = { space: p.id, tab: ctx.id, terminal: addr, shown: this.swapped.get(fpane) ?? null, pane: fpane, agent: shown, cwd, selection: null };
     }
-    const machines = [...this.documents].filter(([n]) => n !== "").map(([name, slot]) => ({ name, layout: slot.layout() }));
+    // By name, This computer ("": null) first, as herdr-app's BTreeMap gives them.
+    const machines = [...this.documents].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([name, slot]) => ({ name: name === "" ? null : name, layout: slot.layout() }));
     this.publishValue("machines", machines);
     this.publishValue("spaces", spaces);
     this.publishValue("agents", agents);
@@ -1079,29 +1095,6 @@ export class AppWindow {
     return C.validateArgs(c, args);
   }
 
-  /** The machine a new space goes on when none is named (deviation 1): the shown space's, else the only connected one. */
-  private pickMachine(args: Json, person: boolean): { machine: string | null; ask?: "machines" | "add" } {
-    // An empty name is this computer in herdr-app; this app has none, so it is the same as none named.
-    const m = newSpaceMachine(args, person, this.model);
-    if (m !== null) return { machine: m };
-    const connected = [...this.documents].filter(([n, s]) => n !== "" && s.connected).map(([n]) => n);
-    if (connected.length === 1) return { machine: connected[0]! };
-    if (this.documents.size === 0 || [...this.documents.keys()].every((n) => n === "")) return { machine: null, ask: "add" };
-    return { machine: null, ask: "machines" };
-  }
-
-  private ask(what: "machines" | "add", person: boolean): Json {
-    if (!person) {
-      return { error: what === "add" ? "No machine yet: add one first (hc machine add)" : "space.new needs machine: more than one machine is connected (hc machine ls)" };
-    }
-    if (what === "add") {
-      if (!this.overlays.some((o) => o.id === "mod-machine-add")) this.openOverlay("mod-machine-add", { ...(this.modOverlay("machine-add") ?? { kind: "dialog", width: 560 }), mod: "machine-add" });
-    } else {
-      this.openOverlay(this.newOverlayId(), { mod: "sheet-side", kind: "popup", width: 220, height: 320, props: { menu: "machines" } });
-    }
-    return { asked: "machine" };
-  }
-
   private modOverlay(name: string): Json | null {
     const j = this.hooks.modJson?.(name);
     if (!j) return null;
@@ -1138,17 +1131,13 @@ export class AppWindow {
     const miss = C.missing(command, args);
     if (miss) return { error: `${name} needs ${miss}` };
     let a = isObject(args) ? { ...args } : {};
-    if (name === "space.new" || (name === "tab.new" && person && a.space == null && a.mod == null && !this.model.activeSpace())) {
-      const pick = this.pickMachine(a, person);
-      if (pick.ask) return this.ask(pick.ask, person);
-      if (name === "space.new") a.machine = pick.machine;
-      else a = { ...a, __machine: pick.machine };
-    }
+    // A new space goes on the named machine, else the shown space's, else this computer (window.rs:3333).
+    if (name === "space.new") a.machine = newSpaceMachine(a, person, this.model);
     if (STRUCTURAL.has(name)) {
       const node = arg(a, "id") ?? arg(a, "space") ?? arg(a, "pane");
       const target = (node ? (this.model.space(node) ?? this.model.spaceOf(node)) : undefined) ?? this.model.activeSpace();
       const machine =
-        name === "space.new" ? (str(a.machine) || null) : name === "terminal.park" ? machineOf(arg(a, "terminal") ?? "") : (target?.machine ?? (name === "tab.new" ? (a.__machine ?? null) : null));
+        name === "space.new" ? (str(a.machine) || null) : name === "terminal.park" ? machineOf(arg(a, "terminal") ?? "") : (target?.machine ?? null);
       const err = this.requireDocument(machine);
       if (err) return { error: err };
     }
@@ -1496,7 +1485,7 @@ export class AppWindow {
         const n = arg(a, "name") ?? "";
         const modName = arg(a, "mod");
         if (modName !== null) reply = await answer(() => this.newModTab(arg(a, "space"), n, modName, a.props ?? null, focus));
-        else if (person && a.space == null && !m.activeSpace()) reply = await answer(() => this.newSpace("", arg(a, "folder"), n, this.argvOf(a), arg(a, "task"), a.__machine ?? null, focus));
+        else if (person && a.space == null && !m.activeSpace()) reply = await answer(() => this.newSpace("", arg(a, "folder"), n, this.argvOf(a), arg(a, "task"), null, focus));
         else reply = await answer(() => this.newTab(arg(a, "space"), n, arg(a, "folder"), this.argvOf(a), arg(a, "task"), focus));
         if (reply?.error) return reply;
         break;

@@ -60,7 +60,7 @@ export async function startWindow(o: { core: AppCore; home: AppHome; questions: 
   await link.start();
   let ws: Workspace | null = null;
   const app = herdr.startHerdr({
-    core: withMachineAdd(link.core(), o.core, o.home, o.questions),
+    core: withMachineAdd(link.core(), o.core, o.home),
     storage: localStorage,
     home: homeReader(o.home),
     // Settings edits ~/.ssh/config in the app's home (deviation 4).

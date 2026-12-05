@@ -79,7 +79,7 @@ export class Space {
   /** The name someone gave it; empty: named after where its first terminal is. */
   name: string;
   folder: string;
-  /** The machine its terminals run on; null: this computer (never, in this app). */
+  /** The machine its terminals run on; null: this computer. */
   machine: string | null = null;
   tabs: Tab[];
   /** The selected tab. */

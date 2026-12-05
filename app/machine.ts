@@ -5,10 +5,13 @@
 // (docs/in-app-core.md, *What the app supplies*). A target resolves as ssh
 // resolves it, with the app's ~/.ssh/config (app/ssh-config.ts); host keys
 // are checked against ~/.ssh/known_hosts (app/known-hosts.ts): a new one is
-// confirmed once, a changed one refused.
+// confirmed once, a changed one refused. A line never asks a person: what a
+// login needs typed (a host key, a password, a code) is asked in a terminal
+// by `hc machine login` (go/shell), whose connection the lines then share
+// (`adopt`), as hc's ssh shares one with ControlPersist=600.
 
 import { SshByteLink } from "../src/ssh/ssh-link.ts";
-import { SshMachine, type HostKeyInfo, type KeySigner, type TcpCarrier } from "../src/ssh/ssh.ts";
+import { SshMachine, type HostKeyInfo, type KeySigner, type TcpCarrier, type WasmClient } from "../src/ssh/ssh.ts";
 import type { ByteLink, OpenLink } from "../src/core/index.ts";
 import { knownHostsName, type HostKeyCheck } from "./known-hosts.ts";
 
@@ -105,13 +108,29 @@ export class HostKeyChangedError extends Error {
   }
 }
 
-/** The owner did not trust a first-use host key: nothing was written, and the connection was not made. */
+/**
+ * A first-use host key was not trusted: nothing was written, and the
+ * connection was not made. With no one to ask (a line, as ssh with
+ * BatchMode), ssh's own words.
+ */
 export class HostKeyNotTrustedError extends Error {
   override readonly name = "HostKeyNotTrustedError";
   readonly kind = "unreachable";
-  constructor(readonly address: string, readonly presented: HostKeyInfo) {
-    super(`The key of ${address} (${presented.type} ${presented.fingerprint}) was not trusted. Not connecting.`);
+  constructor(readonly address: string, readonly presented: HostKeyInfo, asked = true) {
+    super(
+      asked
+        ? `The key of ${address} (${presented.type} ${presented.fingerprint}) was not trusted. Not connecting.`
+        : `No ${keyKind(presented.type)} host key is known for ${address} and you have requested strict checking. Host key verification failed.`,
+    );
   }
+}
+
+/** A key type as ssh names it in its messages. */
+function keyKind(type: string): string {
+  if (type.includes("ed25519")) return "ED25519";
+  if (type.startsWith("ecdsa")) return "ECDSA";
+  if (type.includes("rsa")) return "RSA";
+  return type.toUpperCase();
 }
 
 export interface LinesOptions {
@@ -122,7 +141,8 @@ export interface LinesOptions {
   /** How ssh reaches a target (app/ssh-config.ts over the app's home); without it, `ssh://user@host:port` only. */
   resolve?(target: string): Promise<MachineConfig>;
   openCarrier(host: string, port: number): Promise<TcpCarrier>;
-  confirm: ConfirmHostKey;
+  /** Asks a person about a new host key; without it, nothing is asked and the key is refused, as ssh with BatchMode. */
+  confirm?: ConfirmHostKey;
   /** How long a connection with no channel stays open (an add's probe is followed by its line). */
   idleMs?: number;
 }
@@ -132,7 +152,12 @@ interface Conn {
   alive: boolean;
   channels: number;
   idle?: ReturnType<typeof setTimeout>;
+  /** How long it stays open with no channel; a login's: ControlPersist=600. */
+  persistMs?: number;
 }
+
+/** How long a login typed in a terminal stays open with no line on it: hc's ControlPersist=600. */
+export const LOGIN_PERSIST_MS = 600_000;
 
 /**
  * The SSH connections the in-app core's lines run on, one per machine
@@ -223,6 +248,30 @@ export class SshLines {
    * owner is asked, and a trusted key is written and connected to again. A
    * different key on that second connection is a changed key, refused.
    */
+  /**
+   * A connection a person logged in with (`hc machine login` in This
+   * computer's shell): the machine's lines ride it, as hc's lines ride the
+   * ssh master its login left (ControlPersist=600). One already up stays,
+   * and the new one closes.
+   */
+  adopt(address: string, client: WasmClient): void {
+    const machine = SshMachine.adopt(address, client);
+    const known = this.#conns.get(address);
+    if (this.#released || known?.alive) {
+      machine.close();
+      return;
+    }
+    const conn: Conn = { machine, alive: true, channels: 1, persistMs: LOGIN_PERSIST_MS };
+    this.#conns.set(address, conn);
+    void machine.done.then(() => {
+      if (!conn.alive) return;
+      conn.alive = false;
+      this.#lost = true;
+      if (this.#conns.get(address) === conn) this.#conns.delete(address);
+    });
+    this.#letGo(address, conn);
+  }
+
   async #connect(config: MachineConfig): Promise<Conn> {
     const { privateKey, signer, openCarrier, hostKeys } = this.opts;
     const address = addressOf(config);
@@ -258,7 +307,7 @@ export class SshLines {
     let made = await attempt();
     if (made.unknown) {
       const info = made.unknown;
-      if (!(await this.#ask(config, info))) throw new HostKeyNotTrustedError(address, info);
+      if (!this.opts.confirm || !(await this.#ask(config, info))) throw new HostKeyNotTrustedError(address, info, Boolean(this.opts.confirm));
       await hostKeys.add(name, info);
       made = await attempt();
       if (!made.machine) throw new HostKeyChangedError(address, { type: info.type, fingerprint: info.fingerprint }, made.unknown!);
@@ -284,7 +333,7 @@ export class SshLines {
     const key = `${addressOf(config)} ${info.type} ${info.fingerprint}`;
     let p = this.#asking.get(key);
     if (!p) {
-      p = this.opts.confirm(config, info).finally(() => this.#asking.delete(key));
+      p = (this.opts.confirm?.(config, info) ?? Promise.resolve(false)).finally(() => this.#asking.delete(key));
       this.#asking.set(key, p);
     }
     return p;
@@ -304,7 +353,7 @@ export class SshLines {
     conn.idle = setTimeout(() => {
       if (conn.channels > 0 || !conn.alive) return;
       this.#close(address, conn);
-    }, this.opts.idleMs ?? 10_000);
+    }, conn.persistMs ?? this.opts.idleMs ?? 10_000);
   }
 
   #close(address: string, conn: Conn): void {

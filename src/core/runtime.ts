@@ -1,6 +1,7 @@
 // The in-app core's state: the part of herdr-core's runtime.rs (`State`,
-// runtime.rs:53-120, at 0b968a2f4218, hc 0.1.23) that a core with no
-// terminals keeps, plus what the app injects (storage, links, timing).
+// runtime.rs:53-120, at 0b968a2f4218, hc 0.1.23) that the in-app core keeps,
+// plus what the app injects (storage, links, timing, the program its own
+// terminals run: local.ts).
 // herdr-core is Apache-2.0, by its authors; this port is part of herdr-chromeos.
 
 import type { ByteLink } from "./link.ts";
@@ -9,6 +10,7 @@ import type { Json, JsonObject } from "./rpc.ts";
 import type { LineState } from "./remote.ts";
 import type { Relayed } from "./remote/viewers.ts";
 import type { Sub } from "./events.ts";
+import type { LocalTerminals, SavedTerminals } from "./local.ts";
 
 /** The hc version whose behavior the port follows (its hello and server.status say it). */
 export { VERSION } from "./version.ts";
@@ -29,6 +31,8 @@ export interface Saved {
   core?: CoreInfo;
   machines?: Machine[];
   docs?: Record<string, Doc>;
+  /** This computer's terminals (local.ts). */
+  terminals?: SavedTerminals;
 }
 
 /** Each save writes the whole of what it names. A failed `saveDocs` fails its `doc.set`. */
@@ -37,6 +41,8 @@ export interface CoreStorage {
   saveCore(info: CoreInfo): Promise<void>;
   saveMachines(machines: Machine[]): Promise<void>;
   saveDocs(docs: Record<string, Doc>): Promise<void>;
+  /** This computer's terminals; a storage without it keeps them for the run only. */
+  saveTerminals?(terminals: SavedTerminals): Promise<void>;
 }
 
 /** A link to `hc connect` on the machine (an SSH exec channel). It may throw an error with a `kind`. */
@@ -108,6 +114,8 @@ export class Core {
   readonly mirrors = new Map<string, Map<string, JsonObject>>();
   readonly mirrorBytes = new Map<string, number>();
   readonly events: { seq: number; subs: Sub[] } = { seq: 0, subs: [] };
+  /** This computer's terminals, when the app gave the core a program to run (index.ts `spawn`). */
+  local: LocalTerminals | undefined;
   readonly changed = new Notify();
   #saving: Promise<void> = Promise.resolve();
   /** doc.set runs one at a time: hc holds its state lock across the write. */

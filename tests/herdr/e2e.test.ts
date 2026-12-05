@@ -117,14 +117,19 @@ const documentOf = async (machine: string) => (await node.call("doc.get", { name
 const box = async (page: Page, sel: string) => (await page.locator(sel).first().boundingBox())!;
 const panesOf = (page: Page) => e2e(page, "s.herdr.panes()") as Promise<any[]>;
 const screenText = (page: Page, t: string) => e2e(page, `s.screenText(${JSON.stringify(t)})`) as Promise<string | null>;
-/** Deviation 2: nothing on screen names this computer. */
-const noThisComputer = async (page: Page) => expect(await page.evaluate(() => document.body.innerText)).not.toMatch(/this computer/i);
+/** Deviation 2: This computer is listed, as herdr-app lists it (it runs terminals only). */
+const thisComputer = async (page: Page) => expect(await page.evaluate(() => document.body.innerText)).toMatch(/This computer/);
 
 beforeAll(async () => {
   mkdirSync(SHOTS, { recursive: true });
   const dir = await buildE2e();
   ms = await startMachines();
-  core = await startCore({ storage: memoryStorage(), openLink: ms.openLink, name: "herdr-chromeos", log: () => {} });
+  // This computer's terminals run a stand-in for the app's shell (go/shell; tests/shell.test.ts runs the real one).
+  const spawn = (_spec: unknown, io: { output(b: Uint8Array): void }) => {
+    queueMicrotask(() => io.output(new TextEncoder().encode("~ $ ")));
+    return { input: (b: Uint8Array) => io.output(b), resize: () => {}, kill: () => {} };
+  };
+  core = await startCore({ storage: memoryStorage(), openLink: ms.openLink, name: "herdr-chromeos", log: () => {}, spawn, home: "/home/herdr-chromeos" });
   nodeConn = await within(HcConnection.open(core.connect()), STEP, "hello");
   node = coreOver(nodeConn);
   server = serve(dir);
@@ -155,18 +160,26 @@ describe("the main layout with herdr-app's mods over the in-app core, on two scr
       const r = await e2e(a, `s.herdr.hc(["machine", "add", ${JSON.stringify(f.address)}, "--name", "${name}", "--json"])`);
       expect(r.code).toBe(0);
     }
-    await until(async () => JSON.stringify(await e2e(a, "s.herdr.machines()")) === JSON.stringify([{ name: "m1", layout: "ready" }, { name: "m2", layout: "ready" }]), "both ready");
-    // Deviation 1: no space shown and two machines, so a person's space.new asks which.
+    await until(
+      async () => JSON.stringify(await e2e(a, "s.herdr.machines()")) === JSON.stringify([{ name: null, layout: "ready" }, { name: "m1", layout: "ready" }, { name: "m2", layout: "ready" }]),
+      "both ready",
+    );
+    // As herdr-app: no space shown, so a person's space.new goes on this computer.
     await e2e(a, `s.herdr.run("space.new", {})`);
-    const ask = await until(async () => (await e2e(a, "s.opened")).find(([, spec]: any) => spec.props?.menu === "machines"), "the machines popup");
-    expect(ask[1]).toEqual({ mod: "sheet-side", kind: "popup", width: 220, height: 320, props: { menu: "machines" } });
-    const menu = a.locator(`[data-overlay="${ask[0]}"]`);
+    await until(async () => (await e2e(a, "s.herdr.spaces()")).some((s: any) => s.machine === null), "a space on this computer");
+    // The sidebar's machines menu lists This computer first.
+    const menuId = await e2e(a, `s.herdr.openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 320, props: { menu: "machines" } })`);
+    const menu = a.locator(`[data-overlay="${menuId}"]`);
     await until(async () => (await menu.innerText()).includes("m2"), "the menu lists m2");
     expect(await menu.innerText()).toContain("m1");
-    await noThisComputer(a);
+    expect(await menu.innerText()).toContain("This computer");
+    await thisComputer(a);
     // No press yet: at herdr-app's `pointer` (0, 0), kept 8 px inside.
-    expect(await a.locator(`[data-overlay-body="${ask[0]}"]`).boundingBox()).toMatchObject({ x: 8, y: 8 });
-    await e2e(a, `s.herdr.closeOverlay(${JSON.stringify(ask[0])})`);
+    expect(await a.locator(`[data-overlay-body="${menuId}"]`).boundingBox()).toMatchObject({ x: 8, y: 8 });
+    await e2e(a, `s.herdr.closeOverlay(${JSON.stringify(menuId)})`);
+    const id = (await e2e(a, "s.herdr.spaces()")).find((s: any) => s.machine === null).id;
+    await e2e(a, `s.herdr.run("space.close", { id: ${JSON.stringify(id)}, confirmed: true })`);
+    await until(async () => (await e2e(a, "s.herdr.spaces()")).length === 0, "this computer's space closed");
     expect(await e2e(a, "s.overlays()")).toEqual([]);
   }, 60_000);
 
@@ -229,7 +242,7 @@ describe("the main layout with herdr-app's mods over the in-app core, on two scr
     const grid = await e2e(a, `(() => { const t = s.ws.terminals.get(${JSON.stringify(term)}); return [t.wt.cols, t.wt.rows]; })()`);
     await a.keyboard.type("stty size\n");
     await until(async () => (await screenText(a, term))?.includes(`${grid[1]} ${grid[0]}`), "the pty's size is the grid's");
-    await noThisComputer(a);
+    await thisComputer(a);
     await a.screenshot({ path: join(SHOTS, "layout.png") });
     const doc = await until(async () => { const d = await documentOf("m1"); return d?.spaces?.length ? d : null; }, "m1's document");
     expect(doc.spaces.map((s: any) => [`m1/${s.id}`, s.name, s.tabs.map((t: any) => `m1/${t.id}`)])).toEqual([[space, "work", [first]]]);
@@ -359,7 +372,7 @@ describe("the main layout with herdr-app's mods over the in-app core, on two scr
   test("the agents list and the footer; ctrl-shift-t makes a tab on both screens", async () => {
     const agents = await a.locator('[data-slot="agents"]').innerText();
     expect(agents.length).toBeGreaterThan(0);
-    await noThisComputer(a);
+    await thisComputer(a);
     expect(await a.locator('[data-slot="sidebar-footer"]').innerText()).not.toMatch(/computer/i);
     await a.locator(`[data-terminal="${term}"]`).click();
     await a.keyboard.press("Control+Shift+T");
@@ -415,8 +428,8 @@ describe("the main layout with herdr-app's mods over the in-app core, on two scr
     expect((await documentOf("m1")).spaces).toEqual([]);
     await a.waitForSelector('[data-empty="no-space"]', { timeout: STEP });
     await until(async () => (await e2e(a, "s.ws.terminals.size")) === 0, "the terminals are let go");
-    await noThisComputer(a);
-    await noThisComputer(b);
+    await thisComputer(a);
+    await thisComputer(b);
   }, 60_000);
 
   test("no page errors, CSP violations, mod errors or missing kit methods", async () => {
@@ -453,13 +466,13 @@ describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
     const wb = (await c.locator(`[data-overlay-body="${id}"]`).boundingBox())!;
     expect([Math.round(wb.width), Math.round(wb.height)]).toEqual([660, 600]);
     await c.screenshot({ path: join(SHOTS, "welcome-1.png") });
-    // Page 2: the machines added, no This computer (deviation 2), Add a machine.
+    // Page 2: This computer and the machines added (deviation 2), Add a machine.
     await click(c, "w-next");
     await until(async () => (await w.innerText()).includes("Add your other machines"), "page 2");
     await until(async () => (await w.innerText()).includes("m2"), "the machines listed");
     expect(await w.innerText()).toContain("m1");
     expect(await w.innerText()).toContain("Add a machine");
-    await noThisComputer(c);
+    await thisComputer(c);
     await c.screenshot({ path: join(SHOTS, "welcome-2.png") });
     // Page 4: no feedback line (11), no Herdr 98 card (14); the palette's key is Ctrl ⇧ P.
     await click(c, "w-next");
@@ -508,7 +521,7 @@ describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
     // The sidebar's gear and app.settings with a section.
     await e2e(c, `s.herdr.run("app.settings", { section: "machines" })`);
     await until(async () => (await s.innerText()).includes("ssh config"), "Machines from app.settings { section }");
-    await noThisComputer(c);
+    await thisComputer(c);
   }, 60_000);
 
   test("Look: zoom, a font, a size and the appearance go to settings.json and apply at once", async () => {

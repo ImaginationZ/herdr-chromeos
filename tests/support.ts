@@ -59,9 +59,9 @@ export interface Fixture {
   stop(): Promise<void>;
 }
 
-/** Starts testsshd; each exec runs `hc connect` against a fresh, isolated core. */
-export async function startTestSshd(): Promise<Fixture> {
-  const child = Bun.spawn([join(root, "dist/testsshd")], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+/** Starts testsshd; each exec runs `hc connect` against a fresh, isolated core. `flags`: testsshd's own (-sh, -password, -code). */
+export async function startTestSshd(flags: string[] = []): Promise<Fixture> {
+  const child = Bun.spawn([join(root, "dist/testsshd"), ...flags], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
   const reader = child.stdout.getReader();
   let text = "";
   while (!text.includes("\n")) {
