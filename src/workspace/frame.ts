@@ -75,6 +75,9 @@ interface OverlayView {
   timer: ReturnType<typeof setTimeout> | null;
   focusBefore: Element | null;
   at?: { x: number; y: number };
+  /** A popup snaps back inside the window whenever its size changes, as GPUI places it each frame. */
+  sized?: ResizeObserver;
+  place?: () => void;
 }
 
 const HANDLE = 6;
@@ -145,9 +148,10 @@ export class Workspace {
     Object.assign(this.toastStack.style, { position: "absolute", right: "16px", bottom: "16px", display: "flex", flexDirection: "column-reverse", alignItems: "flex-end", gap: "8px", pointerEvents: "none", maxHeight: "calc(100% - 32px)" });
     this.frameLayer.dataset.herdr = "frame";
     o.root.append(this.frameLayer, this.overlayLayer, this.toastStack);
+    // A popup opens at the last press, as herdr-app's `pointer` (set by its
+    // `capture_any_mouse_down` only): one opened from the keyboard opens there too.
     addEventListener("mousedown", (e) => (this.pointer = { x: e.clientX, y: e.clientY }), true);
     addEventListener("mousemove", (e) => {
-      this.pointer = { x: e.clientX, y: e.clientY };
       if (this.drag && e.buttons & 1) this.dragTo(e.clientX, e.clientY);
     });
     addEventListener("mouseup", () => this.finishDrag());
@@ -923,6 +927,7 @@ export class Workspace {
     if (!o) return;
     this.overlays.delete(id);
     if (o.timer) clearTimeout(o.timer);
+    o.sized?.disconnect();
     o.layer.remove();
     o.body.remove();
     this.schedule();
@@ -962,15 +967,17 @@ export class Workspace {
     setChildren(o.body, [content]);
     if (o.kind === "popup") {
       const at = spec.at === "top" ? { x: (vw - w) / 2, y: num(spec.offset, 0) } : isObject(spec.at) ? { x: num(spec.at.x, 0), y: num(spec.at.y, 0) } : (o.at ??= { x: this.pointer.x / this.zoom, y: this.pointer.y / this.zoom });
+      // window.rs `position_popup`: at the point, snapped back inside the
+      // window once its size is known (G.placePopup).
       const place = () => {
         const r = o.body.getBoundingClientRect();
-        const x = Math.max(8, Math.min(at.x, vw - r.width / this.zoom - 8));
-        const y = Math.max(8, Math.min(at.y, vh - r.height / this.zoom - 8));
-        Object.assign(o.body.style, { position: "absolute", left: `${x}px`, top: `${y}px` });
+        const p = G.placePopup(at, { width: r.width / this.zoom, height: r.height / this.zoom }, { width: vw, height: vh });
+        Object.assign(o.body.style, { position: "absolute", left: `${p.x}px`, top: `${p.y}px` });
       };
-      Object.assign(o.body.style, { position: "absolute", left: `${Math.max(8, at.x)}px`, top: `${Math.max(8, at.y)}px` });
-      requestAnimationFrame(place);
-      setTimeout(place, 50);
+      Object.assign(o.body.style, { position: "absolute", left: `${Math.max(G.POPUP_MARGIN, at.x)}px`, top: `${Math.max(G.POPUP_MARGIN, at.y)}px` });
+      place();
+      o.place = place;
+      if (!o.sized) (o.sized = new ResizeObserver(() => o.place?.())).observe(o.body);
     } else if (o.kind === "window") {
       const at = o.at ?? (isObject(spec.at) ? spec.at : null);
       Object.assign(o.body.style, at ? { position: "absolute", left: `${at.x}px`, top: `${at.y}px` } : { position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)" });
