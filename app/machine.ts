@@ -105,6 +105,15 @@ export class HostKeyChangedError extends Error {
   }
 }
 
+/** The owner did not trust a first-use host key: nothing was written, and the connection was not made. */
+export class HostKeyNotTrustedError extends Error {
+  override readonly name = "HostKeyNotTrustedError";
+  readonly kind = "unreachable";
+  constructor(readonly address: string, readonly presented: HostKeyInfo) {
+    super(`The key of ${address} (${presented.type} ${presented.fingerprint}) was not trusted. Not connecting.`);
+  }
+}
+
 export interface LinesOptions {
   /** A private key (tests); or `signer`, the device key. */
   privateKey?: Uint8Array;
@@ -207,35 +216,54 @@ export class SshLines {
     return p;
   }
 
+  /**
+   * One SSH connection. A key known_hosts does not have is not asked about
+   * inside the handshake, where its timeout (and the core's 20 s hello) would
+   * run while the owner reads the fingerprint: the handshake is refused, the
+   * owner is asked, and a trusted key is written and connected to again. A
+   * different key on that second connection is a changed key, refused.
+   */
   async #connect(config: MachineConfig): Promise<Conn> {
     const { privateKey, signer, openCarrier, hostKeys } = this.opts;
     const address = addressOf(config);
     const name = knownHostsName(config.host, config.port);
-    let changed: HostKeyChangedError | undefined;
-    const carrier = await openCarrier(config.host, config.port);
-    const machine = await SshMachine.connect({
-      carrier,
-      address,
-      user: config.user,
-      privateKey,
-      signer,
-      keepAliveMs: 15_000,
-      timeoutMs: 20_000,
-      checkHostKey: async (info) => {
-        const known = await hostKeys.check(name, info);
-        if (known.status === "known") return true;
-        if (known.status !== "unknown") {
-          changed = new HostKeyChangedError(address, known.status === "changed" ? known.known : undefined, info);
-          return false;
-        }
-        const ok = await this.#ask(config, info);
-        if (ok) await hostKeys.add(name, info);
-        return ok;
-      },
-    }).catch((error: unknown) => {
-      if (changed) throw changed;
-      throw error;
-    });
+    const attempt = async (): Promise<{ machine?: SshMachine; unknown?: HostKeyInfo }> => {
+      let changed: HostKeyChangedError | undefined;
+      let unknown: HostKeyInfo | undefined;
+      const carrier = await openCarrier(config.host, config.port);
+      try {
+        const machine = await SshMachine.connect({
+          carrier,
+          address,
+          user: config.user,
+          privateKey,
+          signer,
+          keepAliveMs: 15_000,
+          timeoutMs: 20_000,
+          checkHostKey: async (info) => {
+            const known = await hostKeys.check(name, info);
+            if (known.status === "known") return true;
+            if (known.status === "unknown") unknown = info;
+            else changed = new HostKeyChangedError(address, known.status === "changed" ? known.known : undefined, info);
+            return false;
+          },
+        });
+        return { machine };
+      } catch (error) {
+        if (changed) throw changed;
+        if (unknown) return { unknown };
+        throw error;
+      }
+    };
+    let made = await attempt();
+    if (made.unknown) {
+      const info = made.unknown;
+      if (!(await this.#ask(config, info))) throw new HostKeyNotTrustedError(address, info);
+      await hostKeys.add(name, info);
+      made = await attempt();
+      if (!made.machine) throw new HostKeyChangedError(address, { type: info.type, fingerprint: info.fingerprint }, made.unknown!);
+    }
+    const machine = made.machine!;
     const conn: Conn = { machine, alive: true, channels: 0 };
     if (this.#released) {
       machine.close();
