@@ -417,6 +417,43 @@ describe("Files, Changes and worktree over the in-app core", () => {
     await until(async () => (await e2e(page, "s.herdr.agents()")).find((a: any) => a.address === agent.address)?.status === "idle", "idle");
   }, 90_000);
 
+  test("deviation 15: an unshown pane's terminal lets go of its stream after a while, its status stays right, and shown again it attaches and repaints", async () => {
+    const agent = (await e2e(page, "s.herdr.agents()")).find((a: any) => a.status === "idle" && String(a.program?.name ?? a.program).includes("Claude"));
+    expect(agent).toBeDefined();
+    const addr = agent.address as string;
+    const panes = await e2e(page, "s.herdr.panes()");
+    const mine = panes.find((p: any) => p.terminal === addr);
+    const other = panes.find((p: any) => p.terminal && p.tab !== mine.tab);
+    expect(other).toBeDefined();
+    const view = (f: string) => e2e(page, `(() => { const t = s.ws.terminals.get(${JSON.stringify(addr)}); return ${f}; })()`);
+    expect(await view("t.detached === false && t.stream?.state === 'open'")).toBe(true);
+    // Shown, a terminal keeps its stream however long; the wait starts once its pane is not drawn.
+    await e2e(page, "s.ws.idleDetachMs = 800");
+    await page.waitForTimeout(1200);
+    expect(await view("t.detached")).toBe(false);
+    await e2e(page, `s.herdr.run("tab.select", { id: ${JSON.stringify(other.tab)} })`);
+    await page.waitForTimeout(300);
+    expect(await view("t.detached === false && t.stream !== null")).toBe(true);
+    await until(() => view("t.detached === true && t.stream === null && t.element.dataset.detached === 'true'"), "the view lets go of its stream");
+    // No view: terminalRows() answers null, as herdr.d.ts says without an attached one.
+    expect(await e2e(page, `s.herdr.terminalRows(${JSON.stringify(addr)}, 0, 1)`)).toBeNull();
+    // The program asks for the person while no view is attached: the core's events still say so.
+    await e2e(page, `s.app.core.call("terminal.send", { terminal: ${JSON.stringify(addr)}, text: "blocked\\r" })`);
+    await until(async () => (await e2e(page, "s.herdr.agents()")).find((a: any) => a.address === addr)?.status === "blocked", "blocked while detached");
+    await until(async () => (await textOf(page, '[data-slot="agents"]')).includes("Needs you"), "Needs you in the sidebar");
+    const blocked = await css(page, (await e2e(page, "s.herdr.theme()")).blocked);
+    await until(() => page.locator('[data-slot="tabs"] div').evaluateAll((ns, c) => ns.some((n) => getComputedStyle(n).backgroundColor === c), blocked), "the tab's dot");
+    expect(await view("t.detached")).toBe(true);
+    // Shown again: it attaches (a reattach, claiming nothing), and the core repaints what came meanwhile.
+    await e2e(page, `s.herdr.run("tab.select", { id: ${JSON.stringify(mine.tab)} })`);
+    await until(() => view("t.detached === false && t.stream?.state === 'open' && !t.element.dataset.detached"), "attached again");
+    await until(async () => (await e2e(page, `s.screenText(${JSON.stringify(addr)})`))?.includes("blocked"), "the screen repainted");
+    await page.locator(`[data-terminal="${addr}"]`).click();
+    await page.keyboard.type("idle\n");
+    await until(async () => (await e2e(page, "s.herdr.agents()")).find((a: any) => a.address === addr)?.status === "idle", "typing reaches it again");
+    await e2e(page, "s.ws.idleDetachMs = 120000");
+  }, 90_000);
+
   test("the welcome's page 3: the panels picked are the tab bar's buttons, and one turned on shows", async () => {
     await e2e(page, `s.herdr.run("app.welcome", {})`);
     const w = page.locator('[data-gk-id="welcome"]');

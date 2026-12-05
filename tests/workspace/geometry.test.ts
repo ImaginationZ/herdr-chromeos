@@ -11,7 +11,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import * as L from "../../src/herdr/layout.ts";
 import { Tab, pane } from "../../src/herdr/model.ts";
-import { TabFrame, dragSizes, nearest, paneSize, rememberPane, resizableDivider, resizeTarget, shares, type Bounds, type PaneFrame } from "../../src/workspace/geometry.ts";
+import { TabFrame, dragSizes, nearest, paneSize, placePopup, rememberPane, resizableDivider, resizeTarget, shares, type Bounds, type PaneFrame } from "../../src/workspace/geometry.ts";
 import { hasOptionSets, projectOptions } from "../../src/workspace/options.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -189,5 +189,32 @@ describe("option_sets.rs", () => {
         }
       }
     }
+  });
+});
+
+// window.rs `position_popup` and its test `popup_at_right_edge_snaps_inside`
+// (GPUI's `anchored()` with `snap_to_window_with_margin(8)`).
+describe("a popup's place (position_popup)", () => {
+  const win = { width: 800, height: 600 };
+  test("popup_at_right_edge_snaps_inside: its right edge ends 8 px inside", () => {
+    const p = placePopup({ x: 770, y: 100 }, { width: 220, height: 140 }, win);
+    expect(p).toEqual({ x: 800 - 8 - 220, y: 100 });
+  });
+  test("a popup that fits stays at the point, even within 8 px of an edge", () => {
+    expect(placePopup({ x: 300, y: 200 }, { width: 220, height: 140 }, win)).toEqual({ x: 300, y: 200 });
+    expect(placePopup({ x: 576, y: 456 }, { width: 220, height: 140 }, win)).toEqual({ x: 576, y: 456 });
+  });
+  test("the point keeps 8 px from the top and left", () => {
+    expect(placePopup({ x: 0, y: 0 }, { width: 220, height: 140 }, win)).toEqual({ x: 8, y: 8 });
+    expect(placePopup({ x: 3, y: -20 }, { width: 220, height: 140 }, win)).toEqual({ x: 8, y: 8 });
+  });
+  test("pressed near the bottom (the footer's machine button): it rises to end 8 px above the bottom, at the press's x", () => {
+    expect(placePopup({ x: 79, y: 784 }, { width: 220, height: 104 }, { width: 1280, height: 800 })).toEqual({ x: 79, y: 800 - 8 - 104 });
+  });
+  test("the bottom-right corner: both edges snap; it does not flip to the point's other side", () => {
+    expect(placePopup({ x: 790, y: 590 }, { width: 220, height: 260 }, win)).toEqual({ x: 572, y: 332 });
+  });
+  test("wider or taller than the window: 8 px at the left and top", () => {
+    expect(placePopup({ x: 400, y: 300 }, { width: 900, height: 700 }, win)).toEqual({ x: 8, y: 8 });
   });
 });

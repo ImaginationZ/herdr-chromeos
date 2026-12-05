@@ -534,15 +534,28 @@ function spinner(node, ms) {
   return () => anim.cancel();
 }
 
-// Under the trigger, its left edge on the trigger's, kept in the window. Fixed
-// boxes measure in the window's pixels and are placed in the zoomed layer's,
-// so the place is corrected by what the box reports.
+// gpui-base's `Popup` (popup.rs, positioner.rs `Strategy::Corner`, `clamp`):
+// its top-left corner on the trigger's bottom-left, no gap (`offset` 0), then
+// moved back inside the window to keep 8 px (WINDOW_MARGIN) from each edge;
+// it never flips above the trigger. Fixed boxes measure in the window's pixels
+// and are placed in the zoomed layer's, so the place is corrected by what the
+// box reports.
+export function popupCorner(trigger, size, viewport, margin = 8) {
+  const axis = (p, len, full) => {
+    let v = p;
+    const limit = Math.max(margin, full - margin);
+    if (v + len > limit) v -= v + len - limit;
+    if (v < margin) v = margin;
+    return v;
+  };
+  return { x: axis(trigger.left, size.width, viewport.width), y: axis(trigger.bottom, size.height, viewport.height) };
+}
+
 function placePopup({ anchor, box }) {
   const a = anchor.getBoundingClientRect();
   const z = config.zoom;
   const r0 = box.getBoundingClientRect();
-  const x = Math.max(8, Math.min(a.left, innerWidth - r0.width - 8));
-  const y = a.bottom + 4 * z + r0.height > innerHeight - 8 ? Math.max(8, a.top - 4 * z - r0.height) : a.bottom + 4 * z;
+  const { x, y } = popupCorner(a, r0, { width: innerWidth, height: innerHeight });
   box.style.left = `${x / z}px`;
   box.style.top = `${y / z}px`;
   const r = box.getBoundingClientRect();
