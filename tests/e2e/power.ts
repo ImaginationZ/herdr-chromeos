@@ -79,7 +79,7 @@ try {
     if (rig.traffic.open !== 1) problems.push(`after showing again: ${rig.traffic.open} sockets, want 1`);
   }
   await setHidden(page, false);
-  await typeIn(page, stream.address, "\x03");
+  await typeIn(page, await showSpace(page, stream.id), "\x03");
 } catch (error) {
   failed = true;
   console.error(`FAIL: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);

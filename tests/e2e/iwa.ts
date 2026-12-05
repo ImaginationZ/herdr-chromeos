@@ -98,7 +98,7 @@ try {
   const m1 = h1!;
 
   // 1. The first run: Add machine opens; the typed target asks the host key, then shows the refused key's line; Try again adds it.
-  const first = await openApp(rig, page, m1);
+  const first = await openApp(rig, page, m1, "", (card) => shot(page, `1-first-run-${card}`));
   if (!first.line) problems.push("the first run did not show the device key's line where the machine refused it");
   const a1 = await asked(page);
   if (a1.machineAdd !== 1 || a1.hostKey !== 1 || a1.refused !== 1) problems.push(`the first run asked ${JSON.stringify(a1)}`);
