@@ -67,15 +67,51 @@ through the in-app core.
 never runs in the app, and remote spaces poll as they do on a laptop: no
 deviation.
 
+## Mod patches
+
+A deviation that cannot be met outside a mod is met by a patch to herdr-app's
+defaults, in `patches/herdr-app/NNNN-*.patch`.
+`scripts/herdr-app-defaults.mjs` copies `upstream/herdr-app/defaults` and
+applies the patches to the copy, in order, at build time; the submodule's
+working tree is never changed. A patch that no longer applies fails the
+build. Each patch is the smallest change that meets its deviation, and
+nothing else.
+
+| Patch | Deviation | What it changes |
+| --- | --- | --- |
+| `0001-sheet-side-no-this-computer.patch` | 2 | `sheet-side`: no This computer group (`spaces.js`), no This computer row in the machines menu (`menus.js`), and the footer says Machines with the server icon when no space is shown (`main.js`) |
+| `0002-search-key-name.patch` | 13 | `formatShortcut` in `help`, `menu`, `new-menu` and `sheet-side` names the platform key Search instead of Super |
+
+## The window
+
+`src/workspace/` draws the window as herdr-app's `src/window.rs` does, over
+the herdr module's model: the shown layout with its option sets, mod blocks,
+the active tab's panes in the layout's pane frame, the overlays, and the
+keyboard (`keys.json`). Each pane's terminal is Doriterm's (its ghostty
+engine and `@wterm/dom` renderer, imported unchanged), attached through the
+in-app core. Where it does not match herdr-app yet:
+
+| Where | herdr-app | The app now | Why |
+| --- | --- | --- | --- |
+| Terminal size | Negotiates hc's `size_control` with a core that has it | Attaches without it: the last view to resize the terminal sets its size | Doriterm's own size control is tied to its React view; a later step |
+| `terminal.search`, `terminal.adjust_selection`, `terminal.select` of cells | Its own find bar and selection | Reply with an error; `terminal.select` takes `mode: "word"` and `"line"` | `@wterm/dom` has no linear cell selection or find bar to drive from outside |
+| `terminal.paste_image` | Pastes an image | Pastes text, as `terminal.paste` | No image upload to a machine yet |
+| Terminals of tabs not yet shown | Every tab's terminals are attached | A terminal attaches once its pane is first drawn, and stays attached while its pane is in a tab | Fewer streams at start; status comes from the core's listing either way |
+| `pane.go` into a mod block | Also goes to a focusable mod block, and out of a zoomed pane | Goes between the shown tab's panes | No mod in `main.json` is focusable |
+| Pane header in the program's color (`program_background`) | The header and rim take the program's background | The header keeps the theme's background | The terminal's background is not read back from the renderer yet |
+| Corners (`corners.outside`) | Cuts corners and paints outside them in the named color | CSS border radius; what is behind shows outside | Same look on `main.json`'s colors |
+| Dragging panes (`pane_grip`), floats | Drag a pane to move it; floating mods | Not drawn | Not used by `main.json`'s mods; a later step |
+
 ## Status of each mod
 
 | Mod or frame | Placed by `main.json` | Status |
 | --- | --- | --- |
-| `sheet-side` | Yes: the sidebar | Runs unchanged on `src/kit/` and the herdr module (`src/herdr/`) over the in-app core (`tests/herdr/`), with deviation 1's machines menu. Not yet matched: 2 (the mod draws its own This computer group, `sheet-side/spaces.js:434`) and 3 |
-| `sheet-tabs` | Yes: the tab row | Runs unchanged on `src/kit/` and the herdr module over the in-app core with two machines (`tests/herdr/`), and against a fake model (`tests/kit/`) |
-| `sheet-pane` | Yes: pane headers | Not started (7) |
-| `confirm` | Opened by others | Runs unchanged on `src/kit/` and the herdr module over the in-app core (`tests/herdr/`), and against a fake model (`tests/kit/`) |
-| `agents`, `menu`, `new-menu`, `toast`, `peek`, `picker`, `prompt`, `help` | Opened by others | Not started (1, 3, 13) |
+| `sheet-side` | Yes: the sidebar | Runs in the main layout (`src/workspace/`) on `src/kit/` and the herdr module (`src/herdr/`) over the in-app core (`tests/herdr/`), with deviation 1's machines menu, patch 0001 for deviation 2 and patch 0002 for deviation 13. Not yet matched: 3, which needs the device key's line from the app |
+| `sheet-tabs` | Yes: the tab row | Runs unchanged in the main layout over the in-app core with two machines (`tests/herdr/`), and against a fake model (`tests/kit/`) |
+| `sheet-pane` | Yes: pane headers | Runs unchanged on each pane's frame (`tests/herdr/`) |
+| `confirm` | Opened by others | Runs unchanged (`tests/herdr/`, `tests/kit/`) |
+| `menu`, `toast`, `peek`, `picker`, `prompt`, `help` | Opened by others | Run unchanged but for patch 0002 (deviation 13) in `menu` and `help`, opened by right-click, keys, failed commands and `terminal.peek` (`tests/herdr/`) |
+| `agents`, `new-menu` | Opened by others | Load and render with no errors; the e2e tests start no agent, so `agents` is seen empty. `new-menu` carries patch 0002 |
 | `machine-add` | Opened by others | Not started (4, 5, 6) |
 | `changes`, `files`, `worktree` | `panel`, dialogs | Not started |
 | Settings, palette, welcome frames | Opened by commands | Not started (3, 8, 10, 11) |
