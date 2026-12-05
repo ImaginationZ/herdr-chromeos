@@ -8,7 +8,8 @@
 // `track_focus`, `track_scroll`; a scrollbar's `mode`; `frames`; and the
 // handlers `on_click`, `on_mouse_down`, `on_mouse_up`, `on_mouse_move`,
 // `on_hover`, `on_key_down`, `on_scroll_wheel`, `on_size_change`,
-// `on_window_mouse_move`. gpui-base's `Input` draws an InputState's
+// `on_window_mouse_move`, `on_mouse_down_out`, `on_action`; `role`,
+// `aria_selected`; a Popup's `content`. gpui-base's `Input` draws an InputState's
 // retained <input> (gpui-base.js).
 //
 // How GPUI's layout maps (vendor/gpui-pre/src/style.rs `Style::default`,
@@ -30,6 +31,7 @@ export const config = {
   rem: 13, // herdr-app src/window.rs:6148 window.set_rem_size(ui_font_size), settings.rs:577
   assets: "/", // where paths like "mods/pane/close.svg" resolve (the app home)
   tokens: {}, // Base color tokens, set by the host from the theme
+  zoom: 1, // settings.zoom, set by the host (src/workspace/frame.ts setZoom)
 };
 
 const len = (v) => {
@@ -45,6 +47,9 @@ const color = (v) => {
   if (v in config.tokens) return config.tokens[v];
   throw new Error(`not a color: ${JSON.stringify(v)}`);
 };
+
+// A font family: quoted, unless CSS's generic one ("monospace" is in fonts(), herdr.ts).
+const family = (v) => (/^(monospace|ui-monospace|sans-serif|serif|system-ui)$/.test(v) ? v : `"${v.replace(/"/g, "")}"`);
 
 // Style methods: name -> CSS declarations. One argument unless noted.
 const one = (...props) => (v) => Object.fromEntries(props.map((p) => [p, len(v)]));
@@ -102,6 +107,17 @@ const STYLES = {
   font_medium: fixed({ fontWeight: "500" }), font_semibold: fixed({ fontWeight: "600" }),
   font_bold: fixed({ fontWeight: "700" }),
   whitespace_nowrap: fixed({ whiteSpace: "nowrap" }),
+  flex_wrap: fixed({ flexWrap: "wrap" }),
+  self_center: fixed({ alignSelf: "center" }),
+  inset_0: fixed({ inset: "0" }),
+  max_w_full: fixed({ maxWidth: "100%" }),
+  min_h_full: fixed({ minHeight: "100%" }),
+  border_2: fixed({ borderWidth: "2px" }),
+  cursor_grab: fixed({ cursor: "grab" }),
+  // Tailwind's, as gpui's styled.rs has them.
+  shadow_sm: fixed({ boxShadow: "0 1px 2px 0 #0000000d" }),
+  shadow_md: fixed({ boxShadow: "0 4px 6px -1px #0000001a, 0 2px 4px -2px #0000001a" }),
+  font_family: (v) => ({ fontFamily: family(String(v)) }),
   truncate: fixed({ overflow: "hidden", whiteSpace: "nowrap", gkEllipsis: true }),
 };
 
@@ -110,7 +126,7 @@ export const missing = new Set();
 
 class NativeElement {
   constructor(kind, arg) {
-    this.kind = kind; // "div", "svg", "image", "button", "scrollbar"
+    this.kind = kind; // "div", "svg", "image", "button", "scrollbar", "popup", "input", "textview"
     this.arg = arg;
     this.css = {};
     this.kids = [];
@@ -123,6 +139,8 @@ class NativeElement {
     this.spinMs = 0;
     this.barMode = null;
     this.frameList = null;
+    this.popupContent = null;
+    this.barAxis = null;
   }
   child(c) {
     if (c instanceof NativeElement) {
@@ -141,6 +159,15 @@ class NativeElement {
   id(name) { this.gkId = String(name); return this; }
   tooltip(text) { this.attrs.title = text; return this; }
   accessibility_label(text) { this.attrs["aria-label"] = text; return this; }
+  role(name) { this.attrs.role = String(name); return this; }
+  aria_selected(on) { this.attrs["aria-selected"] = String(Boolean(on)); return this; }
+  /** gpui-base `Popup`: what it shows anchored under its trigger, while it is set. */
+  content(el) {
+    if (this.kind !== "popup") throw new Error("content(): only a Popup has a content slot");
+    if (el instanceof NativeElement) el.used = true;
+    this.popupContent = el;
+    return this;
+  }
   hover(declare) { this.hoverCss = stateStyle(declare); return this; }
   focus(declare) { this.focusCss = stateStyle(declare); return this; }
   spin(ms) { this.spinMs = Math.max(100, ms); return this; }
@@ -171,6 +198,10 @@ class NativeElement {
   on_scroll_wheel(h) { return this.on("wheel", h); }
   on_size_change(h) { return this.on("size", h); }
   on_window_mouse_move(h) { return this.on("windowmove", h); }
+  /** A press anywhere outside this element (capture phase, as GPUI's). */
+  on_mouse_down_out(h) { return this.on("downout", h); }
+  /** An action the keys bind, while focus is in this element (frame.ts dispatches "gk-action"). */
+  on_action(action, h) { this.handlers.push({ type: "action", handler: h, action: String(action) }); return this; }
   on(type, handler, button) {
     this.handlers.push({ type, handler, button });
     return this;
@@ -216,11 +247,14 @@ function keyEvent(e) {
     modifiers: modifiers(e), is_held: e.repeat };
 }
 
+// Positions in the mods' own pixels: the window's divided by settings.zoom
+// (the layers are zoomed with CSS, frame.ts setZoom).
 function mouseEvent(e, node) {
   const r = node.getBoundingClientRect();
-  return { button: BUTTONS[e.button], click_count: e.detail || 1, position: point(e.clientX, e.clientY),
-    local_position: point(e.clientX - r.left, e.clientY - r.top),
-    bounds: { x: r.left, y: r.top, width: r.width, height: r.height }, modifiers: modifiers(e) };
+  const z = config.zoom;
+  return { button: BUTTONS[e.button], click_count: e.detail || 1, position: point(e.clientX / z, e.clientY / z),
+    local_position: point((e.clientX - r.left) / z, (e.clientY - r.top) / z),
+    bounds: { x: r.left / z, y: r.top / z, width: r.width / z, height: r.height / z }, modifiers: modifiers(e) };
 }
 
 const held = (e) => e.buttons & 1 ? "left" : e.buttons & 2 ? "right" : e.buttons & 4 ? "middle" : undefined;
@@ -231,7 +265,7 @@ function wheelEvent(e) {
   const px = lines ? 16 : 1;
   const delta = point(-e.deltaX * px, -e.deltaY * px);
   return { delta, delta_lines: lines ? point(-e.deltaX, -e.deltaY) : undefined, touch_phase: "moved",
-    position: point(e.clientX, e.clientY), modifiers: modifiers(e) };
+    position: point(e.clientX / config.zoom, e.clientY / config.zoom), modifiers: modifiers(e) };
 }
 
 // A click is a press and a release on the same element id, as GPUI's on_click; the DOM's
@@ -282,8 +316,21 @@ function listen(node, el, h, copy, path) {
     case "size":
       copy.mounted.observe.push({ node, path, h });
       break;
+    case "downout": {
+      const f = (e) => {
+        if (node.isConnected && !node.contains(e.target)) run(e, mouseEvent(e, node));
+      };
+      addEventListener("mousedown", f, true);
+      copy.mounted.cleanup.push(() => removeEventListener("mousedown", f, true));
+      break;
+    }
+    case "action":
+      node.addEventListener("gk-action", (e) => {
+        if (e.detail?.action === h.action) run(e, { action: h.action, args: e.detail.args ?? null });
+      });
+      break;
     case "windowmove": {
-      const f = (e) => run(null, { position: point(e.clientX, e.clientY), modifiers: modifiers(e),
+      const f = (e) => run(null, { position: point(e.clientX / config.zoom, e.clientY / config.zoom), modifiers: modifiers(e),
         pressed_button: held(e) });
       addEventListener("mousemove", f);
       copy.mounted.cleanup.push(() => removeEventListener("mousemove", f));
@@ -308,7 +355,7 @@ const BASE = { boxSizing: "border-box", position: "relative", display: "block", 
 
 /** Builds DOM for one render's tree. `copy.mounted` gathers what runs after the nodes are in the page. */
 export function materialize(tree, copy) {
-  copy.mounted = { observe: [], cleanup: [], focus: [], scroll: [], bars: [], hover: [], hoverCss: [], inputs: [] };
+  copy.mounted = { observe: [], cleanup: [], focus: [], scroll: [], bars: [], hover: [], hoverCss: [], inputs: [], popups: [] };
   return build(tree, copy, { path: "", ellipsis: false });
 }
 
@@ -367,10 +414,22 @@ function build(el, copy, ctx) {
     node.addEventListener("pointerleave", () => (node.style.scrollbarWidth = "none"));
   }
   if (/auto|scroll/.test(`${css.overflowX ?? ""}${css.overflowY ?? ""}`) && el.gkId) copy.mounted.scroll.push({ node, path });
-  if (el.kind === "scrollbar") copy.mounted.bars.push({ node, target: String(el.arg) });
+  if (el.kind === "scrollbar" && el.barMode) node.dataset.gkMode = el.barMode;
+  if (el.kind === "scrollbar") copy.mounted.bars.push({ node, target: String(el.arg), axis: el.barAxis ?? "x" });
   for (const h of el.handlers) listen(node, el, h, copy, path);
   const inner = { path, ellipsis: gkEllipsis ?? ctx.ellipsis };
   for (const kid of el.kids) node.append(build(kid, copy, inner));
+  if (el.kind === "popup") {
+    node.append(build(el.arg, copy, inner));
+    if (el.popupContent) {
+      // Drawn over everything, as GPUI defers a popup: fixed, placed after mount.
+      const box = document.createElement("div");
+      Object.assign(box.style, { position: "fixed", left: "0", top: "0", zIndex: "1000", visibility: "hidden" });
+      box.append(build(el.popupContent, copy, inner));
+      node.append(box);
+      copy.mounted.popups.push({ anchor: node, box });
+    }
+  }
   return node;
 }
 
@@ -411,6 +470,23 @@ function spinner(node, ms) {
   return () => anim.cancel();
 }
 
+// Under the trigger, its left edge on the trigger's, kept in the window. Fixed
+// boxes measure in the window's pixels and are placed in the zoomed layer's,
+// so the place is corrected by what the box reports.
+function placePopup({ anchor, box }) {
+  const a = anchor.getBoundingClientRect();
+  const z = config.zoom;
+  const r0 = box.getBoundingClientRect();
+  const x = Math.max(8, Math.min(a.left, innerWidth - r0.width - 8));
+  const y = a.bottom + 4 * z + r0.height > innerHeight - 8 ? Math.max(8, a.top - 4 * z - r0.height) : a.bottom + 4 * z;
+  box.style.left = `${x / z}px`;
+  box.style.top = `${y / z}px`;
+  const r = box.getBoundingClientRect();
+  box.style.left = `${(x + (x - r.left)) / z}px`;
+  box.style.top = `${(y + (y - r.top)) / z}px`;
+  box.style.visibility = "";
+}
+
 /** Before a render replaces the nodes: keep scroll offsets by element id path, drop listeners. */
 export function beforeUnmount(copy) {
   for (const { node, path } of copy.mounted?.scroll ?? []) copy.state.set(`scroll:${path}`, [node.scrollLeft, node.scrollTop]);
@@ -431,7 +507,8 @@ export function afterMount(copy) {
   for (const { node, css } of m.hoverCss) if (node.matches(":hover")) applyState(node, css, true);
   for (const { node, set } of m.hover) set(null, node.matches(":hover"));
   for (const input of m.inputs) input.attached();
-  for (const bar of m.bars) config.wireBar?.(bar.node, copy.container, bar.target);
+  for (const bar of m.bars) config.wireBar?.(bar.node, copy.container, bar.target, bar.axis);
+  for (const p of m.popups) placePopup(p);
   for (const handle of copy.scrollHandles ?? []) handle.flush();
   if (m.observe.length) {
     copy.observer = new ResizeObserver((entries) => {

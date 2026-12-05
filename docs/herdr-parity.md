@@ -31,8 +31,10 @@ Matched against herdr-app `a5b0c75000d0` and herdr-core `0b968a2f4218`
   per-screen files keep their formats in the app's own storage, behind a
   virtual `appHome()`, so the Settings frame and the mods read and write them
   as on a laptop.
-- **`hc(args)`.** The shipped mods run only `hc machine ls`, `machine add`,
-  `machine rm` and `hc label`, which the in-app core answers.
+- **`hc(args)`.** The shipped mods and frames run only `hc machine ls`,
+  `machine add`, `machine rm`, `machine rename`, `machine login`,
+  `machine update` and `hc label`, which the in-app core answers
+  (`src/herdr/hc-cli.ts`; `machine update` as deviation 6 says).
 
 ## This computer
 
@@ -56,7 +58,7 @@ through the in-app core.
 | 6 | Settings > Machines > Update, and Add machine's install | Copies this computer's hc to the machine (`hc machine update`, `--install`) | As the Herdr app, as far as the result goes: the in-app core has no hc binary to copy, so it has the machine update itself (`hc update` there) or run hc's own installer there |
 | 7 | Folders shown as `~/…` | Shortened with this computer's `home()` | As the Herdr app: `home()` is the app's own home, so a machine's folders show in full, as a remote machine's do on a laptop whose home differs |
 | 8 | Font choices (Settings > Look) | This computer's fonts (`fonts()`) | The fonts the app bundles, and the system's default monospace |
-| 9 | This computer's files: `home()`, `readTextFile`, `pickFolder`, `pickFiles` | The real home and the system's pickers | The app's own home (4) can be read but not written; no pickers for it. `appHome()` (settings, keys, layouts) stays writable |
+| 9 | This computer's files: `home()`, `readTextFile`, `pickFolder`, `pickFiles` | The real home and the system's pickers | The app's own home (4) can be read, and of it only `~/.ssh/config` written, which Settings edits (4); no pickers for it. `appHome()` (settings, keys, layouts) stays writable |
 | 10 | Updates (Settings > Updates, the update dot, whatsnew) | The app's and the core's own updater, release notes | This project's versions and release notes, from its own commits; no core row. Later, perhaps an IWA update manifest at a public URL (where it is hosted: the owner's decision) |
 | 11 | Telemetry and feedback | Telemetry settings; feedback sent to Herdr's service | Not implemented: the app sends nothing |
 | 12 | Window chrome | macOS traffic lights, window buttons, zoom | ChromeOS's own window frame; the app also works as an ordinary web app outside the IWA |
@@ -82,6 +84,17 @@ nothing else.
 | `0001-sheet-side-no-this-computer.patch` | 2 | `sheet-side`: no This computer group (`spaces.js`), no This computer row in the machines menu (`menus.js`), and the footer says Machines with the server icon when no space is shown (`main.js`) |
 | `0002-search-key-name.patch` | 13 | `formatShortcut` in `help`, `menu`, `new-menu` and `sheet-side` names the platform key Search instead of Super |
 | `0003-device-key-line.patch` | 3 | `sheet-side` (`spaces.js`): for a machine in `needs_login`, the tooltip and the note under its header give the device key's `authorized_keys` line (read from `~/.ssh/id_ed25519.pub` in the app's home) with Copy and Try again, which runs `hc machine login <m>`; `toast`: a needs-login toast says the same, copies the line, and has Try again |
+| `0004-frames-search-key-name.patch` | 13 | `formatShortcut` in the palette and the welcome names the platform key Search |
+| `0005-frames-no-this-computer.patch` | 2 | Settings > Machines has no This computer row (nor WSL's) and says "No machines yet." with none; the welcome's machine list has no This computer row |
+| `0006-frames-device-key-line.patch` | 3 | Settings > Machines and the welcome's second page: for a machine in `needs_login`, the device key's line with Copy and Try again, as 0003 |
+| `0007-settings-ssh-config.patch` | 4 | Settings > Machines gains an "ssh config" group: the app home's `~/.ssh/config` as it is, and Edit, with a text area, Cancel and Save. Save writes with compare-and-swap; when the file changed meanwhile, the error says so, the draft stays, and Reload reads it again |
+| `0008-settings-own-updates.patch` | 6, 10 | Settings > Updates: no herdr-core group, and the app's row says it installs as an app rather than "a build from source"; a machine's Update says it updates hc there |
+| `0009-frames-no-feedback-telemetry.patch` | 11 | Settings has no Privacy section and no Send feedback button; the welcome's last page and What's new drop their "Send feedback" lines |
+| `0010-welcome-main-layout-only.patch` | 14 | The welcome's last page drops its card on more layouts (Herdr 98) in Settings |
+
+The palette and What's new carry no patch but 0004 and 0009: the commands the
+app does not run (deviations 10, 11, 12 and 14) are left out of `commands()`
+(`src/herdr/window.ts`, `CUT`), so the palette does not offer them.
 
 Add machine (`machine-add`) carries no patch. Deviations 4 and 5 are met
 under it, in `hc machine add` (`app/add.ts`): a typed target gets a `Host`,
@@ -109,7 +122,13 @@ herdr-app. Where the window does not match herdr-app yet:
 
 | Where | herdr-app | The app now | Why |
 | --- | --- | --- | --- |
-| First run | Opens the welcome frame (`src/window.rs:926`), whose second page has Add a machine | Opens Add machine when no machine is saved | The welcome frame is not ported yet |
+| The welcome's text | Page 1 and 4 speak of herdr-core on this computer, "Coming from herdr?" with `herdr-app --skill`, and an agent reading `~/.config/herdr-app/AGENTS.md` | As herdr-app | Unchanged text; this computer and its config do not exist in the app; changing it is for the owner to decide |
+| The welcome's panels (page 3) | Turns the Files and Changes panels on | Records the choice (`workspace.panels`); no panel shows | `files` and `changes` are not ported yet |
+| The welcome after an update from 0.3.0 or version 2 | Shown once on a first install (`frame.welcomed` unset) | Shown once on the first launch of this version, since no version before had it | As herdr-app's rule; those versions had no welcome to record |
+| Settings > Look: terminal font weight, bold weight, cell width | The terminal draws with them | Written to `settings.json`; the terminal does not apply them yet | `@wterm/dom` takes a font family, size and line height only |
+| Settings > Machines > Update | Copies this computer's hc | Runs `hc update` there, or hc's installer (deviation 6); shown, as in herdr-app, only for a machine whose hc is older than the in-app core's 0.1.23 | Not tried on a real machine with an older hc yet |
+| What's new media | Pictures from release notes | None: the notes are text only | `CHANGELOG.md` has no pictures (deviation 10) |
+| A `Popup` (Settings' font list) | Drawn over the window, anchored to its trigger | Under the trigger, kept in the window | Same place on Settings' rows |
 | `terminal.search`, `terminal.adjust_selection`, `terminal.select` of cells | Its own find bar and selection | Reply with an error; `terminal.select` takes `mode: "word"` and `"line"` | `@wterm/dom` has no linear cell selection or find bar to drive from outside |
 | `terminal.paste_image` | Pastes an image | Pastes text, as `terminal.paste` | No image upload to a machine yet |
 | Terminals of tabs not yet shown | Every tab's terminals are attached | A terminal attaches once its pane is first drawn, and stays attached while its pane is in a tab | Fewer streams at start; status comes from the core's listing either way |
@@ -128,10 +147,12 @@ herdr-app. Where the window does not match herdr-app yet:
 | `confirm` | Opened by others | Runs unchanged (`tests/herdr/`, `tests/kit/`) |
 | `menu`, `toast`, `peek`, `picker`, `prompt`, `help` | Opened by others | Run unchanged but for patch 0002 (deviation 13) in `menu` and `help` and patch 0003 (deviation 3) in `toast`, opened by right-click, keys, failed commands and `terminal.peek` (`tests/herdr/`) |
 | `agents`, `new-menu` | Opened by others | Load and render with no errors; the e2e tests start no agent, so `agents` is seen empty. `new-menu` carries patch 0002 |
-| `machine-add` | Opened by others | Runs unchanged in the app (`tests/e2e/iwa.ts`), from the sidebar's machine menu, `mod.open machine-add`, and at start with no machine; 4 and 5 are met in `hc machine add`. Not yet: 6, so a machine without hc fails to add with the core's error |
+| `machine-add` | Opened by others | Runs unchanged in the app (`tests/e2e/iwa.ts`), from the welcome, the sidebar's machine menu, `mod.open machine-add`, and at start with no machine once welcomed; 4 and 5 are met in `hc machine add`. Not yet: 6's install, so a machine without hc fails to add with the core's error |
 | `changes`, `files`, `worktree` | `panel`, dialogs | Not started |
-| Settings, palette, welcome frames | Opened by commands | Not started (3, 8, 10, 11) |
-| whatsnew | Opened by commands | This project's notes (10) |
+| Settings | Opened by `app.settings`, the sidebar's gear, the palette | Runs as herdr-app's `frame-settings` with patches 0005 to 0009 (2, 3, 4, 6, 10, 11); Look writes `settings.json` and applies at once; Machines renames, removes and updates over the in-app core and edits `~/.ssh/config`; fonts as 8 (`tests/herdr/`, `tests/e2e/iwa.ts`) |
+| palette | Opened by `app.palette`, Search or run | Runs unchanged but for 0004 (13); offers only the commands the app runs (`tests/herdr/`) |
+| welcome | Opened on a first install and by `app.welcome` | Runs with 0004, 0005, 0006, 0009 and 0010 (13, 2, 3, 11, 14); its Add a machine opens Add machine (`tests/herdr/`, `tests/e2e/iwa.ts`) |
+| whatsnew | Opened by `app.whats_new` and for a spotlight | Runs unchanged but for 0009 (11), with this project's notes, `CHANGELOG.md` (10) |
 | feedback | Opened by commands | Not supported (11) |
 | `workspace-chrome` | No (it holds the shared icons) | Its icons used by the others |
 | `spaces`, `tabs`, `pane`, `workspace-status`, `terminals-bar`, `terminals-pane` | No (other layouts) | Not supported (14) |

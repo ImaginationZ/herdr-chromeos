@@ -14,7 +14,7 @@ import { withMachineAdd } from "./add.ts";
 import { CoreLink } from "./core-link.ts";
 import { homeReader, type AppHome } from "./home.ts";
 import type { Questions } from "./questions.ts";
-import { DEFAULTS, MODS } from "./mods.ts";
+import { DEFAULTS, FRAMES, MODS } from "./mods.ts";
 import type { AppCore } from "./session.ts";
 
 export interface AppWindowHandle {
@@ -38,6 +38,13 @@ export async function startWindow(o: { core: AppCore; home: AppHome; questions: 
       modJson[m] = await r.json();
       views[m] = (await import(/* @vite-ignore */ `${DEFAULTS}mods/${m}/main.js`)).default;
     }),
+    // herdr-app's own frames, by the names its window opens them as.
+    ...FRAMES.map(async (f) => {
+      const r = await fetch(`${DEFAULTS}frame/${f}/mod.json`);
+      if (!r.ok) return;
+      modJson[`frame-${f}`] = await r.json();
+      views[`frame-${f}`] = (await import(/* @vite-ignore */ `${DEFAULTS}frame/${f}/main.js`)).default;
+    }),
   );
   const keysText = await (await fetch(`${DEFAULTS}keys.json`)).text();
 
@@ -48,6 +55,9 @@ export async function startWindow(o: { core: AppCore; home: AppHome; questions: 
     core: withMachineAdd(link.core(), o.core, o.home, o.questions),
     storage: localStorage,
     home: homeReader(o.home),
+    // Settings edits ~/.ssh/config in the app's home (deviation 4).
+    homeWriter: o.home,
+    mods: MODS,
     systemDark: matchMedia("(prefers-color-scheme: dark)").matches,
     terminalRows: (t, from, count) => ws?.terminals.get(t)?.rows(from, count) ?? null,
     hooks: {

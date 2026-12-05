@@ -14,7 +14,8 @@ import { HcConnection } from "../../../upstream/doriterm/packages/client/src/con
 
 const HOME = "/dist/herdr-app/defaults/";
 config.assets = HOME;
-import { MODS } from "../../../app/mods.ts";
+import { FRAMES, MODS } from "../../../app/mods.ts";
+import { AppHome, homeReader, memoryHomeStore } from "../../../app/home.ts";
 
 // ---- the core over a WebSocket -------------------------------------------------
 function socketLink(url) {
@@ -48,20 +49,31 @@ function socketLink(url) {
 // The mods load before the window draws, as herdr-app finds them in mods/ at start.
 const modJson = {};
 const views = {};
-await Promise.all(MODS.map(async (m) => {
+await Promise.all([...MODS.map(async (m) => {
   const r = await fetch(`${HOME}mods/${m}/mod.json`);
   if (!r.ok) return;
   modJson[m] = await r.json();
   views[m] = (await import(`${HOME}mods/${m}/main.js`)).default;
-}));
+}), ...FRAMES.map(async (f) => {
+  const r = await fetch(`${HOME}frame/${f}/mod.json`);
+  if (!r.ok) return;
+  modJson[`frame-${f}`] = await r.json();
+  views[`frame-${f}`] = (await import(`${HOME}frame/${f}/main.js`)).default;
+})]);
 const keysText = await (await fetch(`${HOME}keys.json`)).text();
 
 const opened = [];
 let ws = null;
 const connection = await HcConnection.open(await socketLink(`ws://${location.host}/core`));
+// The app's own home, in memory: ~/.ssh/config, which Settings edits, and a device key's line.
+const homeStore = memoryHomeStore({ "/home/herdr-chromeos/.ssh/config": "Host box\n  HostName box.example\n" });
+const appHome = new AppHome(homeStore, { line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE2eTestKeyOnly herdr-chromeos", fingerprint: "SHA256:test" });
 const app = herdr.startHerdr({
   connection,
   tickMs: 100,
+  home: homeReader(appHome),
+  homeWriter: appHome,
+  mods: MODS,
   terminalRows: (t, from, count) => ws?.terminals.get(t)?.rows(from, count) ?? null,
   hooks: {
     modJson: (name) => modJson[name] ?? null,
@@ -92,7 +104,7 @@ ws = new Workspace({
 ws.render();
 
 window.__e2e = {
-  herdr, app, ws, opened,
+  herdr, app, ws, opened, homeStore,
   copies: () => [...ws.copies.entries()].map(([slot, c]) => [slot, c.name]),
   missing: () => [...missing],
   overlays: () => [...ws.overlays.keys()],

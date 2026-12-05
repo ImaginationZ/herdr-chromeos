@@ -1,3 +1,4 @@
+/// <reference path="./text.d.ts" />
 // The `herdr` module mods import: herdr-app's defaults/herdr.d.ts at
 // a5b0c75000d0, over src/herdr/window.ts (the port of window.rs) and an
 // HcConnection to the in-app core. Readers follow herdr-app src/mods.rs:
@@ -8,7 +9,8 @@
 //
 // What the app has no counterpart for is cut as docs/herdr-parity.md says:
 // this computer (exec, readTextFile and knownAgents without `on`), the
-// system's pickers, fonts beyond the app's, telemetry, feedback and updates.
+// system's pickers, fonts beyond the app's (deviation 8), telemetry and
+// feedback (11), and the updater (10: this project's versions and notes).
 // herdr-app is Apache-2.0, by its authors; this port is part of herdr-chromeos.
 
 // deno-lint-ignore-file no-explicit-any
@@ -19,14 +21,21 @@ import { coreOver, type Core } from "./core.ts";
 import { hc as hcCli, type ExecResult } from "./hc-cli.ts";
 import * as P from "./programs.ts";
 import * as S from "./settings.ts";
-import { AppWindow, type WindowHooks } from "./window.ts";
+import * as N from "./notes.ts";
+import { AppWindow, CUT, type WindowHooks } from "./window.ts";
+import { VERSION as CORE_VERSION } from "../core/version.ts";
 import type { HcConnection } from "../../upstream/doriterm/packages/client/src/connection.ts";
+import PACKAGE from "../../package.json" with { type: "json" };
+import CHANGELOG from "../../CHANGELOG.md" with { type: "text" };
 
 export type { ExecResult };
 
 let app: AppWindow | null = null;
 let files: AppHome | null = null;
 let homeFiles: HomeReader | null = null;
+let homeWriter: HerdrOptions["homeWriter"] | null = null;
+let modNames: string[] = [];
+let modJsonOf: (name: string) => unknown = () => null;
 
 /** The app's own home as mods read it (app/home.ts homeReader): `home()` and readTextFile there, nothing that writes. */
 export interface HomeReader {
@@ -48,6 +57,17 @@ export interface HerdrOptions {
   home?: HomeReader;
   /** Rows of an attached terminal view (the page's terminals), for terminalRows(). */
   terminalRows?: (terminal: string, from: number, count: number) => TerminalRows | null;
+  /**
+   * The write side of the app's home (app/home.ts AppHome.writeTextFile, a
+   * compare-and-swap): only the Settings frame writes there, to edit
+   * ~/.ssh/config (deviation 4). Without it, nothing under home() is written.
+   */
+  homeWriter?: { writeTextFile(path: string, text: string, expected: string | null): Promise<void> };
+  /** The mods the build bundles, as `mods/` lists them (src/herdr/fs.ts). */
+  mods?: string[];
+  /** This app's version (package.json) and its CHANGELOG.md text (deviation 10); by default, the repository's. */
+  version?: string;
+  changelog?: string;
 }
 
 export interface TerminalRows {
@@ -64,13 +84,18 @@ export function startHerdr(o: HerdrOptions): AppWindow {
   files = new AppHome(kv);
   homeFiles = o.home ?? null;
   rowsOf = o.terminalRows;
+  homeWriter = o.homeWriter ?? null;
+  modNames = o.mods ?? [];
   const hooks = o.hooks ?? {};
+  modJsonOf = (name) => hooks.modJson?.(name) ?? null;
   app = new AppWindow({
     core,
     home: files,
     tickMs: o.tickMs,
     window: o.window,
     systemDark: o.systemDark,
+    version: o.version ?? PACKAGE.version,
+    notes: N.parse(o.changelog ?? (CHANGELOG as unknown as string)),
     hooks: {
       ...hooks,
       changed(key) {
@@ -163,10 +188,25 @@ export async function readTextFile(path: string, options: { on?: string | null }
 
 export async function writeTextFile(path: string, text: string, expected: string | null): Promise<null> {
   const rel = AppHome.relative(path);
+  if (rel === null && homeWriter && sshConfig(path)) {
+    // Settings edits ~/.ssh/config in the app's home (deviation 4): the one
+    // file of that home a mod may write (deviation 9). Not gated by the copy's
+    // name: the write runs after an await, where no copy is current.
+    await homeWriter.writeTextFile(path, text, expected);
+    return null;
+  }
   if (rel === null || rel === "") throw new Error(`Only files under appHome() (${APP_HOME}) can be written in Herdr for ChromeOS`);
   homes().write(rel, text, expected);
   return null;
 }
+
+const sshConfig = (path: string) => path === `${home()}/.ssh/config` || path === "~/.ssh/config";
+
+/** A file under appHome() by its relative path, or null (src/herdr/fs.ts). */
+export const appHomeFile = (rel: string): string | null => homes().read(rel);
+
+/** The mods the build bundles, and each one's mod.json (src/herdr/fs.ts). */
+export const bundledMods = () => ({ names: modNames, json: (name: string) => (modNames.includes(name) ? modJsonOf(name) : null) });
 
 const homes = (): AppHome => {
   if (!files) throw new Error("herdr: the app has not started (startHerdr)");
@@ -232,8 +272,16 @@ export function setAgentOrder(addresses: string[]): null {
 export const layout = () => live("layout");
 export const layoutOptions = () => live("layout_options") ?? {};
 export const layouts = (): string[] => ["main"];
-export const commands = () => listing();
-export const window = () => live("window");
+/**
+ * main.json's options need no mod the app lacks, so none is unavailable
+ * (herdr-app gives this to the Settings frame only, mods.rs:1627).
+ */
+export const unavailableLayoutOptions = () => ({});
+/** Every command the app runs: the ones it does not (window.ts CUT, each a deviation) are left out. */
+export const commands = () => listing().filter((c) => !CUT.has(c.name));
+// Null before the window starts: Settings reads window()?.platform when its
+// module loads, which herdr-app does with its window up and the app before.
+export const window = () => (app ? live("window") : null);
 export const setWindowTitle = (title: string | null): null => {
   if (typeof document !== "undefined") document.title = title ?? "Herdr";
   return null;
@@ -256,17 +304,27 @@ export function themes() {
   });
 }
 
-export const fonts = (): string[] => [S.DEFAULT_FONT, "Geist", "monospace"];
+/** Deviation 8: the fonts the app bundles (app/index.html, app/style.css), and the system's default monospace. */
+export const fonts = (): string[] => ["Geist", "Geist Mono", S.DEFAULT_FONT, "monospace"];
 
+/**
+ * Deviation 10: this app's version and notes (CHANGELOG.md); no updater, so
+ * nothing is ready, checked or checking. `core.version` is the hc version the
+ * in-app core follows (src/core/runtime.ts): Settings > Machines offers Update
+ * for a machine whose hc is older, as herdr-app does against its own core.
+ */
 export const updates = () => ({
-  app: { version: "0.0.0", ready: null, updates: false },
-  notes: [],
-  core: { version: null, managed: null, ready: null, updating: false, error: null },
+  app: { version: w().version, ready: null, updates: false },
+  notes: structuredClone(w().notes),
+  core: { version: CORE_VERSION, managed: null, ready: null, updating: false, error: null },
   checked: null,
   checks: false,
   checking: false,
 });
-export const presentUpdateNotes = (_v: string[]): null => null;
+export const presentUpdateNotes = (v: string[]): null => {
+  if (Array.isArray(v)) w().presentNotes(v.filter((x) => typeof x === "string"));
+  return null;
+};
 export const telemetry = () => null;
 const noFeedback = () => {
   throw new Error("Feedback is not sent from Herdr for ChromeOS (docs/herdr-parity.md, deviation 11)");
