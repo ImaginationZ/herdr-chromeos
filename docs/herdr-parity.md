@@ -65,6 +65,7 @@ through the in-app core.
 | 12 | Window chrome | macOS traffic lights, window buttons, zoom | ChromeOS's own window frame; the app also works as an ordinary web app outside the IWA |
 | 13 | Keys (help, Settings) | macOS and other desktop key names | ChromeOS key names (Search for Super) |
 | 14 | Layouts | Herdr, Terminals, Herdr 98 (`win98`) | Herdr's default layout (`layouts/main.json`) only |
+| 15 | Terminals of panes not shown (another tab or space) | Every tab's terminals stay attached while the window is open (`src/window.rs:1761`) | A terminal attaches when its pane is first drawn; one whose pane has not been drawn for 2 minutes lets go of its stream, and attaches again when its pane is drawn, the core repainting its screen and history. Its status and agent state come from the core's listing and events, so the sidebar and tab marks stay right; `terminalRows()` answers null meanwhile, as without a view. Agreed with the owner, 2026-12-05: a terminal printing in another space cost the main thread about 8% with nothing of it on screen, 3.5% once detached (docs/power.md) |
 
 `watchFolder` runs in the Herdr app only for spaces on this computer, so it
 never runs in the app, and remote spaces poll as they do on a laptop: no
@@ -135,7 +136,16 @@ With a machine whose hc lacks it, as the released 0.1.23 does, the last
 view to resize sets the size, as in herdr-app with such a core
 (`tests/e2e/iwa.ts`). A machine added while the window is open joins the
 sidebar on its next `hc machine ls`, at most 15 seconds later, as in
-herdr-app. Where the window does not match herdr-app yet:
+herdr-app. A popup overlay (a menu, the machines menu, the agents' sort
+menu) opens at the last mouse press, as herdr-app's `pointer`, and one
+that would cross the window's right or bottom edge moves back to end 8 px
+inside (`position_popup`; `placePopup` in `src/workspace/geometry.ts`); it
+does not flip to the press's other side. A gpui-base `Popup` (Settings'
+font list) hangs from its trigger's bottom-left corner, kept 8 px inside
+the window (`popupCorner` in `src/kit/element.js`). Compared with the
+Herdr app 0.1.20: `dist/reference/nf-ref-machines-menu.png` and
+`dist/herdr-e2e-shots/machines-menu.png`. Where the window does not match
+herdr-app yet:
 
 | Where | herdr-app | The app now | Why |
 | --- | --- | --- | --- |
@@ -144,10 +154,8 @@ herdr-app. Where the window does not match herdr-app yet:
 | Settings > Look: terminal font weight, bold weight, cell width | The terminal draws with them | Written to `settings.json`; the terminal does not apply them yet | `@wterm/dom` takes a font family, size and line height only |
 | Settings > Machines > Update | Copies this computer's hc | Runs `hc update` there, or hc's installer (deviation 6); shown, as in herdr-app, only for a machine whose hc is older than the in-app core's 0.1.23 | Not tried on a real machine with an older hc yet |
 | What's new media | Pictures from release notes | None: the notes are text only | `CHANGELOG.md` has no pictures (deviation 10) |
-| A `Popup` (Settings' font list) | Drawn over the window, anchored to its trigger | Under the trigger, kept in the window | Same place on Settings' rows |
 | `terminal.search`, `terminal.adjust_selection`, `terminal.select` of cells | Its own find bar and selection | Reply with an error; `terminal.select` takes `mode: "word"` and `"line"` | `@wterm/dom` has no linear cell selection or find bar to drive from outside |
 | `terminal.paste_image` | Pastes an image | Pastes text, as `terminal.paste` | No image upload to a machine yet |
-| Terminals of tabs not yet shown | Every tab's terminals are attached | A terminal attaches once its pane is first drawn, and stays attached while its pane is in a tab | Fewer streams at start; status comes from the core's listing either way |
 | `pane.go` into a mod block | Also goes to a focusable mod block, and out of a zoomed pane | Goes between the shown tab's panes | No mod in `main.json` is focusable |
 | Pane header in the program's color (`program_background`) | The header and rim take the program's background | The header keeps the theme's background | The terminal's background is not read back from the renderer yet |
 | Corners (`corners.outside`) | Cuts corners and paints outside them in the named color | CSS border radius; what is behind shows outside | Same look on `main.json`'s colors |
@@ -173,10 +181,15 @@ herdr-shell's runtime that the kit keeps (`src/kit/host.js`,
 - Text keeps its spaces, as GPUI shapes them: a diff line's indent shows.
 
 Compared by sight with the Herdr app 0.1.20 in the reference container on
-the same repository (`dist/reference/s6-ref-*.png`; the image has no git, so
-there git's answers came from a stand-in in copies of the mods), the
-panels match: the header, the tree, the gutter, the 23 px code rows, the
-diff's rows and colors, and the dialogs' text. Where they do not:
+the same repository with real git (2026-12-05, `tests/reference/panels.sh`:
+`dist/reference/nf-ref-*.png` beside `dist/herdr-e2e-shots/s6-*.png`), the
+panels match: the header, the tree with its git marks (`A`, `M`), the
+gutter, the 23 px code rows, Changes' list with its counts (3 files, +7
+−5; `old.txt` −2, `src/main.js` +7 −3), the diff's hunk header, numbers
+and red and green rows, the commit box, the space menu's worktree rows,
+and the worktree dialogs' text (New, Open with its two checkouts, Remove).
+A line of a dialog can break a word later than GPUI breaks it (Remove's
+"The branch stays."): DOM text is a little narrower. Where they do not:
 
 | Where | herdr-app | The app now | Why |
 | --- | --- | --- | --- |

@@ -28,7 +28,7 @@ import type { AppWindow } from "../herdr/window.ts";
 import { eventKeystroke, label, parseBindings, parseKeystroke, resolve, type Binding, type KeyContext } from "./bindings.ts";
 import * as G from "./geometry.ts";
 import { projectOptions } from "./options.ts";
-import { fontFamily, TerminalPane, type Attacher, type TerminalLook } from "./terminal.ts";
+import { fontFamily, IDLE_DETACH_MS, TerminalPane, type Attacher, type TerminalLook } from "./terminal.ts";
 
 type Json = any;
 
@@ -54,6 +54,8 @@ export interface WorkspaceOptions {
   modJson(name: string): Json | null;
   /** keys.json's text. */
   keysText(): string;
+  /** How long an unshown pane's terminal stays attached (IDLE_DETACH_MS; shorter in a test build). */
+  idleDetachMs?: number;
 }
 
 interface Copy {
@@ -75,6 +77,9 @@ interface OverlayView {
   timer: ReturnType<typeof setTimeout> | null;
   focusBefore: Element | null;
   at?: { x: number; y: number };
+  /** A popup snaps back inside the window whenever its size changes, as GPUI places it each frame. */
+  sized?: ResizeObserver;
+  place?: () => void;
 }
 
 const HANDLE = 6;
@@ -135,9 +140,12 @@ export class Workspace {
   private theme: Record<string, string> = {};
   private shown: Node | null = null;
   problems: string[] = [];
+  /** How long an unshown pane's terminal stays attached (deviation 15); a test may change it. */
+  idleDetachMs: number;
 
   constructor(o: WorkspaceOptions) {
     this.o = o;
+    this.idleDetachMs = o.idleDetachMs ?? IDLE_DETACH_MS;
     this.app = o.app;
     Object.assign(o.root.style, { position: "absolute", inset: "0", overflow: "hidden", ...ROOT_TEXT });
     Object.assign(this.frameLayer.style, { position: "absolute", inset: "0", display: "flex" });
@@ -145,9 +153,10 @@ export class Workspace {
     Object.assign(this.toastStack.style, { position: "absolute", right: "16px", bottom: "16px", display: "flex", flexDirection: "column-reverse", alignItems: "flex-end", gap: "8px", pointerEvents: "none", maxHeight: "calc(100% - 32px)" });
     this.frameLayer.dataset.herdr = "frame";
     o.root.append(this.frameLayer, this.overlayLayer, this.toastStack);
+    // A popup opens at the last press, as herdr-app's `pointer` (set by its
+    // `capture_any_mouse_down` only): one opened from the keyboard opens there too.
     addEventListener("mousedown", (e) => (this.pointer = { x: e.clientX, y: e.clientY }), true);
     addEventListener("mousemove", (e) => {
-      this.pointer = { x: e.clientX, y: e.clientY };
       if (this.drag && e.buttons & 1) this.dragTo(e.clientX, e.clientY);
     });
     addEventListener("mouseup", () => this.finishDrag());
@@ -284,7 +293,8 @@ export class Workspace {
       c.copy.close();
       this.copies.delete(slot);
     }
-    // A pane's terminal stays attached while its pane is in any tab, as herdr-app's sync() keeps them.
+    // A pane's terminal is kept while its pane is in any tab, as herdr-app's sync() keeps them;
+    // one not drawn lets go of its stream after a while (TerminalPane.setShown, deviation 15).
     const wanted = new Set<string>();
     for (const tab of this.app.model.tabs()) for (const n of L.visibleBlocks(tab.root)) if (L.isPane(n)) {
       const a = this.address(n.id);
@@ -563,6 +573,7 @@ export class Workspace {
         address,
         look: this.terminalLook(),
         onPress: () => pane && this.focusPaneByClick(pane),
+        idleDetachMs: () => this.idleDetachMs,
         onReady: () => {
           if (pane && pane === this.app.model.focusedPane() && !this.modalOpen() && !this.keyboardElsewhere()) t!.focus();
         },
@@ -923,6 +934,7 @@ export class Workspace {
     if (!o) return;
     this.overlays.delete(id);
     if (o.timer) clearTimeout(o.timer);
+    o.sized?.disconnect();
     o.layer.remove();
     o.body.remove();
     this.schedule();
@@ -962,15 +974,17 @@ export class Workspace {
     setChildren(o.body, [content]);
     if (o.kind === "popup") {
       const at = spec.at === "top" ? { x: (vw - w) / 2, y: num(spec.offset, 0) } : isObject(spec.at) ? { x: num(spec.at.x, 0), y: num(spec.at.y, 0) } : (o.at ??= { x: this.pointer.x / this.zoom, y: this.pointer.y / this.zoom });
+      // window.rs `position_popup`: at the point, snapped back inside the
+      // window once its size is known (G.placePopup).
       const place = () => {
         const r = o.body.getBoundingClientRect();
-        const x = Math.max(8, Math.min(at.x, vw - r.width / this.zoom - 8));
-        const y = Math.max(8, Math.min(at.y, vh - r.height / this.zoom - 8));
-        Object.assign(o.body.style, { position: "absolute", left: `${x}px`, top: `${y}px` });
+        const p = G.placePopup(at, { width: r.width / this.zoom, height: r.height / this.zoom }, { width: vw, height: vh });
+        Object.assign(o.body.style, { position: "absolute", left: `${p.x}px`, top: `${p.y}px` });
       };
-      Object.assign(o.body.style, { position: "absolute", left: `${Math.max(8, at.x)}px`, top: `${Math.max(8, at.y)}px` });
-      requestAnimationFrame(place);
-      setTimeout(place, 50);
+      Object.assign(o.body.style, { position: "absolute", left: `${Math.max(G.POPUP_MARGIN, at.x)}px`, top: `${Math.max(G.POPUP_MARGIN, at.y)}px` });
+      place();
+      o.place = place;
+      if (!o.sized) (o.sized = new ResizeObserver(() => o.place?.())).observe(o.body);
     } else if (o.kind === "window") {
       const at = o.at ?? (isObject(spec.at) ? spec.at : null);
       Object.assign(o.body.style, at ? { position: "absolute", left: `${at.x}px`, top: `${at.y}px` } : { position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)" });

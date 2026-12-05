@@ -24,7 +24,11 @@
 //   attaches again and the core repaints its screen and history, as
 //   herdr-app's `reattach` does; input typed while the connection was
 //   being checked or replaced is held and sent once, to the stream that
-//   is up afterwards.
+//   is up afterwards;
+// - unlike herdr-app, which keeps every tab's terminals attached, a view
+//   whose pane has not been drawn for IDLE_DETACH_MS lets go of its stream
+//   and attaches again, as a reattach, when its pane is drawn
+//   (docs/herdr-parity.md, deviation 15).
 
 import { loadGhosttyCore } from "@doriface/ghostty-wasm";
 import { WTerm } from "@wterm/dom";
@@ -81,7 +85,21 @@ export interface TerminalOptions {
   onClosed?(): void;
   /** The renderer runs: a pane given the keyboard before it did can take it now. */
   onReady?(): void;
+  /** How long the pane stays unshown before its stream is let go (IDLE_DETACH_MS; a test build may shorten it). */
+  idleDetachMs?(): number;
 }
+
+/**
+ * A terminal whose pane has not been drawn for this long lets go of its
+ * stream, and attaches again when its pane is drawn (docs/herdr-parity.md,
+ * deviation 15). Long enough that going back and forth between spaces or
+ * tabs keeps the live view; short enough that a terminal left printing in
+ * another space stops costing the main thread (docs/power.md) within a
+ * couple of minutes. Its status and agent state come from the core's
+ * listing and events, not from the stream, so the sidebar and the tab
+ * marks stay right meanwhile.
+ */
+export const IDLE_DETACH_MS = 2 * 60_000;
 
 /** History lines asked for at attach (hc.rs `ATTACH_HISTORY`). */
 export const ATTACH_HISTORY = 2000;
@@ -122,6 +140,10 @@ export class TerminalPane {
   #holding = false;
   #focusSeen = false;
   #pendingFocus = false;
+  #shown = true;
+  #idleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The stream was let go while the pane was not drawn (IDLE_DETACH_MS); drawn again, it attaches. */
+  detached = false;
 
   constructor(o: TerminalOptions) {
     this.#o = o;
@@ -231,7 +253,7 @@ export class TerminalPane {
   }
 
   #attach(): void {
-    if (this.#attaching || this.closed || !this.wt) return;
+    if (this.#attaching || this.closed || this.detached || !this.wt) return;
     const wt = this.wt;
     this.#attaching = (async () => {
       const offer = this.#o.connection.features?.has("size_control") === true;
@@ -314,7 +336,8 @@ export class TerminalPane {
    * the screen and its history, so the view starts from a clean grid.
    */
   reattach(): void {
-    if (this.closed || this.ended === "exited" || this.ended === "killed" || this.ended === "finished") return;
+    // A detached view attaches when its pane is drawn again (setShown).
+    if (this.closed || this.detached ||this.ended === "exited" || this.ended === "killed" || this.ended === "finished") return;
     const old = this.stream;
     this.stream = null;
     this.sizeControl = false;
@@ -378,10 +401,37 @@ export class TerminalPane {
     return this.element.contains(document.activeElement);
   }
 
-  /** Painting stops while the pane is not drawn; output is still parsed. */
+  /**
+   * Painting stops while the pane is not drawn; output is still parsed until
+   * IDLE_DETACH_MS later, when the stream is let go. Drawn again, a detached
+   * view attaches as after a reconnect: the core repaints its screen.
+   */
   setShown(shown: boolean): void {
     this.wt?.setRenderingPaused(!shown);
     this.#pacer.setVisible(shown);
+    if (shown === this.#shown) return;
+    this.#shown = shown;
+    if (this.#idleTimer) clearTimeout(this.#idleTimer);
+    this.#idleTimer = null;
+    if (!shown) this.#idleTimer = setTimeout(() => this.#detach(), this.#o.idleDetachMs?.() ?? IDLE_DETACH_MS);
+    else if (this.detached) {
+      this.detached = false;
+      delete this.element.dataset.detached;
+      this.reattach();
+    }
+  }
+
+  #detach(): void {
+    this.#idleTimer = null;
+    const stream = this.stream;
+    if (this.closed || this.#shown || !stream) return;
+    this.detached = true;
+    this.element.dataset.detached = "true";
+    this.stream = null;
+    this.sizeControl = false;
+    this.#attaching = null;
+    this.#pacer.drop();
+    void stream.close();
   }
 
   selectionText(): string | null {
@@ -446,6 +496,8 @@ export class TerminalPane {
 
   /** terminalRows(): rows of the retained history and the screen, row 0 the oldest. */
   rows(from: number, count: number) {
+    // herdr.d.ts: null without an attached view; a detached view's screen is out of date.
+    if (this.detached) return null;
     const core = this.wt?.bridge as unknown as {
       getRows(): number; getCols(): number; getScrollbackCount(): number;
       getCell(r: number, c: number): { char: number; chars?: string; width?: number };
@@ -478,6 +530,7 @@ export class TerminalPane {
     if (this.closed) return;
     this.closed = true;
     this.#fitObserver?.disconnect();
+    if (this.#idleTimer) clearTimeout(this.#idleTimer);
     this.#held = [];
     this.#pacer.drop();
     void this.stream?.close();

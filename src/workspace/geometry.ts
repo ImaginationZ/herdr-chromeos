@@ -275,3 +275,26 @@ export function resizeTarget(root: Node, pane: string, dir: string): { container
   }
   return null;
 }
+
+/** The window's margin a popup snaps to (window.rs `position_popup`). */
+export const POPUP_MARGIN = 8;
+
+/**
+ * Where a popup's top-left corner goes (window.rs `position_popup`: GPUI's
+ * `anchored()` at the point, kept 8 px from the top and left, with
+ * `snap_to_window_with_margin(8)`). A body that would cross the window's
+ * right or bottom edge moves back until it ends 8 px inside; one wider or
+ * taller than the window keeps 8 px at its left or top. A body that fits
+ * does not move, even within 8 px of the edge. It never flips to the other
+ * side of the point: GPUI's flip (`SwitchAnchor`) is not the popup's mode.
+ */
+export function placePopup(at: { x: number; y: number }, size: { width: number; height: number }, viewport: { width: number; height: number }): { x: number; y: number } {
+  const m = POPUP_MARGIN;
+  const axis = (p: number, len: number, full: number) => {
+    let v = Math.max(m, p);
+    if (v + len > full) v -= v + len - full + m;
+    if (v < 0) v = m;
+    return v;
+  };
+  return { x: Math.round(axis(at.x, size.width, viewport.width)), y: Math.round(axis(at.y, size.height, viewport.height)) };
+}
