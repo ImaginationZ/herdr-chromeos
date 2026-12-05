@@ -57,6 +57,12 @@ const types = {
   ".webp": "image/webp",
   ".map": "application/json",
   ".pfb": "application/x-font-type1", // pdf.js standard fonts
+  // herdr-app's defaults (the mods' sounds, AGENTS.md, herdr.d.ts and its
+  // icons' licenses) and the license files, read as data: never run.
+  ".mp3": "audio/mpeg",
+  ".md": "text/markdown; charset=utf-8",
+  ".ts": "text/plain; charset=utf-8",
+  "": "text/plain; charset=utf-8",
 };
 // Files a web host reads, not the app: left out of the bundle.
 const SKIP = new Set(["/_headers", "/robots.txt", "/manifest.webmanifest"]);
