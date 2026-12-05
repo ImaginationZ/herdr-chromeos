@@ -6,13 +6,14 @@
 //      ~/.ssh/config and ~/.ssh/known_hosts as ssh does; the host keys pinned
 //      before (0.3.0's localStorage, the core's store) move to known_hosts once;
 //   3. starts the in-app core (src/core/) with its saved machines, each line
-//      an SSH connection with the device key (app/machine.ts, app/session.ts);
+//      an SSH connection with the device key that asks nothing, as hc's ssh
+//      with BatchMode (app/machine.ts, app/session.ts), and This computer's
+//      terminals, each running the app's shell (go/shell, app/shell-host.ts),
+//      where `hc machine add` and `hc machine login` ask what ssh asks;
 //      0.3.0's one saved machine carries over, with no question;
 //   4. draws the window: herdr-app's interface over the in-app core
 //      (app/workspace.ts). With no machine (the first run), herdr-app's Add
-//      machine opens, as its sidebar's Add machine does; the app's SSH asks
-//      in the page for a first-use host key and shows the device key's line
-//      where a machine refuses it (app/questions.ts);
+//      machine opens, as its sidebar's Add machine does;
 //   5. revalidates the connections on wake, a network change or the window
 //      shown again, holding what is typed meanwhile, and lets them go once
 //      the window has been hidden for 10 minutes (docs/power.md).
@@ -21,13 +22,14 @@ import { loadSsh } from "../src/ssh/ssh.ts";
 import { firstAvailable, type CarrierKind } from "../src/carrier/carrier.ts";
 import { directSockets } from "../src/carrier/direct-sockets.ts";
 import { websocketRelay } from "../src/carrier/websocket-relay.ts";
-import { startCore } from "../src/core/index.ts";
+import { startCore, type InAppCore } from "../src/core/index.ts";
 import { deviceKey } from "./device-key.ts";
-import { AppHome, homeReader } from "./home.ts";
+import { AppHome, HOME, homeReader } from "./home.ts";
 import { KnownHosts } from "./known-hosts.ts";
 import { addressOf, legacyConfig, legacyPins, SshLines } from "./machine.ts";
 import { Questions, RELAY_KEY } from "./questions.ts";
 import { addMachine, AppCore } from "./session.ts";
+import { shellHost, shellSpawn } from "./shell-host.ts";
 import { resolveTarget } from "./ssh-config.ts";
 import { coreKv, coreStorage, homeStore, savedPins } from "./store.ts";
 import { startWindow, type AppWindowHandle } from "./workspace.ts";
@@ -100,7 +102,7 @@ function watchVisibility(app: AppCore, win: AppWindowHandle): void {
 async function main(): Promise<void> {
   await loadSsh(meta("herdr-ssh-wasm"));
   const device = await deviceKey();
-  const questions = new Questions(device);
+  const questions = new Questions();
 
   const carrier = firstAvailable(carriers);
   if (!carrier) throw new Error(`none of this build's carriers works here (${HERDR_CARRIERS}); an IWA build needs Chrome's Direct Sockets`);
@@ -122,14 +124,17 @@ async function main(): Promise<void> {
     await store.put(PINS_MOVED, true);
   }
 
+  const openCarrier = (host: string, port: number) => carrier.open(host, port, relay);
   const lines = new SshLines({
     signer: device,
     hostKeys: knownHosts,
     resolve: (target) => resolveTarget(home, target),
-    openCarrier: (host, port) => carrier.open(host, port, relay),
-    confirm: (config, info) => questions.hostKey(config, info),
+    openCarrier,
   });
-  const core = await startCore({ storage: coreStorage(store), openLink: lines.openLink, name: CORE_NAME });
+  let inApp: InAppCore | undefined;
+  const host = shellHost({ core: () => inApp!, lines, home, knownHosts, device, openCarrier });
+  const core = await startCore({ storage: coreStorage(store), openLink: lines.openLink, name: CORE_NAME, spawn: shellSpawn(() => host), shell: ["sh"], home: HOME });
+  inApp = core;
   const app = new AppCore(core, lines);
 
   // 0.3.0's one machine: added as it was (now a Host), its pin already in known_hosts.

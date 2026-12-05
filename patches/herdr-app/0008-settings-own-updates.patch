@@ -10,8 +10,8 @@ else changes.
 
 --- a/defaults/frame/settings/main.js
 +++ b/defaults/frame/settings/main.js
-@@ -837,7 +837,7 @@
-             });
+@@ -824,7 +824,7 @@
+             cx.notify();
            }))));
      }
 -    if (busy === "update") row.child(div().text_size(12.5).text_color(t.dim).child("Copying this computer's herdr-core. Its terminals keep running."));
@@ -19,7 +19,7 @@ else changes.
      if (edit && !busy) {
        const cancel = this.button(t, `st-m-cancel-${m.name}`, "Cancel", (_e, cx) => { this.machineEdit = null; this.handle.focus(); cx.notify(); });
        if (edit.action === "rm") row.child(v_flex().gap(8)
-@@ -1097,7 +1097,7 @@
+@@ -1086,7 +1086,7 @@
      const primary = (id, label, f) =>
        div().id(id).px(12).py(5).rounded(7).cursor_pointer().bg(t.accent).text_color(t.accent_foreground).text_size(13).font_semibold().hover((s) => s.opacity(0.9)).on_click(f).child(label);
      const app = !u.app.updates
@@ -28,7 +28,7 @@ else changes.
        : u.app.ready
          ? [`${u.app.ready} is ready. Restart to switch now; it also switches when you quit.`, primary("st-app-update", "Restart to update", () => run("app.update"))]
          : [result, check("st-check-app")];
-@@ -1118,10 +1118,7 @@
+@@ -1107,10 +1107,7 @@
          this.row(t, `Herdr ${u.app.version}`, app[0], h_flex().max_w_full().flex_wrap().gap(8)
            .child(this.button(t, "st-whats-new", "What's new", () => { closeOverlay(props()?.overlay); run("app.whats_new"); }))
            .when(Boolean(app[1]), (el) => el.child(app[1]))),

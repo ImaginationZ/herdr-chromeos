@@ -136,6 +136,7 @@ function framedConnection(core: Core, link: ByteLink, onEnd: () => void) {
     onEnd();
     unsubscribe(core, conn, undefined);
     connGone(core, conn);
+    core.local?.detach(conn, undefined);
     conn.gone = true;
     conn.stop.aborted = true;
     for (const f of [...conn.stop.onAbort]) f();
@@ -174,6 +175,7 @@ function framedConnection(core: Core, link: ByteLink, onEnd: () => void) {
   const onFrame = (f: wire.Frame) => {
     const { channel, kind, payload } = f;
     if (channel !== 0 && relayIn(core, conn, channel, kind, payload)) return;
+    if (channel !== 0 && kind !== wire.CREDIT && kind !== wire.CLOSE && core.local?.frame(conn, channel, kind, payload)) return;
     if (channel === 0) {
       if (kind !== wire.DATA) return;
       let request: Json = null;
@@ -208,9 +210,10 @@ function framedConnection(core: Core, link: ByteLink, onEnd: () => void) {
       conn.with((out) => out.credit(channel, n));
     } else if (kind === wire.CLOSE) {
       unsubscribe(core, conn, channel);
+      core.local?.detach(conn, channel);
       conn.with((out) => out.close(channel));
     }
-    // DATA, AUTOMATIC_INPUT, RESIZE, FOCUS, FACTS on a local channel: input for a local viewer, and there are none.
+    // DATA, AUTOMATIC_INPUT, RESIZE, FOCUS, FACTS on a channel that is no viewer's: nothing to do.
   };
 
   return {

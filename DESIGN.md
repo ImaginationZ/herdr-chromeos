@@ -45,14 +45,17 @@ and could only come close to the Herdr app's. Now:
   of hc that adds machines, holds a line to each and routes calls, streams and
   events by `machine/…` (herdr-core `crates/herdr-core/src/remote.rs`,
   `remote/`, `machines.rs`). Each line is an SSH connection with the device
-  key (*Credentials*). The in-app core runs no terminals of its own. It is
+  key (*Credentials*). Its own terminals are This computer's. It is
   tested against a real hc acting as the same hub.
-- **This computer is left out.** herdr-app marks it as `null` (a space's
-  `machine`, `machines()`, `on` omitted). The in-app core has no `null`
-  machine, and what only this computer offers is cut at the API: the folder
-  and file pickers, `home()`, `appHome()`, `fonts()`, `watchFolder`,
-  `exec`, `readTextFile` or `writeTextFile` without `on`, and the
-  `~/.ssh/config` hosts Add machine lists. Each cut is a deviation, listed in
+- **This computer runs terminals only** (the owner, 2026-12-05). herdr-app
+  marks it as `null` (a space's `machine`, `machines()`, `on` omitted). The
+  in-app core runs its terminals, each in the app's own shell (`ssh`, `hc
+  machine`, `hc label` and a few file commands over the app's home); no
+  agents run there. What else only this computer offers is met over the
+  app's own storage or cut: the folder and file pickers, `home()`,
+  `appHome()`, `fonts()`, `watchFolder`, `exec`, `readTextFile` or
+  `writeTextFile` without `on`, and the `~/.ssh/config` hosts Add machine
+  lists. Each is a deviation, listed in
   [docs/herdr-parity.md](docs/herdr-parity.md) with what the app does
   instead; nothing differs from the Herdr app without an entry there.
 - **Doriterm supplies libraries, not the interface.** Kept: its hc client
@@ -210,16 +213,20 @@ source control.
   resolve a target as ssh does. Add machine writes a `Host` for a typed
   `user@host[:port]`; Settings edits the file. Mods read it, as on a laptop.
 - `~/.ssh/known_hosts`: written once a first-use host key is confirmed in
-  the page (where ssh would ask in a terminal); a changed key is refused, as
+  This computer's terminal, as ssh asks there; a changed key is refused, as
   ssh refuses it. It replaces the pins kept in `localStorage` until then.
 - `~/.ssh/id_ed25519` and `id_ed25519.pub`: the device key. The public file
   is its `authorized_keys` line. The private file is a handle: the key stays
   a non-extractable WebCrypto key, so reading the file gives no key bytes.
-- No password login: where ssh would ask for a password, the app shows the
-  device key's line to add on the machine, and Try again.
+- Logins in This computer's terminal (built 2026-12-05, for the owner to
+  confirm; it replaces "no password login"): the device key first, then a
+  password or a code where the machine asks, never stored. The connection
+  is shared with the machine's lines for 10 minutes. Where the machine
+  refuses the device key and asks nothing else, the terminal shows the
+  device key's line to add there (docs/ssh-home.md, *Logins*).
 
-The home is read-only to mods (docs/herdr-parity.md, 9); only the app's SSH
-and Settings write it.
+The home is read-only to mods (docs/herdr-parity.md, 9); the app's SSH,
+Settings and the shell write it.
 
 Hardware-backed SSH keys and PIN-based unlock are separate evaluations.
 

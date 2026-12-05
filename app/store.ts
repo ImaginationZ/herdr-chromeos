@@ -5,7 +5,10 @@
 // only adds stores: a version 1 database, as 0.3.0 left it, gains `core` and
 // `home` and keeps its key; a version 2 one gains `home` and keeps the rest.
 // The pins version 2 kept in `core` (`known-hosts`) are left there, moved
-// into ~/.ssh/known_hosts once (app/boot.ts).
+// into ~/.ssh/known_hosts once (app/boot.ts). This computer's terminals
+// (after 0.4.0) are one more key in `core` (`terminals`), and its `herdr-app`
+// layout document one more entry of `docs`: a version 3 database, as 0.4.0
+// left it, keeps every store and key, and needs no upgrade.
 
 import type { CoreStorage, Saved } from "../src/core/index.ts";
 import type { HomeStore } from "./home.ts";
@@ -71,16 +74,18 @@ export const coreKv = (factory?: IDBFactory): Kv => kv(CORE, factory);
 export function coreStorage(store: Kv): CoreStorage {
   return {
     async load(): Promise<Saved> {
-      const [core, machines, docs] = await Promise.all([store.get("identity"), store.get("machines"), store.get("docs")]);
+      const [core, machines, docs, terminals] = await Promise.all([store.get("identity"), store.get("machines"), store.get("docs"), store.get("terminals")]);
       return {
         ...(core && typeof core === "object" ? { core: core as Saved["core"] } : {}),
         ...(Array.isArray(machines) ? { machines: machines as Saved["machines"] } : {}),
         ...(docs && typeof docs === "object" ? { docs: docs as Saved["docs"] } : {}),
+        ...(terminals && typeof terminals === "object" ? { terminals: terminals as Saved["terminals"] } : {}),
       };
     },
     saveCore: (info) => store.put("identity", info),
     saveMachines: (machines) => store.put("machines", machines),
     saveDocs: (docs) => store.put("docs", docs),
+    saveTerminals: (terminals) => store.put("terminals", terminals),
   };
 }
 
@@ -125,7 +130,8 @@ export function homeStore(factory: IDBFactory = indexedDB): HomeStore {
             r.onsuccess = () => {
               const now = typeof r.result === "string" ? r.result : undefined;
               if (now !== expected) return resolve(false);
-              s.put(text, path);
+              if (text === undefined) s.delete(path);
+              else s.put(text, path);
               resolve(true);
             };
           }),

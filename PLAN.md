@@ -331,9 +331,15 @@ tell the person to run something in a terminal (`hc machine login <m>`,
    ControlPersist 600). Password and keyboard-interactive logins become
    possible this way: the earlier "no password login" is the owner's to
    confirm or keep.
-4. **Deviations revisited** (docs/herdr-parity.md, *Proposed*): 2 (This
-   computer, terminal only), 3 and 5 (back to the Herdr app's paths, in
-   this terminal), 9 (This computer's files are the app's home).
+4. **Deviations revisited** (docs/herdr-parity.md, *Deviations*): 1 (back
+   to the Herdr app's rule), 2 (This computer, terminal only), 3 and 5
+   (back to the Herdr app's paths, in this terminal), 9 (This computer's
+   files are the app's home). Patches 0001, 0003, 0005 and 0006 are gone.
+
+Done in `devbox`, 2026-12-05 (docs/milestones.md, *After M5: This
+computer, terminal only*), not yet installed. For the owner to confirm:
+password and code logins, and the device key offer after one, which
+defaults to No (docs/ssh-home.md, *Logins*).
 
 ### After M5: ChromeOS's own files in This computer
 

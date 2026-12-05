@@ -331,3 +331,49 @@ run unchanged, with no patch (docs/herdr-parity.md, *The panels*).
 **What the owner sees:** the tab row's Files and Changes buttons open the
 panels beside the terminals, for the focused pane's folder on its machine.
 The space menu and `+` offer New worktree and Open worktree.
+
+## After M5: This computer, terminal only
+
+Automated, 2026-12-05, in `devbox` (branch `this-computer`, not yet
+installed on the Dragonfly; version not bumped). PLAN.md, *After M5: This
+computer, terminal only*, steps 1 to 4.
+
+- `bun run test`: 266 tests pass. New: `tests/core/local.test.ts` (4):
+  run, list, attach, type, read and end; two screens on one terminal;
+  `spawn_failed` for a missing program; a kept terminal restarted at the
+  next start. `tests/shell.test.ts` (7), against three testsshds (a
+  password, a code, and the device key only): `help` and the file commands;
+  `hc machine add` with a password, the machine's lines then riding that
+  login with no new dial; `ssh` with a pty and a resize; `hc machine login`
+  with a password after the line let go; a code login and the device key
+  offer; a refused key and its line; `exit` with its status.
+  `tests/workspace/patches.test.ts`: patches 0002, 0004 and 0007 to 0011
+  apply.
+- `bun test tests/kit tests/herdr tests/workspace`: 148 tests pass, with
+  This computer in the sidebar, the machine menu, Settings and the welcome,
+  and its space opening a terminal (`tests/herdr/window.test.ts`,
+  `tests/herdr/e2e.test.ts`).
+- `go test ./shell/` in `go/`: 14 tests pass.
+- `node scripts/csp-check.mjs dist/iwa`: no findings.
+- `bun tests/e2e/iwa.ts`: 11 steps pass, with no CSP or Trusted Types
+  violation:
+  - Step 1, the first run: the welcome lists This computer. Add machine
+    says to run `hc machine add` in a terminal, and that runs in This
+    computer's terminal: the host key asked there, the refused key's line
+    added, then the machine added. This computer's `herdr-app` document and
+    its terminal are in IndexedDB.
+  - Step 5, a refused key: herdr-app's needs login in the sidebar and
+    Settings, then `hc machine login` in This computer's terminal.
+  - Step 7b, new: the update from 0.4.0 (IndexedDB version 3). The key, the
+    core's identity, its machines and documents, and `~/.ssh` are kept,
+    nothing is asked, and This computer's terminal and layout are beside
+    them.
+- The Herdr app 0.1.20 in its reference container, compared by sight
+  (`dist/tc/tc-ref-*.png` beside ours, `dist/tc/tc-ours-*.png`): the
+  welcome's machine list, Add machine, This computer's space, `hc machine
+  add` in its terminal, the machine menu and Settings > Machines match, but
+  for the shell's prompt and title (`sh`, not the reference's `zsh`) and
+  `hc machine add` keeping a typed target as a `Host` (deviation 4).
+- The wasm: 6,910,422 bytes (1,880,063 gzipped) before the shell,
+  11,405,283 (3,006,044) after.
+
