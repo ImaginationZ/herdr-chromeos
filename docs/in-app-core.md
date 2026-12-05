@@ -51,16 +51,21 @@ M5, 2):
 
 - **Lines.** `openLink` is `SshLines.openLink` (`app/machine.ts`): one SSH
   connection per machine address, with the device key, and an exec channel
-  on it for each line. A target is `ssh://user@host:port`. A host key not
-  pinned yet is shown for confirmation once; a changed one fails closed,
-  and the line is `unreachable` with that reason. A refused key is
-  `needs_login`.
-- **Storage.** IndexedDB, database `herdr-chromeos` version 2, store
-  `core`: `identity`, `machines`, `docs`, and `known-hosts` (the pins), beside
-  the device key in `keys` (`app/store.ts`).
-- **Adding a machine.** The app connects once itself, so the host key
-  question and a refused key are answered before `machine.add`, whose
-  probe would otherwise give up after hc's 20 s.
+  on it for each line. A target resolves as ssh resolves it, with the
+  app's `~/.ssh/config`: an alias that Add machine wrote, or an older
+  `ssh://user@host:port` (docs/ssh-home.md). A host key that
+  `~/.ssh/known_hosts` does not have is shown for confirmation once and
+  then written there; a changed one fails closed, and the line is
+  `unreachable` with that reason. A refused key is `needs_login`.
+- **Storage.** IndexedDB, database `herdr-chromeos` version 3: store
+  `core` with `identity`, `machines` and `docs` (and version 2's pins,
+  `known-hosts`, moved to known_hosts once), the device key in `keys`, and
+  the app's home in `home` (`app/store.ts`, `app/home.ts`).
+- **Adding a machine.** A typed target gets a `Host` in `~/.ssh/config`,
+  and `machine.add` gets its alias as both target and name. The app
+  connects once itself, so the host key question and a refused key are
+  answered before `machine.add`, whose probe would otherwise give up after
+  hc's 20 s.
 - **Clients.** `window.doriface.openHcLink` returns `core.connect()`, after
   waiting at most 6 s for machines still `connecting`, so Doriterm's first
   `terminal.list` has them.

@@ -139,3 +139,36 @@ saved. Doriterm also lists the in-app core itself (`chromebook`, no
 terminals) as a machine with New space there, which cannot work: the in-app core runs
 no terminals (`needs_target`). The ported sidebar leaves it out (docs/herdr-parity.md,
 deviation 2).
+
+### Step 7: the app's SSH as OpenSSH
+
+Automated, 2026-12-04, in `devbox` (branch `ssh-home`, not yet installed
+on the Dragonfly). The app's SSH resolves targets with `~/.ssh/config` and
+checks host keys with `~/.ssh/known_hosts`, both in the app's home
+(docs/ssh-home.md).
+
+- `bun run test`: 119 tests in 11 files pass. `tests/ssh-home.test.ts`
+  (28): the home's paths, compare-and-swap writes and read-only reader; the
+  device key's `.pub` line and its handle, with no byte of an extractable
+  test key's private half in any encoding; ssh_config's words, targets,
+  `Host` patterns with `*`, `?` and `!`, first match per keyword, the
+  target's user and port first, global lines, `Keyword=value` and `%h`,
+  skipped keywords and `Match` blocks, `Include` (relative, `~`, patterns,
+  in a block, 16 deep), the missing user and the other `IdentityFile`
+  errors, the named Hosts; a typed target's `Host` (its alias, kept on a
+  second add, `-2` beside an existing Host, before a `Host *`, through an
+  alias); known_hosts names, writes, OpenSSH's lines (lists, patterns,
+  hashed names, markers), and the pins moved in as pin lines and turned
+  into keys. `tests/machine.test.ts` now runs on a home: the key written
+  once and not asked again, a changed key and a changed pin refused, the
+  pinned key passing, a typed machine added as a `Host`, and an older
+  `ssh://` target still connecting.
+- `bun tests/e2e/iwa.ts`, seven steps, no CSP or Trusted Types violation:
+  the first run writes `Host 127.0.0.1` and its known_hosts line, and the
+  page's home reader shows the device key's two files and cannot write;
+  Add machine's second machine is `Host 127.0.0.1-2`; the update from
+  0.3.0 ends at database version 3 with its machine as a `Host` and its
+  pin as a known_hosts line, with no question; the update from version 2
+  (fbd586f's data) keeps its `ssh://` machine and its pin, with no
+  question, and a relaunch changes nothing.
+- `bun tests/e2e/sleep.ts` and `bun tests/e2e/power.ts` pass as before.

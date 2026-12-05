@@ -1,0 +1,164 @@
+# The app's SSH and its home
+
+The app's SSH behaves as OpenSSH, over files in the app's own home
+(DESIGN.md, *Credentials*, decided by the owner on 2026-12-04; PLAN.md, M5,
+step 7). This page says what the home holds, how a target is resolved, how
+host keys are checked, what an update does to saved data, and where the app
+differs from OpenSSH.
+
+## The home
+
+The app's home is `/home/chromebook`: files kept in IndexedDB (database
+`herdr-chromeos`, version 3, store `home`, one entry per absolute path;
+`app/home.ts`, `app/store.ts`). It holds:
+
+| File | What it is |
+| --- | --- |
+| `~/.ssh/config` | Stored. Read as ssh reads it (*Resolving a target*). Add machine writes a `Host` for each typed target. |
+| `~/.ssh/known_hosts` | Stored. OpenSSH's format (*Host keys*). |
+| `~/.ssh/id_ed25519.pub` | Made from the device key: its `authorized_keys` line. |
+| `~/.ssh/id_ed25519` | Made from the device key: a handle. It reads as four comment lines that say the key is a non-extractable WebCrypto key, with its fingerprint. No byte of the private key is in it, because the app cannot read the key either. |
+
+Other files under `~/.ssh` (an `Include`'s, for example) are stored like
+`config`.
+
+Two interfaces reach the home:
+
+- **`homeReader(home)`** gives `home` (the path) and `readTextFile(path)`,
+  which resolves a file's text or `null`, as herdr-app's `readTextFile`
+  does. The `herdr.d.ts` layer gives mods this, for `home()` and
+  `readTextFile`; it cannot write (docs/herdr-parity.md, deviation 9).
+- **`AppHome`** also writes, for the app's SSH and Settings only.
+  `writeTextFile(path, text, expected)` is herdr-app's compare-and-swap:
+  `expected` is the text the caller read, or `null` to create the file, and
+  a mismatch rejects with herdr-app's message. `update(path, change)`
+  retries a lost race. Only files under `~/.ssh` take a write, never the
+  device key's two; each file is at most 1 MiB.
+
+Settings will edit `~/.ssh/config` through `AppHome.writeTextFile` once it
+is ported (PLAN.md, M5, step 5).
+
+## Resolving a target
+
+Each machine's line resolves its target with `~/.ssh/config` on every
+connection, so an edit applies at the next connection (`app/ssh-config.ts`,
+`resolveTarget`). A target is `[user@]host`, `ssh://[user@]host[:port]`, or
+hc's `user@host:port`.
+
+As ssh_config(5) says:
+
+- Lines before the first `Host` apply to every host. A `Host` line starts
+  a block that applies when one of its patterns matches the target's host
+  and none of its `!patterns` does; `*` and `?` are wildcards.
+- For each keyword the first value found wins, so specific blocks go
+  before `Host *`. The target's own user and port come before the file's.
+- `HostName` (with `%h` for the target's host), `User`, `Port`.
+- `IdentityFile`: only `~/.ssh/id_ed25519` (or `%d/.ssh/id_ed25519`, or
+  the absolute path), which is the device key.
+- `Include`: a path relative to `~/.ssh`, `~/…`, or a pattern over the
+  home's files, sorted. An included file's `Host` blocks end at its end. An
+  `Include` inside a block that does not match applies nothing. Includes
+  stop 16 deep.
+- `Keyword value`, `Keyword=value` and `Keyword = value`, keywords in any
+  case, `"…"` and `'…'` quoting, `#` comments.
+
+Add machine's list of hosts reads the same file (`configHosts`): the named
+`Host` entries of the file and its Includes, as herdr-app's `machine-add`
+lists them.
+
+### A Host for a typed target
+
+When a machine is added by a typed `user@host:port`, the app writes a `Host`
+for it and adds the machine by that alias, under the same name
+(`addHost`, `app/session.ts` `addMachine`):
+
+```
+Host crosbox
+  HostName crosbox.lan
+  User zeng
+```
+
+- The alias is the name hc gives the machine (`default_name`: the host's
+  first label, or an IPv4 address whole). `Port` is written off port 22.
+- An existing `Host` is never changed. A `Host` with that name that reaches
+  the same user, host and port is used as it is, with nothing written. One
+  that reaches another machine, or a name the in-app core has for another
+  machine, makes the alias `crosbox-2`, then `crosbox-3`.
+- The block goes at the end of the file. When an earlier block, such as a
+  `Host *` at the top, would give the alias other values, it goes at the
+  start instead, with `Port 22` if that block sets another port.
+- A typed host that is itself an alias reaches what the alias reached: the
+  new block's `HostName` is the resolved one.
+
+## Host keys
+
+`~/.ssh/known_hosts` replaces the pins that 0.3.0 kept in localStorage and
+version 2 kept in the core's store (`app/known-hosts.ts`). Its lines are
+OpenSSH's: `[marker] hosts keytype base64-key [comment]`, with hosts a
+comma-separated list of patterns (`*`, `?`, `!negated`) or one hashed name
+(`|1|salt|hash`).
+
+A host is looked up by the name ssh uses: the `HostName` on port 22, and
+`[HostName]:port` on any other port, lowercased.
+
+- **A key the file has for the name**: the connection goes on.
+- **No line for the name**: the page shows the fingerprint to confirm,
+  where ssh would ask in a terminal. Once confirmed, the key is written as a
+  plain line at the end, as ssh writes it: `[127.0.0.1]:2222 ssh-ed25519
+  AAAA…`. Declined, nothing is written and the connection fails.
+- **Another key for the name**, or the key in a `@revoked` line: the
+  connection is refused without a question (fail closed). To accept a
+  machine's new key, remove its line from `~/.ssh/known_hosts`.
+
+## Updates
+
+On the first start of this version, the app moves each pin into
+`~/.ssh/known_hosts` once, and sets `known-hosts-in-home` in the core's
+store so it does not move them again. The pins kept only fingerprints, and
+known_hosts needs the key itself, so each moves in as a *pin line*, a
+comment to ssh:
+
+```
+# herdr-chromeos: host keys trusted before this file, kept by fingerprint;
+# each line below becomes the full key on the next connection to it.
+# herdr-chromeos-pin [127.0.0.1]:2222 ssh-ed25519 SHA256:…
+```
+
+The app checks a pin line as it checked the pin: the pinned key passes with
+no question, and any other key is refused. On the first connection that
+presents the pinned key, the pin line becomes a plain known_hosts line with
+the key. A pin for a name the file already has a line for is not moved.
+
+- **From 0.3.0** (its machine and pins in localStorage, the key in
+  IndexedDB version 1): the database becomes version 3, the key stays. The
+  pins move to known_hosts. 0.3.0's machine is added as a typed target is,
+  so it gets a `Host` (for example `Host devbox`) and the in-app core keeps
+  it by that alias. No setup screen and no host key question.
+  localStorage's entries stay where they are and are read no more.
+- **From version 2** (fbd586f: the core's machines and the pins in the
+  core's store, IndexedDB version 2): the database becomes version 3, the
+  core's store stays as it is, `known-hosts` included. The pins move to
+  known_hosts. The machines keep their `ssh://user@host:port` targets,
+  which resolve as before: `~/.ssh/config` is empty, and those targets give
+  their own user and port. No host key question.
+
+A version 3 database cannot be opened by an older version of the app.
+
+## Where the app differs from OpenSSH
+
+| OpenSSH | The app | Why |
+| --- | --- | --- |
+| No `User`: the local user name | An error that says to add `User` or type `user@` | The app has no local user name. |
+| `IdentityFile` names keys to try; a missing one is skipped | Any path but `~/.ssh/id_ed25519` is an error | The device key is the app's only key (DESIGN.md, *Credentials*); a quiet skip would hide why a login fails. |
+| An unknown keyword or bad value stops ssh (`Bad configuration option`) | Skipped; a bad value or an unclosed quote is skipped with a warning | A line the app does not use must not stop a connection; laptop configs carry many such lines. |
+| `Match` evaluates its criteria | Only `Match all`; another `Match` block is skipped with a warning | Not needed yet; skipping is the safe reading. |
+| `ProxyJump`, `ProxyCommand`, `HostKeyAlias`, `CanonicalizeHostname` and the rest | Ignored | The app's carrier connects directly (Direct Sockets); the app's SSH does only what hc needs. |
+| `Host` patterns compared byte for byte (`match_pattern`) | Compared without case | A pattern written in another case than the target still matches; for lowercase configs nothing changes. |
+| Tokens and environment variables in many keywords | `%h` and `%%` in `HostName`; `~`, `%d` and `%%` in paths | Those the files the app writes use. |
+| `Include` of any file, `glob(3)` | Files of the app's home only | The app has no other files. |
+| A key of another type known for the host: ssh asks (or uses the known type) | Refused, as a changed key | The pins refused any other key, type included; failing closed keeps that. |
+| `@cert-authority` lines vouch for host certificates | Ignored | The app's SSH takes no host certificates. |
+| `StrictHostKeyChecking`, `UserKnownHostsFile`, `HashKnownHosts`, `CheckHostIP` | Always ask in the page; one file; plain lines written | The owner confirms each new key; `known_hosts` stays readable. |
+| A password or keyboard-interactive prompt | None: the device key's `authorized_keys` line and Try again | No password login (DESIGN.md, *Credentials*; docs/herdr-parity.md, deviation 3). |
+| ssh never writes `~/.ssh/config` | Add machine writes a `Host` for a typed target | DESIGN.md, *Credentials*: the machine is then reached by its alias, as a picked one is. |
+| known_hosts has no fingerprint-only lines | Pin lines, comments to ssh | The pins kept no key (*Updates*). |

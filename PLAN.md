@@ -207,6 +207,15 @@ DESIGN.md, *Following upstream*, says.
    the first-use host key asked in the page and written to `known_hosts`;
    the pins moved there on update (since step 2 in the core's store in
    IndexedDB, behind `Pins` in `app/machine.ts`).
+   Done in `devbox`, 2026-12-04 (docs/ssh-home.md; docs/milestones.md,
+   *M5*): the app's home in IndexedDB (version 3, store `home`),
+   `~/.ssh/config` resolving each target as ssh_config(5) does for `Host`,
+   `HostName`, `User`, `Port`, `IdentityFile` and `Include`, a `Host`
+   written for each typed target, and `~/.ssh/known_hosts` in OpenSSH's
+   format in place of the pins. The pins of 0.3.0 and version 2 move in as
+   pin lines and pass with no question. `homeReader` is the read-only side
+   for the `herdr.d.ts` layer; `AppHome.writeTextFile` is the write side
+   Settings will use (step 5). Deviations from OpenSSH: docs/ssh-home.md.
 
 The key: since 2026-12-03, the app's device key only (DESIGN.md,
 *Credentials*).
