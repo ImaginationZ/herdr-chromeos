@@ -3,9 +3,10 @@
 The in-app core is a TypeScript port of the part of hc (herdr-core) that acts
 as a hub for the machines it added (DESIGN.md, *The Herdr app's interface*).
 A client, today Doriterm's `HcConnection`, connects to it over an in-memory
-`ByteLink` as it would to a laptop's hc. The in-app core runs no terminals. For
-each machine it opens a line, an SSH exec channel running `hc connect`, and
-routes calls, attach streams and events by `machine/…` as hc does.
+`ByteLink` as it would to a laptop's hc. For each machine it opens a line, an
+SSH exec channel running `hc connect`, and routes calls, attach streams and
+events by `machine/…` as hc does. Its own terminals are This computer's, and
+each runs the app's shell (*This computer's terminals*).
 
 This document is the port's specification: what it does, the hc source each
 rule follows, and each place where it deliberately does something else.
@@ -27,7 +28,8 @@ difference; each gives its reason.
 
 ## What the app supplies
 
-`startCore({storage, openLink, name, timing?})` (`src/core/index.ts`):
+`startCore({storage, openLink, name, timing?, spawn?, shell?, home?})`
+(`src/core/index.ts`):
 
 - `openLink(machine)` returns a `ByteLink` that is already an exec channel
   running `hc connect` on that machine (in the app: `SshByteLink`,
@@ -37,6 +39,10 @@ difference; each gives its reason.
   documents. It is injected so the core runs in bun tests and in the browser.
 - `name` is the core's own name, cleaned with `clean_name`.
 - `timing` overrides hc's constants in tests (*Timing*).
+- `spawn(spec, io)` starts a program for one of the core's own terminals and
+  returns its `input`, `resize` and `kill`; `shell` is the argv a terminal
+  runs when none is given (default `["sh"]`), and `home` its folder. Without
+  `spawn`, the core runs no terminals, as before.
 
 `core.connect()` returns the client end of a new in-memory link;
 `core.serve(link)` serves any `ByteLink`. **[hub]** `core.release()` lets
@@ -53,27 +59,77 @@ window (docs/power.md).
   connection per machine address, with the device key, and an exec channel
   on it for each line. A target resolves as ssh resolves it, with the
   app's `~/.ssh/config`: an alias that Add machine wrote, or an older
-  `ssh://user@host:port` (docs/ssh-home.md). A host key that
-  `~/.ssh/known_hosts` does not have ends the first handshake, is shown in
-  the page for confirmation with no timeout running, is written there, and
-  the connection is made again; a changed one fails closed, and the line is
-  `unreachable` with that reason. A refused key is `needs_login`.
+  `ssh://user@host:port` (docs/ssh-home.md). A line asks nothing, as ssh
+  with `BatchMode`: a host key that `~/.ssh/known_hosts` does not have, or a
+  changed one, fails with OpenSSH's "Host key verification failed." and the
+  line is `unreachable`; a refused key is `needs_login`. Both are answered in
+  This computer's terminal (`hc machine add`, `hc machine login`).
+- **A shared login.** A connection the shell logged in with a password or a
+  code is handed to `SshLines.adopt`, and the machine's lines ride it. It
+  stays 10 minutes after its last channel closes (`LOGIN_PERSIST_MS`, as
+  `ControlPersist=600`); a line that finds it gone dials with the device key.
 - **Storage.** IndexedDB, database `herdr-chromeos` version 3: store
-  `core` with `identity`, `machines` and `docs` (and version 2's pins,
-  `known-hosts`, moved to known_hosts once), the device key in `keys`, and
-  the app's home in `home` (`app/store.ts`, `app/home.ts`).
+  `core` with `identity`, `machines`, `docs` and `terminals` (and version
+  2's pins, `known-hosts`, moved to known_hosts once), the device key in
+  `keys`, and the app's home in `home` (`app/store.ts`, `app/home.ts`).
+  `terminals` is a new key in an existing store, so an update from 0.4.0
+  needs no new database version.
 - **Adding a machine.** herdr-app's Add machine runs `hc machine add`,
   which `app/add.ts` takes first: a typed target gets a `Host` in
   `~/.ssh/config`, and `machine.add` gets its alias as both target and
-  name. The app connects once itself, so the host key question and a
-  refused key (its `authorized_keys` line and Try again) are answered
-  before `machine.add`, whose probe would otherwise give up after hc's
-  20 s.
+  name. From the dialog, the add asks nothing: a new or changed host key
+  and a refused key fail with words that make the dialog say to run
+  `hc machine add` in a terminal. In This computer's terminal the shell
+  connects first, asks as ssh would, and then calls `machine.add`.
+- **This computer's terminals.** `spawn` is `shellSpawn`
+  (`app/shell-host.ts`): it starts the app's shell (`go/shell/`, in the same
+  wasm as the SSH layer) with a host object for the app's home, the core's
+  calls, the SSH layer and the device key.
 - **Clients.** The window's connection (`app/core-link.ts`) opens a link
   with `openHcLink`, which returns `core.connect()` after waiting at most
   6 s for machines still `connecting`, so the window's first
   `terminal.list` has them. It opens again after a release or a cut, and
   the window then reads its terminals again and reattaches its views.
+
+## This computer's terminals
+
+`src/core/local.ts` ports the part of hc that runs a core's own terminals
+(`terminals.rs`, `api.rs`'s `terminal_*`, `api/run.rs`, `viewers.rs`). A
+terminal method with a bare address, or this core's own prefix, and
+`terminal.run` without `on`, come here.
+
+**[hc]** As hc:
+
+- `terminal.run {argv?, line?, size?, name?, labels?, env?, cwd?, keep?,
+  rm?, wait?}` gives the next `tN`. The program gets `TERM=xterm-256color`,
+  `COLORTERM=truecolor` and `HC_TERMINAL_ID`. A program that cannot start
+  is `spawn_failed`, "cannot start "X": No such file or directory (os error
+  2)", hint "check the program name and cwd".
+- `get`, `kill`, `rm` (a live terminal is `live`), `keep`, `label`, `read`,
+  `send` (the text, then Enter), `keys`, `interrupt` and `wait` (exit,
+  output, or timeout) answer as hc's.
+- `terminal.attach` and its viewers: the size is applied by the leader, as
+  `apply_size` does, with `SIZE_CONTROL` and `RESIZE` frames; input,
+  automatic input, focus and facts frames are handled as hc handles them.
+  When a terminal finishes, each viewer gets its end as JSON.
+- `events.subscribe` and `terminal.list` put these terminals first, then
+  the machines'; `server.status` counts them as `live` and `finished`.
+- Finished terminals are pruned as hc prunes them: at most 500, kept 24 h.
+
+**[hub]** For want of a process, a holder or a screen emulator in the core:
+
+- The screen is not emulated. A new viewer's first paint is a reset
+  (`0x18`) and then the terminal's recent output replayed, at most 512 KiB
+  from a line's start; `terminal.read` is that output without its escapes.
+  A program that redraws the whole screen, such as the shell's editor,
+  paints again after a resize.
+- A program has no pid (`pid: null`), and `kill` ends it at once with
+  reason `killed`.
+- The terminals end when the app does. At the next start, a kept terminal
+  gets a new shell in place (`restarted`, as hc restarts a kept terminal
+  after its holder was lost); others are finished with `holder_lost`.
+- No status reports (OSC 7501), notes, parents or templates: no agent runs
+  on this computer.
 
 ## Wire
 
@@ -149,7 +205,8 @@ client (hc: `remote/route.rs:35-70`).
    get credit.
 4. CLOSE unsubscribes that event channel and answers an empty CLOSE, even
    for an unknown channel.
-5. Any other frame is input for a local viewer, and there are none.
+5. Any other frame is for a viewer of one of This computer's terminals
+   (*This computer's terminals*).
 
 The connection ends when the client's link closes, a write fails, or the
 outbox overflows. Then its event subscriptions go, every relayed stream on
@@ -509,11 +566,12 @@ The in-app core answers these itself:
 | `machine.add`, `.list`, `.connect`, `.rename`, `.rm` | *Machines* |
 | `doc.get`, `doc.set` without `on` | *Documents* |
 | `events.subscribe` | *Events*; the snapshot holds mirrored terminals only |
-| `terminal.list` | the machines' terminals; this core has none |
-| `server.status` | `{core, version, pid: 0, uptime_ms, holder: null, holders: [], live: 0, finished: 0, installed_by: null}` and null linger fields. **[hub]** There is no process to name; the zeros are true. |
+| `terminal.list` | This computer's terminals, then the machines' |
+| `server.status` | `{core, version, pid: 0, uptime_ms, holder: null, holders: [], live, finished, installed_by: null}` and null linger fields, `live` and `finished` counting This computer's terminals. **[hub]** There is no process to name. |
 | `templates.list` | **[hub]** `{templates: []}`: templates live in each machine's config, and hc does not route this call. |
-| `terminal.run`, `machine.exec`, `file.*` without `on` | **[hub]** `needs_target` "this core has no terminals or files of its own; name a machine with on", hint "machines: a, b" |
-| A terminal method with a bare address, or this core's own prefix | **[hc]** `not_found` "no terminal \"t7\"", hint "see `hc ls --all`"; a malformed address is `invalid_params` "bad terminal address" (`addr.rs:28-45`, `terminals.rs:332-342`) |
+| `terminal.run` without `on` | This computer's terminals |
+| `machine.exec`, `file.*` without `on`; `terminal.put` to one of This computer's terminals | **[hub]** `needs_target` "this computer runs terminals only; name a machine with on", hint "machines: a, b" (without `spawn`: "this core has no terminals or files of its own; name a machine with on") |
+| A terminal method with a bare address, or this core's own prefix | This computer's terminals; an unknown one is **[hc]** `not_found` "no terminal \"t7\"", hint "see `hc ls --all`"; a malformed address is `invalid_params` "bad terminal address" (`addr.rs:28-45`, `terminals.rs:332-342`) |
 
 The methods listed in hello: `hello`, `server.status`, `templates.list`,
 `terminal.run`, `.list`, `.get`, `.kill`, `.rm`, `.keep`, `.label`, `.read`,
@@ -538,9 +596,10 @@ Peers dialing in (`remote/peers.rs`, `peer_joined`, `from_peer`,
 `reply_in`, `tell_peer`, `$/orphaned`), notes and callback grants
 (`RunGrant`, `afar`), Home (`home.rs`, `machines/home.rs`), ssh itself
 (`via`, `session`, `install`, `machine update`, `login`, ControlMaster, the
-Windows probe), local terminals, holders and screens, and `HC_*`
-environment overrides. Each exists for terminals or processes on this core,
-which has none, or for ssh, which the app's link replaces.
+Windows probe), holders, screens and processes, and `HC_*` environment
+overrides. Each exists for processes on this core, which runs only the app's
+shell (*This computer's terminals*), or for ssh, which the app's link
+replaces.
 
 ## Differences found by the oracle test
 
@@ -578,6 +637,11 @@ rename, `size`, `finished`, `removed`).
 | `terminal.run`, `machine.exec`, `file.*` without `on` | runs on the hub | `needs_target` | **[hub]** nothing runs on the in-app core. |
 | `terminal.get` or `wait` on a bare or core-named address; `terminal.list`'s `terminals` and `hidden_finished` | the hub's own terminals | `not_found`; none | the same: it has no terminals. |
 | `why` of an unreachable machine | "cannot reach `<ssh command>`: `<ssh's stderr>`" | "cannot reach ssh://host:port: `<the link's error>`" | the link's own words; state, `since_ms`, the error kind and the message around `why` are equal. |
+
+The two rows on calls without `on` and on bare addresses predate This
+computer's terminals: the oracle test runs the in-app core without `spawn`,
+as recorded. With `spawn`, those calls reach This computer's terminals
+(`tests/core/local.test.ts`).
 
 **Found and fixed.** A dial whose `openLink` never settled left the machine
 `connecting` and every call to it waiting (*Dialing*). The test's own TCP
