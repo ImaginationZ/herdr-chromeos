@@ -1,5 +1,5 @@
 // The "gpui-base" module the mods import, for the DOM: `h_flex`, `v_flex`,
-// `Button`, `Scrollbar` (horizontal), `ScrollHandle`, `InputState`, `Input`, `TextView` (api/gpui-kit.d.ts at
+// `Button`, `Scrollbar` (horizontal and vertical), `ScrollHandle`, `InputState`, `Input`, `TextareaState`, `Textarea`, `Popup`, `TextView` (api/gpui-kit.d.ts at
 // herdr-app a5b0c75000d0, `declare module "gpui-base"`).
 
 import { config, element } from "./element.js";
@@ -20,46 +20,68 @@ export const TextView = {
 export const Button = { new: (id) => element("button").id(String(id)) };
 
 /**
- * `Scrollbar.horizontal(id)`: a bar for the scroll area with the same id, filling
- * the box it is put in. Shown while the pointer is over the area's parent and the
- * area overflows (the theme's "hover" mode), dragged or clicked to scroll.
+ * `Scrollbar.horizontal(id)` and `Scrollbar.vertical(id)`: a bar for the
+ * scroll area with the same id, filling the box it is put in. "hover" mode
+ * shows it while the pointer is over the area's parent and the area
+ * overflows; "always" keeps it while the area overflows. Dragged to scroll.
  */
 export const Scrollbar = {
   horizontal(id) {
     return element("scrollbar", id);
   },
+  vertical(id) {
+    const bar = element("scrollbar", id);
+    bar.barAxis = "y";
+    return bar;
+  },
 };
 
 // The bar is wired after mount, when the area it drives exists (element.js afterMount).
-const wireBar = (bar, root, id) => {
+const wireBar = (bar, root, id, axis = "x") => {
   const area = root.querySelector(`[data-gk-id="${CSS.escape(id)}"]`);
   if (!area) return console.warn(`Scrollbar: no scroll area "${id}"`);
-  bar.style.pointerEvents = "auto";
+  const y = axis === "y";
+  // The bar box fills its parent; only the thumb takes the pointer.
+  bar.style.pointerEvents = "none";
   const thumb = document.createElement("div");
-  Object.assign(thumb.style, { position: "absolute", top: "2px", bottom: "2px", borderRadius: "3px",
-    background: "#ffffff38", transition: "opacity 120ms" });
+  Object.assign(thumb.style, { position: "absolute", borderRadius: "3px",
+    transition: "opacity 120ms", pointerEvents: "auto" },
+    y ? { right: "2px", width: "6px", background: "#80808066" } : { top: "2px", bottom: "2px", background: "#ffffff38" });
   bar.replaceChildren(thumb);
   const update = () => {
-    const over = area.scrollWidth > area.clientWidth + 1;
-    const w = bar.clientWidth * (area.clientWidth / area.scrollWidth);
-    thumb.style.width = `${w}px`;
-    thumb.style.left = `${(bar.clientWidth - w) * (area.scrollLeft / Math.max(1, area.scrollWidth - area.clientWidth))}px`;
+    const [size, view, pos, track] = y
+      ? [area.scrollHeight, area.clientHeight, area.scrollTop, bar.clientHeight]
+      : [area.scrollWidth, area.clientWidth, area.scrollLeft, bar.clientWidth];
+    const over = size > view + 1;
+    const len = Math.max(16, (track - 4) * (view / size));
+    const at = 2 + (track - 4 - len) * (pos / Math.max(1, size - view));
+    if (y) Object.assign(thumb.style, { height: `${len}px`, top: `${at}px` });
+    else Object.assign(thumb.style, { width: `${len}px`, left: `${at}px` });
     bar.style.display = over ? "block" : "none";
   };
   const host = bar.parentElement;
-  const show = (on) => (thumb.style.opacity = on ? "1" : "0");
+  const always = bar.dataset.gkMode === "always";
+  const show = (on) => (thumb.style.opacity = on || always ? "1" : "0");
   show(host.matches(":hover"));
   host.addEventListener("pointerenter", () => show(true));
   host.addEventListener("pointerleave", () => show(false));
   area.addEventListener("scroll", update);
-  thumb.addEventListener("pointerdown", (e) => {
+  thumb.addEventListener("mousedown", (e) => {
     e.stopPropagation();
-    const [x0, s0] = [e.clientX, area.scrollLeft];
-    const move = (m) => (area.scrollLeft = s0 + (m.clientX - x0) * (area.scrollWidth / bar.clientWidth));
-    addEventListener("pointermove", move);
-    addEventListener("pointerup", () => removeEventListener("pointermove", move), { once: true });
+    e.preventDefault();
+    const [p0, s0] = y ? [e.clientY, area.scrollTop] : [e.clientX, area.scrollLeft];
+    const move = (m) => {
+      const d = (y ? m.clientY : m.clientX) - p0;
+      const ratio = y ? area.scrollHeight / bar.clientHeight : area.scrollWidth / bar.clientWidth;
+      if (y) area.scrollTop = s0 + d * ratio;
+      else area.scrollLeft = s0 + d * ratio;
+    };
+    addEventListener("mousemove", move);
+    addEventListener("mouseup", () => removeEventListener("mousemove", move), { once: true });
   });
-  new ResizeObserver(update).observe(area);
+  const ro = new ResizeObserver(update);
+  ro.observe(area);
+  for (const kid of area.children) ro.observe(kid);
   update();
 };
 
@@ -115,11 +137,12 @@ export const ScrollHandle = { new: () => new Handle() };
 let placeholderStyle = null;
 
 class TextState {
-  constructor(copy, options) {
+  constructor(copy, options, multiline = false) {
     this.copy = copy;
     this.handlers = { change: [], submit: [], focus: [], blur: [], paste_other: [] };
-    this.el = document.createElement("input");
-    this.el.type = "text";
+    this.multiline = multiline;
+    this.el = document.createElement(multiline ? "textarea" : "input");
+    if (!multiline) this.el.type = "text";
     this.el.spellcheck = false;
     this.el.className = "gk-input";
     this.el.placeholder = options?.placeholder ?? "";
@@ -138,7 +161,8 @@ class TextState {
     this.el.addEventListener("focus", () => emit("focus", {}));
     this.el.addEventListener("blur", () => emit("blur", {}));
     this.el.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.isComposing) {
+      // A textarea takes Enter as a new line; Ctrl+Enter submits it.
+      if (e.key === "Enter" && !e.isComposing && (!this.multiline || e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         emit("submit", { secondary: e.ctrlKey || e.metaKey, shift: e.shiftKey });
       }
@@ -230,3 +254,46 @@ export const Input = { new: (state) => {
   if (!(state instanceof TextState)) throw new Error("Input.new(state): state is an InputState");
   return element("input", state);
 } };
+
+/**
+ * `TextareaState.new(options)` and `Textarea.new(state)`: InputState's
+ * retained text, many lines: a <textarea> whose Enter is a new line and
+ * whose Ctrl+Enter is `submit`.
+ */
+export const TextareaState = {
+  new(options) {
+    const copy = currentCopy();
+    if (!copy) throw new Error("TextareaState.new needs a mod copy: call it in init or a handler");
+    if (currentPhase() === "render") throw new Error("TextareaState.new in render: create it in init");
+    const state = new TextState(copy, options, true);
+    Object.assign(state.el.style, { whiteSpace: "pre", overflow: "auto", resize: "none", display: "block" });
+    return state;
+  },
+};
+
+export const Textarea = { new: (state) => {
+  if (!(state instanceof TextState) || !state.multiline) throw new Error("Textarea.new(state): state is a TextareaState");
+  return element("input", state);
+} };
+
+/**
+ * `Popup.new(id, trigger)`: the trigger, and under it whatever its `content`
+ * slot holds, drawn over everything (element.js placePopup); a popup is
+ * opened with `.when(open, el => el.content(...))`.
+ */
+export const Popup = {
+  new(id, trigger) {
+    const popup = element("popup", trigger).id(String(id));
+    trigger.used = true;
+    return popup;
+  },
+};
+
+// `globalThis.window.viewport_size()` (herdr-shell's window global): the window's size in pixels.
+if (typeof window !== "undefined" && !window.viewport_size) {
+  window.viewport_size = () => {
+    const copy = currentCopy();
+    if (copy) copy.readsViewport = true;
+    return { width: innerWidth, height: innerHeight };
+  };
+}

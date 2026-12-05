@@ -248,9 +248,25 @@ DESIGN.md, *Following upstream*, says.
    typed `user@host[:port]` gets a `Host`, a first-use host key is asked in
    the page with no timeout running and written to `known_hosts`, and a
    machine that refuses the device key shows its `authorized_keys` line with
-   Try again (deviations 3 and 5; `app/questions.ts`). The welcome frame
-   that herdr-app opens on a first install is not ported; the app opens Add
-   machine instead (docs/herdr-parity.md). Not yet: Settings.
+   Try again (deviations 3 and 5; `app/questions.ts`).
+   Settings, the palette, the welcome and What's new are in (2026-12-05,
+   branch `herdr-settings`): herdr-app's own `defaults/frame/settings`,
+   `palette`, `welcome` and `whatsnew`, run as `frame-<name>` on `src/kit/`
+   over the herdr module, with patches 0004 to 0010 for deviations 2, 3, 4,
+   6, 10, 11, 13 and 14 (docs/herdr-parity.md, *Mod patches*). Settings
+   opens by `app.settings {section?}`, the sidebar's gear and the palette;
+   its Look writes `settings.json` in herdr-app's format and the window
+   takes it at once (zoom, the fonts the app bundles, sizes, themes and the
+   layout's options); its Machines lists, renames, removes and updates
+   machines through `hc` over the in-app core (Update has the machine update
+   its own hc, deviation 6) and edits the app home's `~/.ssh/config` with
+   compare-and-swap (deviation 4). The app opens the welcome on a first
+   install, as herdr-app does; its second page opens Add machine. What's new
+   shows this project's own notes, `CHANGELOG.md` in herdr-app's format
+   (deviation 10). The IWA and the test build carry `licenses/` (this
+   project's and Doriterm's AGPL-3.0, herdr-app's Apache-2.0 with a NOTICE,
+   the fonts' OFL). Not yet: what docs/herdr-parity.md, *The window*, lists
+   for the frames.
 6. **The rest of the mods**, in the order the parity list gives.
 7. **The app's SSH as OpenSSH** (DESIGN.md, *Credentials*; with step 5, as
    Add machine needs it): the app's home with `.ssh/config`,

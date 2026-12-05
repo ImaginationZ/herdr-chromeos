@@ -1,0 +1,28 @@
+Deviation 13 (docs/herdr-parity.md): ChromeOS key names, in the frames.
+
+As patch 0002 does for the mods: the palette's and the welcome's copies of
+formatShortcut label the platform key Search instead of Super off macOS.
+Nothing else changes.
+
+--- a/defaults/frame/palette/main.js
++++ b/defaults/frame/palette/main.js
+@@ -211,7 +211,7 @@
+ function formatShortcut(keys, mac) {
+   const labels = mac
+     ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
+-    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
++    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Search", function: "Fn" };
+   const modifier = new Map([
+     ["ctrl", "control"], ["alt", "alt"], ["shift", "shift"], ["fn", "function"],
+     ["cmd", "platform"], ["super", "platform"], ["win", "platform"],
+--- a/defaults/frame/welcome/main.js
++++ b/defaults/frame/welcome/main.js
+@@ -23,7 +23,7 @@
+ function formatShortcut(keys, mac) {
+   const labels = mac
+     ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
+-    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
++    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Search", function: "Fn" };
+   const modifier = new Map([
+     ["ctrl", "control"], ["alt", "alt"], ["shift", "shift"], ["fn", "function"],
+     ["cmd", "platform"], ["super", "platform"], ["win", "platform"],

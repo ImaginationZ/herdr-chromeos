@@ -28,7 +28,7 @@ import type { AppWindow } from "../herdr/window.ts";
 import { eventKeystroke, label, parseBindings, parseKeystroke, resolve, type Binding, type KeyContext } from "./bindings.ts";
 import * as G from "./geometry.ts";
 import { projectOptions } from "./options.ts";
-import { TerminalPane, type Attacher, type TerminalLook } from "./terminal.ts";
+import { fontFamily, TerminalPane, type Attacher, type TerminalLook } from "./terminal.ts";
 
 type Json = any;
 
@@ -203,7 +203,22 @@ export class Workspace {
       fontSize: s.font_size ?? 14,
       lineHeight: s.terminal_line_height ?? 1,
       padding: Array.isArray(s.terminal_padding) ? s.terminal_padding : [10, 6],
+      zoom: this.zoom,
     };
+  }
+
+  /**
+   * settings.zoom (window.rs `set_zoom`): the frame, overlay and toast layers
+   * are drawn that much larger with CSS `zoom`, so a mod's pixels and rems
+   * stay its own; a terminal undoes it (TerminalLook.zoom), and pointer
+   * positions are divided by it where they meet the layers' pixels.
+   */
+  zoom = 1;
+  private setZoom(z: number): void {
+    if (z === this.zoom && this.frameLayer.style.zoom !== "") return;
+    this.zoom = z;
+    config.zoom = z;
+    for (const layer of [this.frameLayer, this.overlayLayer, this.toastStack]) layer.style.zoom = z === 1 ? "" : String(z);
   }
 
   schedule(): void {
@@ -221,6 +236,7 @@ export class Workspace {
     this.theme = this.o.herdr.theme() ?? {};
     config.tokens = { ...this.theme };
     const s = this.o.herdr.settings() ?? {};
+    this.setZoom(typeof s.zoom === "number" && s.zoom > 0 ? s.zoom : 1);
     const keys = this.o.keysText();
     if (keys !== this.keysSeen) {
       this.keysSeen = keys;
@@ -233,7 +249,7 @@ export class Workspace {
     Object.assign(this.o.root.style, {
       background: this.color((root as Json).background ?? "background") ?? "",
       color: this.theme.foreground ?? "",
-      fontFamily: `${s.ui_font_family ?? "Geist"}, sans-serif`,
+      fontFamily: `${fontFamily(s.ui_font_family ?? "Geist")}, sans-serif`,
     });
     this.used = new Set();
     this.nodes.clear();
@@ -627,7 +643,13 @@ export class Workspace {
     if (e.isComposing || e.defaultPrevented) return;
     const typed = eventKeystroke(e);
     if (!typed) return;
-    const target = (e.target instanceof Element ? e.target : document.activeElement) ?? null;
+    let target = (e.target instanceof Element ? e.target : document.activeElement) ?? null;
+    // A dialog holds the keyboard (window.rs `restore_focus`): a key that lands
+    // on the page itself, between one overlay closing and the next taking
+    // focus, goes to the top one.
+    if ((!target || target === document.body) && this.modalOpen()) {
+      target = [...this.overlays.values()].reverse().find((o) => o.kind !== "toast" && o.kind !== "window")?.body ?? target;
+    }
     const path = this.contextPath(target);
     const b = resolve(this.bindings, path, typed.stroke, typed.char);
     if (!b || b.action.kind === "none") return;
@@ -646,6 +668,11 @@ export class Workspace {
     e.preventDefault();
     e.stopPropagation();
     if (name === "terminal.copy") return;
+    // An element on the focus path that handles the action (gpui-kit
+    // `on_action`) takes it first; one that stops it keeps it from the window.
+    const action = new CustomEvent("gk-action", { bubbles: true, detail: { action: name, args } });
+    target?.dispatchEvent(action);
+    if ((action as { gkStopped?: boolean }).gkStopped) return;
     this.runKey(name, args);
   }
 
@@ -695,7 +722,7 @@ export class Workspace {
     const [a, b, resize] = pair;
     const [ba, bb] = [this.bounds(a.id), this.bounds(b.id)];
     if (!ba || !bb) return false;
-    const sizes = G.dragSizes(a, b, resize, ba, bb, d.axis, d.axis === "row" ? x : y);
+    const sizes = G.dragSizes(a, b, resize, ba, bb, d.axis, d.axis === "row" ? x : y, this.zoom);
     if (!sizes) return false;
     if (sizes.a) a.size = sizes.a;
     if (sizes.b) b.size = sizes.b;
@@ -856,6 +883,22 @@ export class Workspace {
       layer.addEventListener("contextmenu", (e) => e.preventDefault());
     } else if (kind === "window") {
       layer.style.cssText = "position: absolute; inset: 0; pointer-events: none;";
+      // A window moves by a press its mod left alone (herdr-app's frames stop
+      // the press everywhere but their header): it follows the pointer.
+      body.addEventListener("mousedown", (e) => {
+        const t = e.target as HTMLElement;
+        if (e.button !== 0 || (e as { gkStopped?: boolean }).gkStopped || t.closest("input, textarea")) return;
+        const r = body.getBoundingClientRect();
+        const lr = this.overlayLayer.getBoundingClientRect();
+        const [x0, y0, z] = [e.clientX, e.clientY, this.zoom];
+        const [left, top] = [(r.left - lr.left) / z, (r.top - lr.top) / z];
+        const move = (m: MouseEvent) => {
+          o.at = { x: Math.round(left + (m.clientX - x0) / z), y: Math.round(top + (m.clientY - y0) / z) };
+          Object.assign(body.style, { left: `${o.at.x}px`, top: `${o.at.y}px`, transform: "none" });
+        };
+        addEventListener("mousemove", move);
+        addEventListener("mouseup", () => removeEventListener("mousemove", move), { once: true });
+      });
     }
     body.addEventListener("mousedown", (e) => kind !== "window" && e.button === 0 && e.stopPropagation());
     if (kind === "toast") {
@@ -889,8 +932,9 @@ export class Workspace {
 
   private renderOverlay(o: OverlayView): void {
     const spec = o.spec;
-    const vw = innerWidth;
-    const vh = innerHeight;
+    // The overlay layer is zoomed: its pixels are the window's divided by zoom.
+    const vw = innerWidth / this.zoom;
+    const vh = innerHeight / this.zoom;
     const span = (v: number, full: number) => (v <= 1 ? full * v : v);
     const num = (v: unknown, d: number) => (typeof v === "number" ? v : d);
     const fitToast = o.kind === "toast" && typeof spec.height !== "number";
@@ -917,18 +961,18 @@ export class Workspace {
     }
     setChildren(o.body, [content]);
     if (o.kind === "popup") {
-      const at = spec.at === "top" ? { x: (vw - w) / 2, y: num(spec.offset, 0) } : isObject(spec.at) ? { x: num(spec.at.x, 0), y: num(spec.at.y, 0) } : (o.at ??= { ...this.pointer });
+      const at = spec.at === "top" ? { x: (vw - w) / 2, y: num(spec.offset, 0) } : isObject(spec.at) ? { x: num(spec.at.x, 0), y: num(spec.at.y, 0) } : (o.at ??= { x: this.pointer.x / this.zoom, y: this.pointer.y / this.zoom });
       const place = () => {
         const r = o.body.getBoundingClientRect();
-        const x = Math.max(8, Math.min(at.x, vw - r.width - 8));
-        const y = Math.max(8, Math.min(at.y, vh - r.height - 8));
+        const x = Math.max(8, Math.min(at.x, vw - r.width / this.zoom - 8));
+        const y = Math.max(8, Math.min(at.y, vh - r.height / this.zoom - 8));
         Object.assign(o.body.style, { position: "absolute", left: `${x}px`, top: `${y}px` });
       };
       Object.assign(o.body.style, { position: "absolute", left: `${Math.max(8, at.x)}px`, top: `${Math.max(8, at.y)}px` });
       requestAnimationFrame(place);
       setTimeout(place, 50);
     } else if (o.kind === "window") {
-      const at = isObject(spec.at) ? spec.at : null;
+      const at = o.at ?? (isObject(spec.at) ? spec.at : null);
       Object.assign(o.body.style, at ? { position: "absolute", left: `${at.x}px`, top: `${at.y}px` } : { position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)" });
     }
   }
