@@ -15,7 +15,7 @@ const kit = join(root, "tests/kit");
 const home = join(kit, "fixtures/home");
 export const out = join(root, "dist/kit-spike");
 /** The read-only herdr-app checkout, for its UI font and the fixtures' check. */
-export const herdrApp = process.env.HERDR_APP ?? "/tmp/claude-1000/s/811080922867/scratchpad/src/herdr-app";
+export const herdrApp = process.env.HERDR_APP ?? join(import.meta.dir, "../../upstream/herdr-app");
 
 const ALIASES: Record<string, string> = {
   "gpui-kit": join(root, "src/kit/gpui-kit.js"),

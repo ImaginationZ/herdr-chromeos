@@ -4,7 +4,7 @@
 //
 //   bun test tests/kit
 //
-// Screenshots go to $SPIKE_SHOTS (default: the session's scratchpad).
+// Screenshots go to $SPIKE_SHOTS (default: dist/mods-spike).
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -14,7 +14,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { LAUNCH_ARGS, serve } from "../../scripts/csp-check.mjs";
 import { buildSpike, herdrApp } from "./build.ts";
 
-const SHOTS = process.env.SPIKE_SHOTS ?? "/tmp/claude-1000/s/811080922867/scratchpad/mods-spike";
+const SHOTS = process.env.SPIKE_SHOTS ?? join(import.meta.dir, "../../dist/mods-spike");
 let server: any;
 let origin = "";
 let browser: Browser;
