@@ -56,7 +56,16 @@ export interface TerminalLook {
   lineHeight: number;
   /** terminal_padding, [x, y] in px. */
   padding: [number, number];
+  /**
+   * settings.zoom. The window's layers are zoomed with CSS `zoom`; a terminal
+   * undoes it and draws its font and padding that much larger instead, so its
+   * cells are measured in the page's own pixels.
+   */
+  zoom?: number;
 }
+
+/** A CSS font family: quoted, unless it is a generic one ("monospace"). */
+export const fontFamily = (name: string) => (/^(monospace|ui-monospace|sans-serif|serif|system-ui)$/.test(name) ? name : `"${name.replace(/"/g, "")}"`);
 
 export interface TerminalOptions {
   connection: Attacher;
@@ -352,10 +361,12 @@ export class TerminalPane {
     s.setProperty("--term-cursor", l.cursor);
     s.setProperty("--term-selection-bg", l.selection);
     l.palette.forEach((c, i) => s.setProperty(`--term-color-${i}`, c));
-    s.setProperty("--term-font-family", `"${l.fontFamily}", "JetBrains Mono", monospace`);
-    s.setProperty("--term-font-size", `${l.fontSize}px`);
+    const z = l.zoom ?? 1;
+    s.zoom = z === 1 ? "" : String(1 / z);
+    s.setProperty("--term-font-family", `${fontFamily(l.fontFamily)}, "JetBrains Mono", monospace`);
+    s.setProperty("--term-font-size", `${l.fontSize * z}px`);
     s.setProperty("--term-line-height", String(FONT_LINE * l.lineHeight));
-    s.padding = `${l.padding[1]}px ${l.padding[0]}px`;
+    s.padding = `${l.padding[1] * z}px ${l.padding[0] * z}px`;
     this.stream?.facts(this.#display());
   }
 
