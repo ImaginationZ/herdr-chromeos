@@ -43,20 +43,21 @@ var commands map[string]command
 
 func init() {
 	commands = map[string]command{
-		"help":       {cmdHelp, "the commands here"},
-		"clear":      {cmdClear, "clear the screen"},
-		"ls":         {cmdLs, "list files: ls [-a] [-l] [path...]"},
-		"cat":        {cmdCat, "print files: cat [file...]"},
-		"cp":         {cmdCp, "copy a file: cp from to"},
-		"mv":         {cmdMv, "move a file: mv from to"},
-		"rm":         {cmdRm, "remove files: rm [-r] [-f] path..."},
-		"mkdir":      {cmdMkdir, "make folders: mkdir [-p] path..."},
-		"touch":      {cmdTouch, "make empty files: touch file..."},
-		"edit":       {cmdEdit, "edit a text file: edit file (also nano)"},
-		"nano":       {cmdEdit, ""},
-		"ssh":        {cmdSsh, "log in to a machine: ssh [-p port] [-l user] [user@]host [command...]"},
-		"ssh-keygen": {cmdKeygen, "a key's fingerprint: ssh-keygen -lf file; the device key's line: ssh-keygen -y"},
-		"hc":         {cmdHc, "the in-app core: hc machine add|login|ls|rm|rename|update, hc label, hc ls"},
+		"help":        {cmdHelp, "the commands here"},
+		"clear":       {cmdClear, "clear the screen"},
+		"ls":          {cmdLs, "list files: ls [-a] [-l] [path...]"},
+		"cat":         {cmdCat, "print files: cat [file...]"},
+		"cp":          {cmdCp, "copy a file: cp from to"},
+		"mv":          {cmdMv, "move a file: mv from to"},
+		"rm":          {cmdRm, "remove files: rm [-r] [-f] path..."},
+		"mkdir":       {cmdMkdir, "make folders: mkdir [-p] path..."},
+		"touch":       {cmdTouch, "make empty files: touch file..."},
+		"edit":        {cmdEdit, "edit a text file: edit file (also nano)"},
+		"nano":        {cmdEdit, ""},
+		"ssh":         {cmdSsh, "log in to a machine: ssh [-p port] [-l user] [user@]host [command...]"},
+		"ssh-copy-id": {cmdSshCopyID, "add this app's key to a machine's authorized_keys: ssh-copy-id [-p port] [user@]host"},
+		"ssh-keygen":  {cmdKeygen, "a key's fingerprint: ssh-keygen -lf file; the device key's line: ssh-keygen -y"},
+		"hc":          {cmdHc, "the in-app core: hc machine add|login|ls|rm|rename|update, hc label, hc ls"},
 	}
 }
 

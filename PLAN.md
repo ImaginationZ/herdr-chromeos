@@ -337,9 +337,9 @@ tell the person to run something in a terminal (`hc machine login <m>`,
    files are the app's home). Patches 0001, 0003, 0005 and 0006 are gone.
 
 Done in `devbox`, 2026-12-05 (docs/milestones.md, *After M5: This
-computer, terminal only*), not yet installed. For the owner to confirm:
-password and code logins, and the device key offer after one, which
-defaults to No (docs/ssh-home.md, *Logins*).
+computer, terminal only*), not yet installed. The owner confirmed
+password and code logins, 2026-12-05; after one the shell offers nothing,
+and `ssh-copy-id` adds the device key (docs/ssh-home.md, *Logins*).
 
 ### After M5: ChromeOS's own files in This computer
 
