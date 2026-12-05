@@ -1,0 +1,101 @@
+// The in-app core: the part of hc (herdr-core) that acts as a hub for the
+// machines it added, ported to TypeScript (docs/in-app-core.md). It runs no
+// terminals; each machine is reached over a link the app opens.
+
+import { cleanName } from "./addr.ts";
+import { memoryLinkPair, type ByteLink } from "./link.ts";
+import type { Machine } from "./machines.ts";
+import { forget, startAll } from "./remote.ts";
+import { Core, TIMING, randomHex, type CoreInfo, type CoreStorage, type Doc, type OpenLink, type Saved, type Timing } from "./runtime.ts";
+import { serve } from "./server.ts";
+
+export type { ByteLink } from "./link.ts";
+export type { Machine } from "./machines.ts";
+export type { CoreInfo, CoreStorage, Doc, OpenLink, Saved, Timing } from "./runtime.ts";
+export { TIMING, VERSION } from "./runtime.ts";
+
+export interface InAppCore {
+  readonly info: CoreInfo;
+  /** A new client connection: the client's end of an in-memory link. */
+  connect(): ByteLink;
+  /** Serves a client on any link. */
+  serve(link: ByteLink): void;
+  /** Lets go of every line (the app is closing). Saved machines stay saved. */
+  stop(): Promise<void>;
+  /** For tests: the state the port keeps. */
+  readonly core: Core;
+}
+
+export interface CoreOptions {
+  storage: CoreStorage;
+  openLink: OpenLink;
+  /** This core's name, as machines call it (cleaned, as hc cleans a host name). */
+  name: string;
+  timing?: Partial<Timing>;
+  log?: (message: string) => void;
+}
+
+/** Loads the core's identity, machines and documents, and starts keeping each machine's line up. */
+export async function startCore(opts: CoreOptions): Promise<InAppCore> {
+  const saved: Saved = await opts.storage.load();
+  let info = saved.core;
+  if (!info || typeof info.id !== "string" || !/^[0-9a-f]{32}$/.test(info.id)) {
+    info = { id: randomHex(), name: cleanName(opts.name) };
+    await opts.storage.saveCore(info);
+  } else if (info.name !== cleanName(opts.name)) {
+    info = { id: info.id, name: cleanName(opts.name) };
+    await opts.storage.saveCore(info);
+  }
+  const machines: Machine[] = (saved.machines ?? []).map((m) => ({
+    name: m.name,
+    target: m.target,
+    via: m.via ?? false,
+    temporary: m.temporary ?? false,
+    session: m.session ?? null,
+    id: m.id,
+    host: m.host,
+    version: m.version,
+    keeps_running_after_logout: m.keeps_running_after_logout ?? null,
+    logout_linger_user: m.logout_linger_user ?? null,
+  }));
+  const docs = new Map<string, Doc>(Object.entries(saved.docs ?? {}));
+  const core = new Core({
+    info,
+    timing: { ...TIMING, ...opts.timing },
+    storage: opts.storage,
+    openLink: opts.openLink,
+    machines,
+    docs,
+    log: opts.log ?? ((m) => console.warn(m)),
+  });
+  startAll(core);
+  return {
+    info,
+    core,
+    connect() {
+      const [client, server] = memoryLinkPair();
+      serve(core, server);
+      return client;
+    },
+    serve: (link) => serve(core, link),
+    async stop() {
+      for (const m of [...core.machines]) {
+        // As `forget`, without removing the machine.
+        forget(core, m.id);
+      }
+      await core.saved();
+    },
+  };
+}
+
+/** Storage that keeps everything in memory (tests; a page without IndexedDB). */
+export function memoryStorage(initial: Saved = {}): CoreStorage & { state: Saved } {
+  const state: Saved = structuredClone(initial);
+  return {
+    state,
+    load: async () => structuredClone(state),
+    saveCore: async (info) => void (state.core = { ...info }),
+    saveMachines: async (machines) => void (state.machines = structuredClone(machines)),
+    saveDocs: async (docs) => void (state.docs = structuredClone(docs)),
+  };
+}
