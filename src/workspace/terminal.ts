@@ -11,16 +11,36 @@
 //   (`autoCredit: false`), so a flood cannot starve keys and clicks;
 // - typing goes to the program, the terminal's own answers as automatic
 //   input; a new grid size is sent as a resize, focus as focus events;
-// - the grid is the box less `terminal_padding` ([x, y]) on each side.
-// Not negotiated: hc's size_control; the last viewer to resize wins, as
-// herdr-app does with a core that lacks it (docs/herdr-parity.md).
+// - the grid is the box less `terminal_padding` ([x, y]) on each side;
+// - with a core that offers `size_control` (hc.rs `attach`, terminal.rs
+//   `fit`, `attached`, `ingest`), the view only says which grid it would
+//   like (display facts with `size`), and its grid is the one the core
+//   announces (SIZE_CONTROL frames, src/workspace/size-control.ts): the
+//   viewer that was last typed into or focused leads, so two screens no
+//   longer resize a terminal back and forth. A reattach claims nothing
+//   (`resumed`), and a core that refuses that gets a plain attach. Without
+//   it, the last viewer to resize wins, as herdr-app does with such a core;
+// - when the core's connection comes back (`reattach`), the same view
+//   attaches again and the core repaints its screen and history, as
+//   herdr-app's `reattach` does; input typed while the connection was
+//   being checked or replaced is held and sent once, to the stream that
+//   is up afterwards.
 
 import { loadGhosttyCore } from "@doriface/ghostty-wasm";
 import { WTerm } from "@wterm/dom";
 import { KittyPngTranscoder } from "../../upstream/doriterm/apps/web/src/terminal/kitty-png.ts";
 import { OutputPacer } from "../../upstream/doriterm/apps/web/src/terminal/output-pacer.ts";
-import type { HcConnection } from "../../upstream/doriterm/packages/client/src/connection.ts";
 import type { TerminalStream } from "../../upstream/doriterm/packages/client/src/terminal-stream.ts";
+import type { StreamClose } from "../../upstream/doriterm/packages/client/src/stream-close.ts";
+import { onSizeControl, type SizeControl } from "./size-control.ts";
+
+/** What a view needs of the connection to the core: Doriterm's HcConnection, or the app's reconnecting one. */
+export interface Attacher {
+  // deno-lint-ignore no-explicit-any
+  attach(params: any, options?: { autoCredit?: boolean }): Promise<TerminalStream>;
+  /** The core's hello features; `size_control` is negotiated only when it is there. */
+  readonly features?: ReadonlySet<string>;
+}
 
 /** What herdr-app hands its terminal view from the theme and settings. */
 export interface TerminalLook {
@@ -39,7 +59,7 @@ export interface TerminalLook {
 }
 
 export interface TerminalOptions {
-  connection: HcConnection;
+  connection: Attacher;
   address: string;
   look: TerminalLook;
   /** A right-click: herdr-app opens the pane menu unless the program takes it. */
@@ -75,6 +95,24 @@ export class TerminalPane {
   #attaching: Promise<void> | null = null;
   #started: Promise<void>;
   #focused = false;
+  /** Size control negotiated on the stream now attached. */
+  sizeControl = false;
+  /** This view leads the terminal's size (SIZE_CONTROL), or null before the core said. */
+  leads: boolean | null = null;
+  /** The grid this view's box fits, as last told to the core under size control. */
+  #fitted: { cols: number; rows: number } | null = null;
+  #applying = false;
+  #realResize: ((cols: number, rows: number) => void) | null = null;
+  #fitObserver: ResizeObserver | null = null;
+  /** Attached once before: a reattach is `resumed` and claims nothing. */
+  #resumed = false;
+  /** Why the core ended the stream (`exited`, `finished` …): such a terminal is not reattached. */
+  ended: string | null = null;
+  /** Input held while the connection is checked (`hold`) or while no stream is up. */
+  #held: (string | Uint8Array)[] = [];
+  #holding = false;
+  #focusSeen = false;
+  #pendingFocus = false;
 
   constructor(o: TerminalOptions) {
     this.#o = o;
@@ -110,10 +148,12 @@ export class TerminalPane {
       core,
       autoResize: true,
       renderer: "dom",
-      onData: (data) => void this.stream?.write(data),
+      onData: (data) => this.#input(data),
       onAnswer: (data) => void this.stream?.writeAutomatic(data),
       onResize: (cols, rows) => {
         this.#pacer.resized(cols);
+        // Under size control the grid is the core's: this resize applied it.
+        if (this.sizeControl) return;
         this.stream?.resize(cols, rows);
         if (!this.stream) this.#attach();
       },
@@ -121,6 +161,15 @@ export class TerminalPane {
       onClipboardWrite: (t) => this.#o.onClipboardWrite?.(t),
     });
     this.wt = wt;
+    // Under size control the box's fit is only a preference (terminal.rs `fit`): the auto fit's resizes go to the core.
+    const real = wt.resize.bind(wt);
+    this.#realResize = real;
+    wt.resize = (cols: number, rows: number) => {
+      if (this.sizeControl && !this.#applying) return this.#prefer();
+      real(cols, rows);
+    };
+    this.#fitObserver = new ResizeObserver(() => this.sizeControl && this.#prefer());
+    this.#fitObserver.observe(this.element);
     await wt.init();
     if (this.closed) return;
     this.#o.onReady?.();
@@ -137,35 +186,150 @@ export class TerminalPane {
     return { fg: hex(l.foreground), bg: hex(l.background), cursor: hex(l.cursor), cell };
   }
 
+  /** The grid the box fits now (WTerm's own measure), or the grid shown. */
+  #fit(): { cols: number; rows: number } | null {
+    const wt = this.wt as unknown as { _measureGridSize?: () => { cols: number; rows: number } | null; cols: number; rows: number } | null;
+    if (!wt) return null;
+    return wt._measureGridSize?.() ?? { cols: wt.cols, rows: wt.rows };
+  }
+
+  /** Tells the core which grid this view would like (terminal.rs `refresh_theme` with a preference). */
+  #prefer(): void {
+    const fit = this.#fit();
+    if (!fit || !this.stream || !this.sizeControl) return;
+    if (this.#fitted && this.#fitted.cols === fit.cols && this.#fitted.rows === fit.rows) return;
+    this.#fitted = fit;
+    this.element.dataset.fit = `${fit.cols}x${fit.rows}`;
+    this.stream.facts({ ...this.#display(), size: fit } as never);
+  }
+
+  /** A SIZE_CONTROL frame: the terminal's grid, applied between the output drawn for the old one and the new. */
+  #sized(s: SizeControl, stream: TerminalStream): void {
+    if (this.stream !== stream || s.cols <= 0 || s.rows <= 0) return;
+    this.#pacer.inOrder(() => {
+      if (this.stream !== stream || !this.wt) return;
+      this.leads = s.leads;
+      this.element.dataset.leads = String(s.leads);
+      this.element.dataset.grid = `${s.cols}x${s.rows}`;
+      if (this.wt.cols === s.cols && this.wt.rows === s.rows) return;
+      this.#applying = true;
+      try {
+        this.#realResize?.(s.cols, s.rows);
+      } finally {
+        this.#applying = false;
+      }
+    });
+  }
+
   #attach(): void {
     if (this.#attaching || this.closed || !this.wt) return;
     const wt = this.wt;
     this.#attaching = (async () => {
-      const stream = await this.#o.connection.attach(
-        { terminal: this.address, cols: wt.cols, rows: wt.rows, history: ATTACH_HISTORY, display: this.#display() },
-        { autoCredit: false },
-      );
+      const offer = this.#o.connection.features?.has("size_control") === true;
+      const resumed = this.#resumed;
+      const fit = offer ? (this.#fit() ?? { cols: wt.cols, rows: wt.rows }) : { cols: wt.cols, rows: wt.rows };
+      const params: Record<string, unknown> = { terminal: this.address, cols: fit.cols, rows: fit.rows, history: ATTACH_HISTORY, display: this.#display() };
+      if (offer) Object.assign(params, { size_control: true, resumed });
+      let stream = await this.#o.connection.attach(params, { autoCredit: false });
+      if (offer && resumed && (stream.attachResult as unknown as Record<string, unknown>).size_control !== true) {
+        // The fallback paint may use another viewer's grid: claim before replay, keeping a viewer attached meanwhile.
+        const active = await this.#o.connection.attach({ ...params, resumed: false, size_control: false }, { autoCredit: false });
+        void stream.close();
+        stream = active;
+        params.size_control = false;
+      }
       if (this.closed) return void stream.close();
+      this.#resumed = true;
+      this.ended = null;
+      this.sizeControl = params.size_control === true && (stream.attachResult as unknown as Record<string, unknown>).size_control === true;
+      this.element.dataset.sizeControl = String(this.sizeControl);
+      this.#fitted = this.sizeControl ? fit : null;
       this.stream = stream;
+      if (this.sizeControl) onSizeControl(stream, (s) => this.#sized(s, stream));
       stream.onData((bytes) => this.#pacer.push(bytes, (n) => stream.consumed(n)));
-      stream.onClose(() => {
+      stream.onClose((info: StreamClose) => {
         this.#pacer.streamClosed();
-        if (this.stream === stream) this.stream = null;
+        if (this.stream === stream) {
+          this.stream = null;
+          this.sizeControl = false;
+          this.#attaching = null;
+          // A stream the core ended for size control lost comes back on the next reattach; a program that ended does not.
+          if (info.by === "core" && info.reason !== "size_control_lost") this.ended = info.reason;
+        }
         this.#o.onClosed?.();
       });
-      // The grid may have changed while the attach was answered.
-      if (wt.cols !== stream.size.cols || wt.rows !== stream.size.rows) stream.resize(wt.cols, wt.rows);
-      if (this.#focused) stream.focus(true);
+      if (this.sizeControl) {
+        // Replay uses the grid asked for; a newer fit is a preference.
+        this.#prefer();
+      } else if (wt.cols !== stream.size.cols || wt.rows !== stream.size.rows) {
+        // The grid may have changed while the attach was answered.
+        stream.resize(wt.cols, wt.rows);
+      }
+      if (this.#pendingFocus) {
+        this.#pendingFocus = false;
+        stream.focus(true);
+      }
+      this.#flush();
     })().catch((e) => {
       this.#attaching = null;
       console.warn(`terminal ${this.address}: attach failed: ${(e as Error).message}`);
     });
   }
 
+  /** Typing: to the stream, or held while the connection is checked or replaced. */
+  #input(data: string | Uint8Array): void {
+    if (this.#holding || !this.stream || this.stream.state !== "open") {
+      this.#held.push(data);
+      return;
+    }
+    this.stream.write(data);
+  }
+
+  #flush(): void {
+    if (this.#holding || !this.stream) return;
+    for (const d of this.#held.splice(0)) this.stream.write(d);
+  }
+
+  /**
+   * Holds typing (the connection is being checked after sleep or a network
+   * change) or lets it go to the stream up now. What was held is sent once.
+   */
+  hold(on: boolean): void {
+    this.#holding = on;
+    if (!on) this.#flush();
+  }
+
+  /**
+   * The core's connection is back: attach the same terminal again
+   * (terminal.rs `reattach`), unless its program ended. The core repaints
+   * the screen and its history, so the view starts from a clean grid.
+   */
+  reattach(): void {
+    if (this.closed || this.ended === "exited" || this.ended === "killed" || this.ended === "finished") return;
+    const old = this.stream;
+    this.stream = null;
+    this.sizeControl = false;
+    if (old && old.state === "open") void old.close();
+    this.#attaching = null;
+    this.#pacer.drop();
+    // RIS, and the history erased: the core paints both again.
+    this.wt?.write("\x1bc\x1b[3J");
+    this.#attach();
+  }
+
+  /**
+   * Focus as an event for the core (terminal.rs render): under size control
+   * a focus claims the terminal's size, so the first one, which only
+   * restores the window's focus, is not sent.
+   */
   #focus(on: boolean): void {
     if (this.#focused === on) return;
     this.#focused = on;
-    this.stream?.focus(on);
+    const seen = this.#focusSeen;
+    this.#focusSeen = true;
+    if (!seen && this.#o.connection.features?.has("size_control") === true) return;
+    if (this.stream) this.stream.focus(on);
+    else this.#pendingFocus = on;
   }
 
   #rightClick(e: MouseEvent): void {
@@ -226,12 +390,12 @@ export class TerminalPane {
   paste(text: string): void {
     const input = (this.wt as unknown as { input?: { sendPaste(t: string): void } } | null)?.input;
     if (input) input.sendPaste(text);
-    else void this.stream?.write(text);
+    else this.#input(text);
   }
 
   /** Types `text` as typed input (keys.json `send:`). */
   send(text: string): void {
-    void this.stream?.write(text);
+    this.#input(text);
   }
 
   /** terminal.send_key: one key in keys.json syntax, encoded in the terminal's keyboard mode. */
@@ -239,7 +403,7 @@ export class TerminalPane {
     const input = (this.wt as unknown as { input?: { encodeKey(k: unknown): string | null } } | null)?.input;
     const seq = input?.encodeKey(key) ?? null;
     if (seq === null) return false;
-    void this.stream?.write(seq);
+    this.#input(seq);
     return true;
   }
 
@@ -302,6 +466,8 @@ export class TerminalPane {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.#fitObserver?.disconnect();
+    this.#held = [];
     this.#pacer.drop();
     void this.stream?.close();
     this.stream = null;

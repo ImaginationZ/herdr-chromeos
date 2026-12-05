@@ -26,6 +26,13 @@ export type { ExecResult };
 
 let app: AppWindow | null = null;
 let files: AppHome | null = null;
+let homeFiles: HomeReader | null = null;
+
+/** The app's own home as mods read it (app/home.ts homeReader): `home()` and readTextFile there, nothing that writes. */
+export interface HomeReader {
+  readonly home: string;
+  readTextFile(path: string): Promise<string | null>;
+}
 
 export interface HerdrOptions {
   /** The connection to the in-app core (Doriterm's HcConnection), or a Core over one. */
@@ -37,6 +44,8 @@ export interface HerdrOptions {
   tickMs?: number;
   window?: Record<string, unknown>;
   systemDark?: boolean;
+  /** The app's home (docs/herdr-parity.md, deviations 4 and 9); without it, an empty one at HOME. */
+  home?: HomeReader;
   /** Rows of an attached terminal view (the page's terminals), for terminalRows(). */
   terminalRows?: (terminal: string, from: number, count: number) => TerminalRows | null;
 }
@@ -53,6 +62,7 @@ export function startHerdr(o: HerdrOptions): AppWindow {
   const core = o.core ?? coreOver(o.connection!);
   const kv: KeyValue = !o.storage ? memoryKeyValue() : "getItem" in o.storage ? browserKeyValue(o.storage as Storage) : (o.storage as KeyValue);
   files = new AppHome(kv);
+  homeFiles = o.home ?? null;
   rowsOf = o.terminalRows;
   const hooks = o.hooks ?? {};
   app = new AppWindow({
@@ -131,7 +141,7 @@ export function exec(command: string, args: string[] = [], options: { cwd?: stri
 }
 
 export const hc = (args: string[]): Promise<ExecResult> => hcCli(w().core, args);
-export const home = (): string => HOME;
+export const home = (): string => homeFiles?.home ?? HOME;
 export const appHome = (): string => APP_HOME;
 export const checking = (): boolean => false;
 
@@ -146,6 +156,7 @@ export async function readTextFile(path: string, options: { on?: string | null }
   const h = homes();
   const rel = AppHome.relative(path);
   if (rel !== null) return h.read(rel);
+  if (homeFiles) return homeFiles.readTextFile(path);
   if (path === HOME || path.startsWith(`${HOME}/`)) return h.readHome(path.slice(HOME.length + 1));
   return null;
 }

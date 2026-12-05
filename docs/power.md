@@ -9,11 +9,10 @@ read on the Dragonfly.
 Not by design. ChromeOS goes to sleep on idle unless a page holds a screen
 wake lock or plays or records media.
 
-- **Screen wake lock**: Doriterm's **Keep screen awake** setting
-  (`apps/web/src/device/keep-awake.ts`) is off unless turned on.
-- **Voice input**: opens the microphone and an `AudioContext` only while
-  dictating, and stops the tracks and closes the context when it ends
-  (`voice/microphone-capture.ts`).
+- **Screen wake lock**: none. Doriterm's **Keep screen awake** setting
+  went with its interface (2026-12-05); herdr-app has no such setting.
+- **Voice input**: none since boot integration; Doriterm's dictation went
+  with its interface.
 - **Network**: an open SSH connection does not wake a sleeping Chromebook,
   and nothing here asks it to. While the lid is closed, the page is frozen
   and sends nothing.
@@ -42,6 +41,23 @@ On the in-app core (2026-12-04, `devbox`, one machine; PLAN.md, M5, 2):
 | Hidden, the same output, not released | 11% | 9.7 KB/s | 4.3 KB/s | 84/s |
 | Hidden, after the connections are let go | 1.6-2% | 0 | 0 | 0 |
 
+With the ported window (2026-12-05, `devbox`, one machine; two spaces'
+shells, one at its prompt and one printing 100 lines/s):
+
+| State | Main thread | Down | Up | Up messages |
+| :--- | :--- | :--- | :--- | :--- |
+| Visible, the idle space shown | 9.4% | 9.6 KB/s | 0.5 KB/s | 5.2/s |
+| Visible, the streaming space shown | 30% | 10.6 KB/s | 4.9 KB/s | 91/s |
+| Hidden, the streaming space, not released | 17% | 9.5 KB/s | 4.4 KB/s | 81/s |
+| Hidden, the idle space, not released | 9.5% | 9.5 KB/s | 0.6 KB/s | 5.3/s |
+| Hidden, after the connection is let go | 0.6% | 0 | 0 | 0 |
+
+The idle rows are higher than before because the other space's terminal
+keeps streaming: the window keeps a terminal attached while its pane is
+in a tab (docs/herdr-parity.md, *The window*), and its output is written
+to the view only when it is drawn. The last row is from a 5 s run with
+`--query '&hiddenReleaseMs=1500'`.
+
 - **Idle costs almost nothing**: hc's heartbeat and the SSH keepalive, each
   every 15 s. On the in-app core a little more: as hc does for each
   machine it added, the core asks each machine for `server.status` every
@@ -56,14 +72,14 @@ On the in-app core (2026-12-04, `devbox`, one machine; PLAN.md, M5, 2):
   for 10 minutes** (`app/boot.ts`, `HIDDEN_RELEASE_MS`; PLAN.md's starting
   value), and connects again when it is shown: output flows again about
   0.5 s later. On the in-app core, letting go means every machine's line and
-  SSH connection, and Doriterm's link to the core (`app/session.ts`,
-  `release`); shown again, the lines come back first and Doriterm's link
-  waits for them (at most 6 s). The terminals keep running in hc meanwhile; nothing can be
+  SSH connection, and the window's link to the core (`app/session.ts`,
+  `release`); shown again, the lines come back first and the window's link
+  waits for them (at most 6 s), then each pane's terminal reattaches. The terminals keep running in hc meanwhile; nothing can be
   typed into a hidden window, so nothing is lost.
-- **What is left while released** is Doriterm's own timers (a 250 ms
-  reconnect banner, the 4-5 s pane and git polls), all of which a real
-  hidden window throttles (to once a minute after 5 minutes hidden). An
-  upstream idea: let a shell tell Doriterm it is paused, not reconnecting.
+- **What is left while released** is the window's own timers (the mods'
+  polls, such as `sheet-side`'s 250 ms check, which skips work while the
+  window is hidden, and its 15 s machine list), all of which a real hidden
+  window throttles (to once a minute after 5 minutes hidden).
 - The visible, streaming figure is high because this Chromium draws without
   a GPU; the Dragonfly's Chrome draws with one. Battery figures must come
   from the Dragonfly (*Owner checks*, 3).
@@ -95,6 +111,16 @@ the app closes Doriterm's link, and Doriterm sends the input it held to its
 new link once the lines are back. Measured 2026-12-04 in `devbox` (20 s
 sleeps): short 0.1 s, no new socket; network changed 0.4 s; silently dead
 5.1 s; each typed line arrived once.
+
+Since boot integration (2026-12-05) the window is the herdr-app port, and
+its connection to the core is `app/core-link.ts`. On waking, the window
+holds typing in each pane's terminal while the app probes each SSH
+connection (`ws.hold`, `app/boot.ts`). If all answer, what was held goes
+to the same streams; if the app closed the window's link, the connection
+opens again, each view reattaches (the core repaints its screen), and
+what was held goes to the new stream once. Measured in `devbox`, on a
+space's shell (20 s sleeps): short 0.2 s, no new socket; network changed
+0.2 s; silently dead 5.2 s; each typed line arrived once.
 
 A frozen page's clock keeps running in this emulation, so after 90 s the
 SSH keepalive (30 s) and hc's heartbeat timeout (45 s) find the link

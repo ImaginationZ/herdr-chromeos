@@ -1,7 +1,8 @@
 // The shared rig for browser tests: testsshd (an isolated hc), one server for
 // the page (dist/iwa, the test build, with the IWA's headers) and a
 // same-origin relay standing in for Direct Sockets, counting what crosses it,
-// and Playwright's Chromium.
+// and Playwright's Chromium; and the owner's steps in the app's window:
+// herdr-app's Add machine, and the questions the app's SSH asks in the page.
 
 import { appendFile } from "node:fs/promises";
 import { connect as tcp } from "node:net";
@@ -64,7 +65,7 @@ export interface Rig {
 
 export async function startRig(opts: { headed?: boolean; args?: string[] } = {}): Promise<Rig> {
   const dist = join(root, "dist/iwa");
-  const build = JSON.parse(await Bun.file(join(dist, "herdr/build.json")).text().catch(() => "{}"));
+  const build = JSON.parse(await Bun.file(join(dist, "app/build.json")).text().catch(() => "{}"));
   if (!String(build.carriers ?? "").includes("websocket-relay"))
     throw new Error("dist/iwa is not a test build: run `node scripts/build-iwa.mjs --test` first");
   const traffic: Traffic = { up: 0, down: 0, messagesUp: 0, messagesDown: 0, sockets: 0, open: 0 };
@@ -195,51 +196,150 @@ export function watch(page: Page, problems: string[]): void {
   page.on("pageerror", (e) => problems.push(`pageerror: ${String(e).slice(0, 300)}`));
 }
 
-/**
- * Opens the app, fills the setup screen, authorizes the device key's line the page shows (as the owner does on a
- * machine) and trusts the host key; resolves once Doriterm's UI shows `terminalName`.
- */
-export async function openApp(rig: Rig, page: Page, terminalName: string, query = ""): Promise<void> {
-  await watchSetup(page);
+/** The page's own address with the relay (and `query`), as the tests open it. */
+export const appUrl = (rig: Rig, query = ""): string => `${rig.origin}/?relay=${encodeURIComponent(rig.relayUrl)}${query}`;
+
+/** Loads the app and waits until its window is drawn. */
+export async function load(rig: Rig, page: Page, query = ""): Promise<void> {
+  await watchQuestions(page);
   await page.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (e) =>
       console.error(`CSP ${e.effectiveDirective} blocked ${e.blockedURI || "(inline)"} at ${e.sourceFile}:${e.lineNumber} sample=${e.sample}`),
     );
   });
-  await page.goto(`${rig.origin}/?relay=${encodeURIComponent(rig.relayUrl)}${query}`);
+  await page.goto(appUrl(rig, query));
   if (!(await page.evaluate(() => self.crossOriginIsolated))) throw new Error("the page is not cross-origin isolated");
-  const [host, port] = rig.sshd.address.split(":");
-  await page.locator('input[name="host"]').fill(host!);
-  await page.locator('input[name="port"]').fill(port!);
-  await page.locator('input[name="user"]').fill("tester");
-  const line = (await page.locator("code.line").textContent())?.trim() ?? "";
-  if (!/^ssh-ed25519 \S+ herdr-chromeos$/.test(line)) throw new Error(`the setup screen shows no device key line: ${line}`);
-  await appendFile(rig.sshd.authorizedKeys, line + "\n");
-  await page.getByRole("button", { name: "Connect" }).click();
-  const dialog = page.getByRole("dialog");
-  await dialog.waitFor({ timeout: STEP });
-  const shown = await dialog.locator("code").first().textContent();
-  if (!shown?.includes(rig.sshd.fingerprint)) throw new Error(`fingerprint shown ${shown}, expected ${rig.sshd.fingerprint}`);
-  await page.getByRole("button", { name: "Trust this key" }).click();
-  await page.locator(".hc-setup").waitFor({ state: "detached", timeout: STEP });
-  await page.getByText(terminalName, { exact: false }).first().waitFor({ timeout: STEP });
+  await page.waitForSelector("body[data-ready]", { timeout: STEP });
 }
 
-/** Counts, per page load, each time the setup screen asks for a machine, so a test can show it never did. */
-export async function watchSetup(page: Page): Promise<void> {
+/** herdr-app's Add machine dialog (its root block). */
+export const machineAdd = (page: Page) => page.locator('[data-gk-id="machine-add"]');
+
+/** The question cards the app's SSH shows (app/questions.ts). */
+export const hostKeyCard = (page: Page) => page.locator('.hq-card[role="dialog"]');
+export const refusedCard = (page: Page) => page.locator('.hq-card[role="alertdialog"]');
+
+export interface Added {
+  /** The device key's authorized_keys line, as the refused card showed it (when it was asked). */
+  line?: string;
+  /** Whether the host key was asked, and the fingerprint shown. */
+  fingerprint?: string;
+}
+
+/**
+ * Adds `f`'s machine through herdr-app's Add machine as the owner does: types
+ * `tester@host:port`, trusts the host key the page shows (checking its
+ * fingerprint), and, where the machine refuses the device key, appends the
+ * line the page shows to the machine's authorized_keys and presses Try
+ * again. Opens Add machine from the sidebar's machine menu when it is not
+ * open. Resolves once the dialog shows the machine added.
+ */
+export async function addMachine(page: Page, f: Fixture, opts: { expectHostKey?: boolean; authorize?: boolean; seen?: (card: "host-key" | "refused") => Promise<unknown> } = {}): Promise<Added> {
+  const dialog = machineAdd(page);
+  if (!(await dialog.isVisible())) {
+    await page.evaluate(() => (Reflect.get(window, "herdrWindow") as { openMachineAdd(): void }).openMachineAdd());
+    await dialog.waitFor({ timeout: STEP });
+  }
+  const [host, port] = f.address.split(":");
+  const typed = `tester@${host}:${port}`;
+  const rows = dialog.locator('[data-gk-id="ma-added"] [data-gk-id^="ma-row-"]');
+  const before = await rows.count();
+  await dialog.locator("input").fill(typed);
+  await dialog.locator('[data-gk-id="ma-add-typed"]').click();
+  const out: Added = {};
+  const end = Date.now() + 2 * STEP;
+  for (;;) {
+    if (Date.now() > end) throw new Error(`Add machine did not add ${typed}`);
+    if (await hostKeyCard(page).isVisible()) {
+      const shown = (await hostKeyCard(page).locator("code").first().textContent()) ?? "";
+      if (!shown.includes(f.fingerprint)) throw new Error(`fingerprint shown ${shown}, expected ${f.fingerprint}`);
+      out.fingerprint = f.fingerprint;
+      await opts.seen?.("host-key");
+      await hostKeyCard(page).getByRole("button", { name: "Trust this key" }).click();
+      continue;
+    }
+    if (await refusedCard(page).isVisible()) {
+      const line = (await refusedCard(page).locator("code.line").textContent())?.trim() ?? "";
+      if (!/^ssh-ed25519 \S+ herdr-chromeos$/.test(line)) throw new Error(`the refused card shows no device key line: ${line}`);
+      out.line = line;
+      await opts.seen?.("refused");
+      if (opts.authorize === false) return out;
+      await appendFile(f.authorizedKeys, line + "\n");
+      await refusedCard(page).getByRole("button", { name: "Try again" }).click();
+      continue;
+    }
+    // The mod's added list (its own `hc machine ls`) has one more row.
+    if ((await rows.count()) > before) break;
+    await page.waitForTimeout(150);
+  }
+  if (opts.expectHostKey === true && !out.fingerprint) throw new Error("the host key was not asked");
+  return out;
+}
+
+/** Closes Add machine with its Esc. */
+export async function closeMachineAdd(page: Page): Promise<void> {
+  const dialog = machineAdd(page);
+  if (!(await dialog.isVisible())) return;
+  await dialog.locator('[data-gk-id="ma-esc"]').click();
+  await dialog.waitFor({ state: "detached", timeout: STEP });
+}
+
+/**
+ * The first run: the app opens with Add machine, `f`'s machine is added
+ * through it (the host key trusted, the device key authorized from the
+ * refused card), and the window then shows `terminalName`.
+ */
+export async function openApp(rig: Rig, page: Page, terminalName: string, query = "", seen?: (card: "add-machine" | "host-key" | "refused") => Promise<unknown>): Promise<Added> {
+  await load(rig, page, query);
+  await machineAdd(page).waitFor({ timeout: STEP });
+  await seen?.("add-machine");
+  const added = await addMachine(page, rig.sshd, { expectHostKey: true, seen });
+  await closeMachineAdd(page);
+  await page.getByText(terminalName, { exact: false }).first().waitFor({ timeout: STEP });
+  return added;
+}
+
+/** Counts, per page load, each question the app's SSH asks and each time Add machine opens, so a test can show none did. */
+export async function watchQuestions(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    Reflect.set(window, "herdrSetupAsked", 0);
+    const counts = { hostKey: 0, refused: 0, machineAdd: 0 };
+    let shown = false;
+    Reflect.set(window, "herdrAsked", counts);
     new MutationObserver((records) => {
       for (const r of records)
-        for (const n of r.addedNodes)
-          if (n instanceof Element && (n.matches(".hc-setup form") || (n.matches(".hc-setup") && n.querySelector("form"))))
-            Reflect.set(window, "herdrSetupAsked", Number(Reflect.get(window, "herdrSetupAsked")) + 1);
+        for (const n of r.addedNodes) {
+          if (!(n instanceof Element)) continue;
+          for (const e of [n, ...n.querySelectorAll(".hq-card")]) {
+            if (e.matches('.hq-card[role="dialog"]')) counts.hostKey++;
+            if (e.matches('.hq-card[role="alertdialog"]')) counts.refused++;
+          }
+        }
+      // Add machine counts once each time it opens: the window draws it again on each frame.
+      const open = document.querySelector("[data-gk-id='machine-add']") !== null;
+      if (open && !shown) counts.machineAdd++;
+      shown = open;
     }).observe(document, { childList: true, subtree: true });
   });
 }
 
-/** How often the setup screen asked for a machine since the page loaded. */
-export const setupAsked = (page: Page): Promise<number> => page.evaluate(() => Number(Reflect.get(window, "herdrSetupAsked") ?? 0));
+/** What the page asked since it loaded: host keys, refused keys, and Add machine opened. */
+export const asked = (page: Page): Promise<{ hostKey: number; refused: number; machineAdd: number }> =>
+  page.evaluate(() => Reflect.get(window, "herdrAsked") as { hostKey: number; refused: number; machineAdd: number });
+
+/** The window's terminal views: address, the grid shown, size control, whether it leads. */
+export function views(page: Page): Promise<Array<{ address: string; cols: number; rows: number; sizeControl: boolean; leads: boolean | null; shown: boolean }>> {
+  return page.evaluate(() => {
+    const ws = (Reflect.get(window, "herdrWindow") as { ws: { terminals: Map<string, { address: string; wt: { cols: number; rows: number } | null; sizeControl: boolean; leads: boolean | null; element: HTMLElement }> } }).ws;
+    return [...ws.terminals.values()].map((t) => ({
+      address: t.address,
+      cols: t.wt?.cols ?? 0,
+      rows: t.wt?.rows ?? 0,
+      sizeControl: t.sizeControl,
+      leads: t.leads,
+      shown: t.element.isConnected && t.element.getBoundingClientRect().width > 0,
+    }));
+  });
+}
 
 export interface SavedCore {
   machines: Array<{ name: string; target: string }>;
@@ -327,4 +427,103 @@ export async function cpuMeter(page: Page): Promise<() => Promise<{ task: number
     const get = (n: string) => (metrics.find((m: { name: string }) => m.name === n)?.value ?? 0) * 1000;
     return { task: get("TaskDuration"), script: get("ScriptDuration") };
   };
+}
+
+type Win = { app: { value(k: string): any }; ws: { terminals: Map<string, { rows(from: number, count: number): any }> } };
+
+/** The window's spaces (herdr's `spaces` value). */
+export const spaces = (page: Page): Promise<Array<{ id: string; machine: string | null; active: boolean }>> =>
+  page.evaluate(() => (Reflect.get(window, "herdrWindow") as Win).app.value("spaces") ?? []);
+
+/** Waits for a shown terminal view on `machine` other than those in `except`; resolves its address. */
+async function shownOn(page: Page, machine: string, except: Set<string>, end: number): Promise<string> {
+  for (;;) {
+    const v = (await views(page)).find((x) => x.address.startsWith(`${machine}/`) && x.shown && !except.has(x.address));
+    if (v) return v.address;
+    if (Date.now() > end) throw new Error(`no terminal shown on ${machine}`);
+    await page.waitForTimeout(200);
+  }
+}
+
+/**
+ * Shows a space on `machine`: the one there, or a new one from its sidebar
+ * group's New space there (the sidebar lists a machine added meanwhile on its
+ * next `machine ls`, at most 15 s later, as in herdr-app). Resolves the
+ * address of its shown terminal.
+ */
+export async function spaceOn(page: Page, machine: string): Promise<string> {
+  const end = Date.now() + 2 * STEP;
+  for (;;) {
+    const s = (await spaces(page)).find((x) => x.machine === machine);
+    if (s?.active) break;
+    if (s) await page.locator(`[data-gk-id="space-${s.id}"]`).first().click().catch(() => {});
+    else {
+      const neu = page.locator(`[data-gk-id="machine-new-${machine}"]`);
+      if (await neu.isVisible()) await neu.click().catch(() => {});
+    }
+    if (Date.now() > end) throw new Error(`no space on ${machine}`);
+    await page.waitForTimeout(300);
+  }
+  return shownOn(page, machine, new Set(), end);
+}
+
+/** A new space on `machine`, from its sidebar group's New space there or +, shown; resolves the space's id and its terminal's address. */
+export async function newSpace(page: Page, machine: string): Promise<{ id: string; address: string }> {
+  const end = Date.now() + 2 * STEP;
+  const before = new Set((await spaces(page)).map((s) => s.id));
+  const had = new Set((await views(page)).map((v) => v.address));
+  for (;;) {
+    const s = (await spaces(page)).find((x) => !before.has(x.id));
+    if (s?.active) return { id: s.id, address: await shownOn(page, machine, had, end) };
+    if (!s) {
+      const first = !(await spaces(page)).some((x) => x.machine === machine);
+      const button = page.locator(`[data-gk-id="${first ? "machine-new" : "machine-add"}-${machine}"]`);
+      if (await button.isVisible()) {
+        await button.click().catch(() => {});
+        await page.waitForTimeout(500);
+      }
+    }
+    if (Date.now() > end) throw new Error(`no new space on ${machine}`);
+    await page.waitForTimeout(200);
+  }
+}
+
+/** Shows the space `id` from its sidebar row; resolves its shown terminal's address. */
+export async function showSpace(page: Page, id: string): Promise<string> {
+  const end = Date.now() + STEP;
+  while (!(await spaces(page)).find((x) => x.id === id)?.active) {
+    await page.locator(`[data-gk-id="space-${id}"]`).first().click().catch(() => {});
+    if (Date.now() > end) throw new Error(`space ${id} not shown`);
+    await page.waitForTimeout(200);
+  }
+  for (;;) {
+    const v = (await views(page)).find((x) => x.shown);
+    if (v) return v.address;
+    if (Date.now() > end) throw new Error(`space ${id} shows no terminal`);
+    await page.waitForTimeout(200);
+  }
+}
+
+/** Focuses the terminal view `address` and types `text` there. */
+export async function typeIn(page: Page, address: string, text: string): Promise<void> {
+  await page.locator(`[data-terminal="${address}"]`).click();
+  await page.keyboard.type(text);
+}
+
+/** The terminal view's last 128 rows, as text. */
+export const screenOf = (page: Page, address: string): Promise<string> =>
+  page.evaluate((a) => {
+    const t = (Reflect.get(window, "herdrWindow") as Win).ws.terminals.get(a);
+    const total = t?.rows(0, 0)?.total ?? 0;
+    const r = t?.rows(Math.max(0, total - 128), 128);
+    return r ? r.rows.map((row: any) => row.cells.map((c: any) => c.text || " ").join("").trimEnd()).join("\n") : "";
+  }, address);
+
+/** Waits until the terminal view `address` shows `text`. */
+export async function screenShows(page: Page, address: string, text: string, timeout = STEP): Promise<void> {
+  const end = Date.now() + timeout;
+  while (!(await screenOf(page, address)).includes(text)) {
+    if (Date.now() > end) throw new Error(`${text} did not show in ${address}`);
+    await page.waitForTimeout(150);
+  }
 }

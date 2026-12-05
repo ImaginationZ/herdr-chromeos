@@ -10,7 +10,7 @@
 
 import { writeFileSync } from "node:fs";
 import type { Page } from "playwright";
-import { log, openApp, setFrozen, setHidden, startRig, STEP, watch, type Rig } from "./harness.ts";
+import { log, newSpace, openApp, screenOf, screenShows, setFrozen, setHidden, startRig, STEP, typeIn, watch, type Rig } from "./harness.ts";
 
 const argv = process.argv.slice(2);
 const opt = (name: string, fallback: string) => (argv.includes(name) ? argv[argv.indexOf(name) + 1]! : fallback);
@@ -22,9 +22,8 @@ const problems: string[] = [];
 const results: Array<Record<string, string | number | boolean>> = [];
 let failed = false;
 
-async function typeLine(page: Page, text: string): Promise<void> {
-  await page.locator(".wterm, [data-terminal], canvas, .terminal").first().click({ timeout: 2000 }).catch(() => {});
-  await page.keyboard.type(text);
+async function typeLine(page: Page, address: string, text: string): Promise<void> {
+  await typeIn(page, address, text);
   await page.keyboard.press("Enter");
 }
 
@@ -36,21 +35,19 @@ async function count(rig: Rig, hc: Awaited<ReturnType<Rig["fixture"]>>["hc"], te
 
 try {
   const fx = await rig.fixture();
-  // Echoes each line it reads as got:<line>, so a doubled line shows twice.
-  const term = await fx.hc.call(
-    "terminal.run",
-    { argv: ["/bin/sh", "-c", "stty -echo 2>/dev/null; while IFS= read -r l; do echo \"got:$l\"; done"], name: "sleep-term" },
-    { timeoutMs: STEP },
-  );
   const page = await rig.browser.newPage({ viewport: { width: 1280, height: 800 } });
   watch(page, problems);
-  await openApp(rig, page, "sleep-term");
-  await page.getByText("sleep-term", { exact: false }).first().click();
-  await page.waitForTimeout(1000);
+  const machine = rig.sshd.address.split(":")[0]!;
+  await openApp(rig, page, machine);
+  const { address } = await newSpace(page, machine);
+  const term = { address: address.slice(machine.length + 1) };
+  // The space's shell echoes each line it reads as got:<line>, so a doubled line shows twice.
+  await typeLine(page, address, "stty -echo; while IFS= read -r l; do echo \"got:$l\"; done");
+  await page.waitForTimeout(500);
 
   // A baseline: typing works and arrives once.
-  await typeLine(page, "baseline");
-  await page.waitForFunction(() => document.body.innerText.includes("got:baseline"), null, { timeout: STEP });
+  await typeLine(page, address, "baseline");
+  await screenShows(page, address, "got:baseline");
   if ((await count(rig, fx.hc, term.address, "baseline")) !== 1) problems.push("baseline: not exactly once");
   log("baseline typed once");
 
@@ -69,10 +66,10 @@ try {
     await setHidden(page, false);
     const woke = performance.now();
     const line = `${kind}-${Math.random().toString(36).slice(2, 7)}`;
-    await typeLine(page, line);
+    await typeLine(page, address, line);
     let ms = -1;
     try {
-      await page.waitForFunction((l) => document.body.innerText.includes(`got:${l}`), line, { timeout: 90_000 });
+      await screenShows(page, address, `got:${line}`, 90_000);
       ms = Math.round(performance.now() - woke);
     } catch {
       problems.push(`${kind}: the line typed after waking never arrived`);
@@ -91,7 +88,7 @@ try {
     if (rig.traffic.open !== 1) problems.push(`${kind}: ${rig.traffic.open} sockets open afterwards, want 1`);
   }
 
-  await fx.hc.call("terminal.kill", { terminal: term.address }, { timeoutMs: STEP }).catch(() => {});
+  if ((await screenOf(page, address)).split("got:baseline").length !== 2) problems.push("the screen shows the baseline more than once after the reattaches");
   fx.close();
 } catch (error) {
   failed = true;

@@ -7,57 +7,57 @@ for the owner to send. Nothing here is sent without the owner (DESIGN.md,
 ## Pin
 
 `upstream/doriterm` at **v0.1.35** (`a8128449`, 2026-12-04; from v0.1.32 on
-2026-12-03: `patches/0001` applies unchanged, the seams below are unchanged,
-and the tests pass). The audit read `dev` at `9568c7be`.
+2026-12-03, the tests passing). The audit read `dev` at `9568c7be`.
 
-To move the pin: check out the new tag in the submodule, run
-`node scripts/build-iwa.mjs --test` (the patches must still apply), `bun test`,
-`bun tests/e2e/iwa.ts`, and read the diff of `apps/web/src/connection/`,
-`apps/web/src/desktop/bridge.ts`, `packages/client/src/link.ts` and
-`apps/web/index.html` (build-iwa.mjs rewrites its main script tag).
+Since boot integration (2026-12-05) the app uses Doriterm's client and
+terminal pieces, not its web app: `packages/client` (`HcConnection`,
+`TerminalStream`), the ghostty engine pool (`@doriface/ghostty-wasm`),
+the patched `@wterm/dom` renderer, and `apps/web/src/terminal/output-pacer.ts`
+and `kitty-png.ts`, all imported unchanged by `src/workspace/terminal.ts`.
+`scripts/app-bundle.ts` resolves `@wterm` and `@doriface` packages as
+`apps/web` does, from its `node_modules`.
+
+To move the pin: check out the new tag in the submodule, run `bun test`,
+`node scripts/build-iwa.mjs --test` and `bun tests/e2e/iwa.ts`, and read the
+diff of `packages/client/src/connection.ts`, `terminal-stream.ts` (the frame
+kinds it knows: `src/workspace/size-control.ts` wraps its `frame`),
+`apps/web/src/terminal/output-pacer.ts` and `kitty-png.ts`.
 
 ## Edits to Doriterm files
 
-| Patch | Files | What and why | Upstream |
-| :--- | :--- | :--- | :--- |
-| `patches/0001-web-shell-provided-hc-link.patch` | `apps/web/src/desktop/bridge.ts`, `apps/web/src/connection/connect.ts`, a new `apps/web/src/connection/shell-link.test.ts` | `window.doriface.openHcLink()`: a shell that carries hc's protocol itself hands the page a `ByteLink`, used in loopback mode in place of the WebSocket. This app's SSH link plugs in there. 27 lines and 4 tests; Doriterm's connection and desktop suites (258 tests), `tsc -b`, oxlint and `bun fmt --check` pass with it. | Draft A below |
+None. `patches/0001-web-shell-provided-hc-link.patch`
+(`window.doriface.openHcLink`) was removed on 2026-12-05: only `apps/web`
+needed it, and the app no longer ships `apps/web`.
 
 Not edits, but built around Doriterm (no upstream change needed):
 
 - **Trusted Types**: `app/trusted-types.js` is a default policy that admits
   only `innerHTML = ""` and same-origin script URLs. Draft B proposes
   removing the need for it.
-- **Entry**: `scripts/build-iwa.mjs` swaps `index.html`'s main module for
-  `app/boot.ts`, which imports Doriterm's main after setup. It depends on the
-  main script tag's shape; the build fails loudly if that changes.
-- **Loopback mode as the carrier's slot**: the app saves Doriterm's loopback
-  settings with a placeholder URL and token, so Doriterm treats the machine
-  as "this computer" (`staysOnThisComputer`). Fine for M2; a remote target
-  over SSH may want its own path name upstream later (part of draft A's
-  discussion).
+- **SIZE_CONTROL frames**: Doriterm's `TerminalStream` drops frame kinds it
+  does not know, so `src/workspace/size-control.ts` wraps its `frame` once,
+  on the prototype, to catch kind 7. Draft A proposes the hook.
 
 ## Proposals (drafts)
 
-### A. Pull request: let a native shell provide the hc link
+### A. Pull request: SIZE_CONTROL frames on `TerminalStream`
 
-> **web: let a shell provide the hc link (`window.doriface.openHcLink`)**
+> **client: surface hc's SIZE_CONTROL frames (`onSizeControl`)**
 >
-> Embedders that reach herdr-core their own way (here: a ChromeOS Isolated
-> Web App that runs SSH in the page and opens an exec channel to
-> `hc connect`) can now hand the web app a `ByteLink` instead of a loopback
-> WebSocket URL. In loopback mode, `connect()` asks the shell's
-> `openHcLink(signal)` first; without it nothing changes. The answer is
-> checked at the bridge boundary like the other `window.doriface` methods.
-> This is the "implement `ByteLink` over the platform socket and reuse
-> `packages/client` unchanged" path from `docs/architecture.md`, for the web
-> app. Tests: `apps/web/src/connection/shell-link.test.ts`.
+> herdr-core's `size_control` attach (frame kind 7: u16 cols, u16 rows,
+> flags bit 0 "this viewer leads") lets several viewers share one terminal
+> without resizing it back and forth. `TerminalStream` drops kind 7 today.
+> This adds `onSizeControl(listener)`, holding frames that arrive before a
+> listener as the stream holds its data, and leaves every other kind as it
+> is. Tests: a frame in the same chunk as the attach reply, a short payload
+> ignored, a closed stream ignored.
 >
-> Context: we build a ChromeOS client on Doriterm's web app with an SSH
-> `ByteLink` (AGPL-3.0, credited). Happy to adjust the shape (a separate
-> connection mode, a different method name) to whatever fits your plans.
+> Context: we build a ChromeOS client on Doriterm's client and terminal
+> (AGPL-3.0, credited), with the Herdr app's interface. Happy to adjust the
+> shape to whatever fits your plans.
 
-Before sending: check that the change still applies to `dev`, run Doriterm's
-full `bun run check`, and follow its contribution notes.
+Before sending: check that `TerminalStream` still drops kind 7 on `dev`, run
+Doriterm's full `bun run check`, and follow its contribution notes.
 
 ### B. Issue or pull request: Trusted Types-safe clears in `@wterm/dom`
 

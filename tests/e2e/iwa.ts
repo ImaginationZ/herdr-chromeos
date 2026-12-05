@@ -1,32 +1,38 @@
 // The whole app in a browser, end to end, under the IWA's policy:
 //   Playwright's Chromium → dist/iwa (test build) with the IWA's headers →
-//   app/boot.ts → the in-app core → WebAssembly SSH → a same-origin relay
-//   standing in for Direct Sockets → testsshd → an isolated `hc connect` →
-//   Doriterm's UI.
+//   app/boot.ts → herdr-app's interface (src/workspace over src/herdr) →
+//   the in-app core → WebAssembly SSH → a same-origin relay standing in for
+//   Direct Sockets → testsshd → an isolated `hc connect`.
 // The app's device key is authorized the way the owner does it: its line,
-// read from the setup screen, appended to testsshd's authorized_keys.
+// read from the page where the machine refused it, appended to testsshd's
+// authorized_keys.
 //
-// Steps: the first run, its machine written as a Host in the app's
-// ~/.ssh/config and its host key in ~/.ssh/known_hosts; a relaunch with no
-// setup screen; a second machine from Add machine, a Host of its own, each
-// terminal on its own machine; both connections let go while hidden and
-// back when shown; a machine that stops accepting the key (its line, Try
-// again); an update from 0.3.0's saved data (one machine and its pin in
-// localStorage, the key in IndexedDB v1); and an update from version 2's
-// (fbd586f: the machine and its pin in the core's store). Neither update
-// asks about a host key: the pins move to known_hosts.
+// Steps: the first run, through herdr-app's Add machine (its host key asked
+// in the page and written to ~/.ssh/known_hosts, a Host written to
+// ~/.ssh/config, the refused key's line and Try again), and a space with a
+// shell there; a relaunch with no question; a second machine from the
+// sidebar's Add machine, each terminal on its own machine; both connections
+// let go while hidden and back when shown; a machine that stops accepting
+// the key (the sidebar's line and Try again, deviation 3); an update from
+// 0.3.0's saved data (one machine and its pin in localStorage, the key in
+// IndexedDB v1); an update from version 2's (fbd586f: the machine and its
+// pin in the core's store); and two screens on one terminal (size_control,
+// or with an hc that lacks it, the size of the last screen to resize).
+// Neither update asks anything: the pins move to known_hosts.
 //
-//   node scripts/build-iwa.mjs --test && bun tests/e2e/iwa.ts [--headed] [--shot <png>]
+//   node scripts/build-iwa.mjs --test && bun tests/e2e/iwa.ts [--headed] [--shots <dir>]
 //
 // Exits 1 on a failed step or any CSP or Trusted Types violation.
 
-import { appendFile, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Page } from "playwright";
-import { startTestSshd, splitAddress, type Fixture } from "../support.ts";
-import { knownName, log, openApp, savedCore, setHidden, setupAsked, startRig, STEP, watch, watchSetup } from "./harness.ts";
+import { root, startTestSshd, splitAddress, type Fixture } from "../support.ts";
+import { addMachine, asked, closeMachineAdd, knownName, load, log, machineAdd, openApp, savedCore, screenShows, setHidden, spaceOn, startRig, STEP, typeIn, views, watch } from "./harness.ts";
 
 const argv = process.argv.slice(2);
-const shot = argv.includes("--shot") ? argv[argv.indexOf("--shot") + 1] : undefined;
+const shots = argv.includes("--shots") ? argv[argv.indexOf("--shots") + 1]! : join(root, "dist/e2e-shots");
+await mkdir(shots, { recursive: true });
 const rig = await startRig({ headed: argv.includes("--headed") });
 const problems: string[] = [];
 const extra: Fixture[] = [];
@@ -36,28 +42,32 @@ const step = (what: string) => {
   steps++;
   log(`ok ${steps}: ${what}`);
 };
+const shot = (page: Page, name: string) => page.screenshot({ path: join(shots, `${name}.png`) });
 
-/** A terminal printing `marker` on `f`'s machine, named `name`. */
-async function terminal(f: Fixture, name: string) {
-  const fx = await rig.fixture(f);
-  const marker = `${name}-${Math.random().toString(36).slice(2, 8)}`;
-  const term = await fx.hc.call("terminal.run", { argv: ["/bin/sh", "-c", `printf '%s\\n' ${marker}; exec sleep 600`], name }, { timeoutMs: STEP });
-  return { fx, marker, term };
+/** Types a command into the shown space's shell on `machine` and waits for its output there; resolves the output's marker. */
+async function echoOn(page: Page, machine: string, f?: Fixture): Promise<string> {
+  const address = await spaceOn(page, machine);
+  const id = Math.random().toString(36).slice(2, 8);
+  await typeIn(page, address, `printf '%s-%s\\n' mark ${id}\n`);
+  const marker = `mark-${id}`;
+  await screenShows(page, address, marker);
+  if (f) {
+    const fx = await rig.fixture(f);
+    const read = JSON.stringify(await fx.hc.call("terminal.read", { terminal: address.slice(machine.length + 1), lines: 50 }, { timeoutMs: STEP }));
+    fx.close();
+    if (!read.includes(marker)) problems.push(`${marker} typed on ${machine} is not in its terminal there`);
+  }
+  return marker;
 }
 
-/** Selects the terminal by its name in the sidebar and waits for its marker on screen. */
-async function shows(page: Page, name: string, marker: string): Promise<void> {
-  // Each machine's terminals are in a space of their own (testsshd's folder): open spaces until the tab shows.
-  const end = Date.now() + STEP;
-  for (let i = 0; !(await page.getByText(name, { exact: false }).first().isVisible()); i++) {
-    if (Date.now() > end) throw new Error(`no terminal ${name} in any space`);
-    const spaces = page.getByText("herdr-chromeos-testsshd-", { exact: false });
-    const n = await spaces.count();
-    if (n > 0) await spaces.nth(i % n).click().catch(() => {});
-    await page.waitForTimeout(300);
-  }
-  await page.getByText(name, { exact: false }).first().click().catch(() => {});
-  await page.getByText(marker).first().waitFor({ timeout: STEP });
+/** What the machine's terminals hold, all of them. */
+async function machineText(f: Fixture): Promise<string> {
+  const fx = await rig.fixture(f);
+  const list = await fx.hc.call("terminal.list", {}, { timeoutMs: STEP });
+  let text = "";
+  for (const t of (list as any).terminals ?? []) text += JSON.stringify(await fx.hc.call("terminal.read", { terminal: t.address, lines: 200 }, { timeoutMs: STEP }));
+  fx.close();
+  return text;
 }
 
 async function newSshd(line?: string): Promise<Fixture> {
@@ -67,16 +77,32 @@ async function newSshd(line?: string): Promise<Fixture> {
   return f;
 }
 
+const noQuestions = async (page: Page, when: string) => {
+  const a = await asked(page);
+  if (a.hostKey || a.refused || a.machineAdd) problems.push(`${when}: asked ${JSON.stringify(a)}, want nothing`);
+};
+
+/** An Ed25519 key as 0.3.0 and version 2 made it, in IndexedDB; resolves its authorized_keys line. */
+const OLD_KEY = `
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]);
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const str = (b) => new Uint8Array([(b.length >>> 24) & 255, (b.length >>> 16) & 255, (b.length >>> 8) & 255, b.length & 255, ...b]);
+  const wire = new Uint8Array([...str(new TextEncoder().encode("ssh-ed25519")), ...str(raw)]);
+  const line = "ssh-ed25519 " + btoa(String.fromCharCode(...wire)) + " herdr-chromeos";
+`;
+
 try {
-  const one = await terminal(rig.sshd, "e2e-one");
   const page = await rig.browser.newPage({ viewport: { width: 1280, height: 800 } });
   watch(page, problems);
-
-  // 1. The first run: the setup screen, the key authorized, the host key trusted once.
-  await openApp(rig, page, "e2e-one");
-  await shows(page, "e2e-one", one.marker);
-  let saved = await savedCore(page);
   const [h1, p1] = splitAddress(rig.sshd.address);
+  const m1 = h1!;
+
+  // 1. The first run: Add machine opens; the typed target asks the host key, then shows the refused key's line; Try again adds it.
+  const first = await openApp(rig, page, m1, "", (card) => shot(page, `1-first-run-${card}`));
+  if (!first.line) problems.push("the first run did not show the device key's line where the machine refused it");
+  const a1 = await asked(page);
+  if (a1.machineAdd !== 1 || a1.hostKey !== 1 || a1.refused !== 1) problems.push(`the first run asked ${JSON.stringify(a1)}`);
+  let saved = await savedCore(page);
   if (!new RegExp(`^\\[${h1!.replace(/\./g, "\\.")}\\]:${p1} ssh-ed25519 AAAA\\S+$`, "m").test(saved.knownHosts)) problems.push(`known_hosts after the first run: ${saved.knownHosts}`);
   if (saved.config !== `Host ${h1}\n  HostName ${h1}\n  User tester\n  Port ${p1}\n`) problems.push(`~/.ssh/config after the first run: ${JSON.stringify(saved.config)}`);
   if (saved.machines.length !== 1 || saved.machines[0]?.target !== h1) problems.push(`after the first run the machines are ${JSON.stringify(saved.machines)}`);
@@ -84,49 +110,51 @@ try {
     const home = Reflect.get(window, "herdrHome") as { readTextFile(p: string): Promise<string | null>; writeTextFile?: unknown };
     return { pub: await home.readTextFile("~/.ssh/id_ed25519.pub"), handle: await home.readTextFile("~/.ssh/id_ed25519"), writes: typeof home.writeTextFile };
   });
-  const shownLine = (await readFile(rig.sshd.authorizedKeys, "utf8")).trim().split("\n").at(-1)!;
-  if (files.pub !== `${shownLine}\n`) problems.push(`~/.ssh/id_ed25519.pub is ${JSON.stringify(files.pub)}`);
+  if (files.pub !== `${first.line}\n`) problems.push(`~/.ssh/id_ed25519.pub is ${JSON.stringify(files.pub)}`);
   if (!files.handle?.includes("a handle, not a key") || /PRIVATE KEY/.test(files.handle)) problems.push(`~/.ssh/id_ed25519 reads ${JSON.stringify(files.handle)}`);
   if (files.writes !== "undefined") problems.push("the home's reader can write");
-  step("first run: setup, the host key confirmed once and in known_hosts, a Host written, Doriterm shows the machine's terminal");
+  await echoOn(page, m1, rig.sshd);
+  await shot(page, "1-first-run");
+  step("first run: Add machine, the host key asked once and in known_hosts, a Host written, the refused key's line and Try again, a shell there");
 
-  // 2. A relaunch: no setup screen, the same key (the only one authorized), the terminal again.
-  const line = (await readFile(rig.sshd.authorizedKeys, "utf8")).trim().split("\n").at(-1)!;
+  // 2. A relaunch: nothing asked, the same key (the only one authorized), the space again.
+  const line = first.line!;
   await page.reload();
-  await shows(page, "e2e-one", one.marker);
-  if ((await setupAsked(page)) !== 0) problems.push("the relaunch showed the setup screen");
-  if (await page.getByRole("dialog").count()) problems.push("the relaunch asked about the host key again");
-  step("relaunch: connected with no setup screen");
+  await page.waitForSelector("body[data-ready]", { timeout: STEP });
+  await echoOn(page, m1, rig.sshd);
+  await noQuestions(page, "the relaunch");
+  step("relaunch: connected, nothing asked, the space and its shell again");
 
-  // 3. A second machine from Add machine; each terminal stays on its own machine.
+  // 3. A second machine from the sidebar's machine menu; each terminal stays on its own machine.
   const f2 = await newSshd(line);
-  const two = await terminal(f2, "e2e-two");
-  await page.getByRole("button", { name: "Add machine" }).click();
-  const [host, port] = splitAddress(f2.address);
-  await page.locator('input[name="host"]').fill(host!);
-  await page.locator('input[name="port"]').fill(String(port));
-  await page.locator('input[name="user"]').fill("tester");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("dialog").waitFor({ timeout: STEP });
-  if (!(await page.getByRole("dialog").locator("code").first().textContent())?.includes(f2.fingerprint)) problems.push("Add machine showed another fingerprint");
-  await page.getByRole("button", { name: "Trust this key" }).click();
-  await page.locator(".hc-setup").waitFor({ state: "detached", timeout: STEP });
-  await shows(page, "e2e-two", two.marker);
-  await shows(page, "e2e-one", one.marker);
-  const typed = async (t: { fx: typeof one.fx; term: { address: string } }) => JSON.stringify(await t.fx.hc.call("terminal.read", { terminal: t.term.address, lines: 50 }, { timeoutMs: STEP }));
-  if ((await typed(one)).includes(two.marker) || (await typed(two)).includes(one.marker)) problems.push("a marker reached the other machine");
+  await page.locator('[data-gk-id="sheet-machines"]').click();
+  await page.getByText("Add machine", { exact: true }).first().click();
+  await machineAdd(page).waitFor({ timeout: STEP });
+  // The Host from the first run is listed, as added.
+  await machineAdd(page).locator('[data-gk-id="ma-added"]').getByText(m1, { exact: true }).first().waitFor({ timeout: STEP })
+    .catch(() => problems.push("Add machine does not list the first machine as added"));
+  await shot(page, "3-add-machine");
+  const second = await addMachine(page, f2, { expectHostKey: true });
+  if (second.line) problems.push("the second machine refused a key it has");
+  await closeMachineAdd(page);
+  const [h2, port2] = splitAddress(f2.address);
+  const m2 = `${h2}-2`;
+  const mark2 = await echoOn(page, m2, f2);
+  const mark1 = await echoOn(page, m1, rig.sshd);
+  if ((await machineText(rig.sshd)).includes(mark2) || (await machineText(f2)).includes(mark1)) problems.push("a marker reached the other machine");
   saved = await savedCore(page);
   if (saved.machines.length !== 2) problems.push(`with two machines ${saved.machines.length} saved, want 2`);
-  const alias2 = `${host}-2`;
-  if (!saved.config.includes(`\nHost ${alias2}\n  HostName ${host}\n  User tester\n  Port ${port}\n`)) problems.push(`~/.ssh/config with two machines: ${JSON.stringify(saved.config)}`);
-  if (!saved.machines.some((m) => m.name === alias2 && m.target === alias2)) problems.push(`the second machine is not ${alias2}: ${JSON.stringify(saved.machines)}`);
+  if (!saved.config.includes(`\nHost ${m2}\n  HostName ${h2}\n  User tester\n  Port ${port2}\n`)) problems.push(`~/.ssh/config with two machines: ${JSON.stringify(saved.config)}`);
+  if (!saved.machines.some((m) => m.name === m2 && m.target === m2)) problems.push(`the second machine is not ${m2}: ${JSON.stringify(saved.machines)}`);
   if (!saved.knownHosts.includes(`${knownName(f2.address)} ssh-ed25519 `)) problems.push("the second machine's key is not in known_hosts");
-  if (shot) await page.screenshot({ path: shot });
-  step(`two machines: ${saved.machines.map((m) => m.name).join(", ")}, each a Host, each terminal drawn from its own`);
+  await shot(page, "3-two-machines");
+  step(`two machines: ${saved.machines.map((m) => m.name).join(", ")}, each a Host, each shell on its own machine`);
 
   // 4. Hidden for long: both machines' connections are let go, and come back when shown.
   await page.goto(`${rig.origin}/?relay=${encodeURIComponent(rig.relayUrl)}&hiddenReleaseMs=1500`);
-  await shows(page, "e2e-one", one.marker);
+  await page.waitForSelector("body[data-ready]", { timeout: STEP });
+  await echoOn(page, m1);
+  for (const end = Date.now() + STEP; rig.traffic.open !== 2 && Date.now() < end; ) await page.waitForTimeout(100);
   if (rig.traffic.open !== 2) problems.push(`with two machines ${rig.traffic.open} sockets open, want 2`);
   await setHidden(page, true);
   for (const end = Date.now() + STEP; rig.traffic.open !== 0 && Date.now() < end; ) await page.waitForTimeout(100);
@@ -134,41 +162,42 @@ try {
   await page.waitForTimeout(1000);
   if (rig.traffic.open !== 0) problems.push("hidden: a connection was opened again while released");
   await setHidden(page, false);
-  await shows(page, "e2e-two", two.marker);
-  await shows(page, "e2e-one", one.marker);
+  await echoOn(page, m2, f2);
+  await echoOn(page, m1, rig.sshd);
   if (rig.traffic.open !== 2) problems.push(`shown again: ${rig.traffic.open} sockets open, want 2`);
-  step("hidden: both connections let go, both back when shown");
+  step("hidden: both connections let go, both back when shown, the shells reattached");
 
-  // 5. A machine that no longer accepts the key: its line and Try again, the other machine still there.
+  // 5. A machine that no longer accepts the key: the sidebar shows its line and Try again (deviation 3).
   const keys2 = await readFile(f2.authorizedKeys, "utf8");
   await writeFile(f2.authorizedKeys, keys2.replace(`${line}\n`, ""));
   await page.reload();
-  const card = page.getByRole("alertdialog");
-  await card.waitFor({ timeout: STEP });
-  if (!(await card.locator("code.line").textContent())?.includes(line.split(" ")[1]!)) problems.push("the refused card does not show the device key's line");
-  if ((await setupAsked(page)) !== 0) problems.push("a refused key brought back the machine form");
+  await page.waitForSelector("body[data-ready]", { timeout: STEP });
+  const retry = page.locator(`[data-gk-id="machine-login-retry-${m2}"]`);
+  await retry.waitFor({ timeout: 2 * STEP });
+  if (!(await page.getByText("doesn't accept this app's key", { exact: false }).count())) problems.push("the sidebar does not say the machine refuses the key");
+  if (!(await page.getByText(line.split(" ")[1]!.slice(0, 20), { exact: false }).count())) problems.push("the sidebar does not show the device key's line");
+  await noQuestions(page, "a refused key at relaunch");
+  await shot(page, "5-refused-sidebar");
   await writeFile(f2.authorizedKeys, keys2);
-  await card.getByRole("button", { name: "Try again" }).click();
-  await page.locator(".hc-setup").waitFor({ state: "detached", timeout: STEP });
-  await shows(page, "e2e-two", two.marker);
-  step("a refused key: the authorized_keys line, Try again, connected");
+  await retry.click();
+  await echoOn(page, m2, f2);
+  step("a refused key: the sidebar's authorized_keys line, Try again, connected");
   await page.close();
 
-  // 6. An update from 0.3.0: its saved machine, pin and key carry over, with no setup screen.
+  // 6. An update from 0.3.0: its saved machine, pin and key carry over, nothing asked.
   const f3 = await newSshd();
-  const three = await terminal(f3, "e2e-old");
   const context = await rig.browser.newContext({ viewport: { width: 1280, height: 800 } });
   const old = await context.newPage();
   watch(old, problems);
-  await old.goto(`${rig.origin}/herdr/build.json`);
+  await old.goto(`${rig.origin}/app/build.json`);
   const [h3, p3] = splitAddress(f3.address);
   const oldLine = await old.evaluate(
-    async ({ host, port, address, fingerprint }) => {
+    `(async () => {
+      ${OLD_KEY}
       // 0.3.0's storage, as it wrote it (app/machine.ts and app/device-key.ts at 0.3.0).
-      localStorage.setItem("herdr-chromeos.machine", JSON.stringify({ host, port, user: "tester" }));
-      localStorage.setItem("herdr-chromeos.known-hosts", JSON.stringify({ [address]: { type: "ssh-ed25519", fingerprint } }));
-      const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"])) as CryptoKeyPair;
-      await new Promise<void>((resolve, reject) => {
+      localStorage.setItem("herdr-chromeos.machine", JSON.stringify({ host: ${JSON.stringify(h3)}, port: ${p3}, user: "tester" }));
+      localStorage.setItem("herdr-chromeos.known-hosts", JSON.stringify({ ${JSON.stringify(f3.address)}: { type: "ssh-ed25519", fingerprint: ${JSON.stringify(f3.fingerprint)} } }));
+      await new Promise((resolve, reject) => {
         const r = indexedDB.open("herdr-chromeos", 1);
         r.onupgradeneeded = () => r.result.createObjectStore("keys");
         r.onerror = () => reject(r.error);
@@ -179,19 +208,13 @@ try {
           tx.onerror = () => reject(tx.error);
         };
       });
-      const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
-      const str = (b: Uint8Array) => new Uint8Array([(b.length >>> 24) & 255, (b.length >>> 16) & 255, (b.length >>> 8) & 255, b.length & 255, ...b]);
-      const wire = new Uint8Array([...str(new TextEncoder().encode("ssh-ed25519")), ...str(raw)]);
-      return `ssh-ed25519 ${btoa(String.fromCharCode(...wire))} herdr-chromeos`;
-    },
-    { host: h3!, port: p3, address: f3.address, fingerprint: f3.fingerprint },
-  );
+      return line;
+    })()`,
+  ) as string;
   await appendFile(f3.authorizedKeys, `${oldLine}\n`);
-  await watchSetup(old);
-  await old.goto(`${rig.origin}/?relay=${encodeURIComponent(rig.relayUrl)}`);
-  await shows(old, "e2e-old", three.marker);
-  if ((await setupAsked(old)) !== 0) problems.push("the update showed the setup screen");
-  if (await old.getByRole("dialog").count()) problems.push("the update asked about the pinned host key");
+  await load(rig, old);
+  await echoOn(old, h3!, f3);
+  await noQuestions(old, "the update from 0.3.0");
   const migrated = await savedCore(old);
   if (migrated.version !== 3 || !migrated.key) problems.push(`after the update: database version ${migrated.version}, key kept ${migrated.key}`);
   if (migrated.machines.length !== 1 || migrated.machines[0]?.target !== h3) problems.push(`after the update the machines are ${JSON.stringify(migrated.machines)}`);
@@ -199,58 +222,52 @@ try {
   // The pin moved in as a comment line, then became the full key on the first connection.
   if (!new RegExp(`^${knownName(f3.address).replace(/[.[\]]/g, "\\$&")} ssh-ed25519 AAAA`, "m").test(migrated.knownHosts) || /^# herdr-chromeos-pin /m.test(migrated.knownHosts))
     problems.push(`after the update known_hosts is ${JSON.stringify(migrated.knownHosts)}`);
+  await shot(old, "6-update-from-0.3.0");
   await old.reload();
-  await shows(old, "e2e-old", three.marker);
-  if ((await setupAsked(old)) !== 0) problems.push("a relaunch after the update showed the setup screen");
+  await old.waitForSelector("body[data-ready]", { timeout: STEP });
+  await echoOn(old, h3!, f3);
+  await noQuestions(old, "a relaunch after the update");
   if ((await savedCore(old)).machines.length !== 1) problems.push("a relaunch after the update added the machine again");
-  step("update from 0.3.0: the machine (now a Host), its pin (now in known_hosts) and the key carried over, no question");
+  step("update from 0.3.0: the machine (now a Host), its pin (now in known_hosts) and the key carried over, nothing asked");
   await context.close();
 
   // 7. An update from version 2 (fbd586f): the core's machines and pins in IndexedDB v2, no ~/.ssh yet.
   const f4 = await newSshd();
-  const four = await terminal(f4, "e2e-v2");
-  const status = await four.fx.hc.call("server.status", {}, { timeoutMs: STEP });
+  const fx4 = await rig.fixture(f4);
+  const status = await fx4.hc.call("server.status", {}, { timeoutMs: STEP });
+  fx4.close();
   const v2 = await rig.browser.newContext({ viewport: { width: 1280, height: 800 } });
   const mid = await v2.newPage();
   watch(mid, problems);
-  await mid.goto(`${rig.origin}/herdr/build.json`);
+  await mid.goto(`${rig.origin}/app/build.json`);
+  const machine4 = { name: "e2e-v2-box", target: `ssh://tester@${f4.address}`, via: false, temporary: false, session: null, id: String(status.core.id), host: String(status.core.name), version: "", keeps_running_after_logout: null, logout_linger_user: null };
   const midLine = await mid.evaluate(
-    async ({ address, fingerprint, id, host }) => {
+    `(async () => {
+      ${OLD_KEY}
       // fbd586f's storage, as it wrote it (app/store.ts and app/boot.ts at fbd586f).
-      const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"])) as CryptoKeyPair;
-      const machine = { name: "e2e-v2-box", target: `ssh://tester@${address}`, via: false, temporary: false, session: null, id, host, version: "", keeps_running_after_logout: null, logout_linger_user: null };
-      await new Promise<void>((resolve, reject) => {
+      await new Promise((resolve, reject) => {
         const r = indexedDB.open("herdr-chromeos", 2);
-        r.onupgradeneeded = () => {
-          r.result.createObjectStore("keys");
-          r.result.createObjectStore("core");
-        };
+        r.onupgradeneeded = () => { r.result.createObjectStore("keys"); r.result.createObjectStore("core"); };
         r.onerror = () => reject(r.error);
         r.onsuccess = () => {
           const tx = r.result.transaction(["keys", "core"], "readwrite");
           tx.objectStore("keys").put(pair, "device-key");
           const core = tx.objectStore("core");
           core.put({ id: "0123456789abcdef0123456789abcdef", name: "chromebook" }, "identity");
-          core.put([machine], "machines");
-          core.put({ [address]: { type: "ssh-ed25519", fingerprint } }, "known-hosts");
+          core.put([${JSON.stringify(machine4)}], "machines");
+          core.put({ ${JSON.stringify(f4.address)}: { type: "ssh-ed25519", fingerprint: ${JSON.stringify(f4.fingerprint)} } }, "known-hosts");
           core.put(true, "migrated-from-0.3");
           tx.oncomplete = () => (r.result.close(), resolve());
           tx.onerror = () => reject(tx.error);
         };
       });
-      const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
-      const str = (b: Uint8Array) => new Uint8Array([(b.length >>> 24) & 255, (b.length >>> 16) & 255, (b.length >>> 8) & 255, b.length & 255, ...b]);
-      const wire = new Uint8Array([...str(new TextEncoder().encode("ssh-ed25519")), ...str(raw)]);
-      return `ssh-ed25519 ${btoa(String.fromCharCode(...wire))} herdr-chromeos`;
-    },
-    { address: f4.address, fingerprint: f4.fingerprint, id: String(status.core.id), host: String(status.core.name) },
-  );
+      return line;
+    })()`,
+  ) as string;
   await appendFile(f4.authorizedKeys, `${midLine}\n`);
-  await watchSetup(mid);
-  await mid.goto(`${rig.origin}/?relay=${encodeURIComponent(rig.relayUrl)}`);
-  await shows(mid, "e2e-v2", four.marker);
-  if ((await setupAsked(mid)) !== 0) problems.push("the update from version 2 showed the setup screen");
-  if (await mid.getByRole("dialog").count()) problems.push("the update from version 2 asked about the pinned host key");
+  await load(rig, mid);
+  await echoOn(mid, "e2e-v2-box", f4);
+  await noQuestions(mid, "the update from version 2");
   const fromV2 = await savedCore(mid);
   if (fromV2.version !== 3 || !fromV2.key) problems.push(`after the update from version 2: database version ${fromV2.version}, key kept ${fromV2.key}`);
   if (fromV2.machines.length !== 1 || fromV2.machines[0]?.target !== `ssh://tester@${f4.address}`) problems.push(`after the update from version 2 the machines are ${JSON.stringify(fromV2.machines)}`);
@@ -258,20 +275,72 @@ try {
   if (!fromV2.knownHosts.includes(`\n${knownName(f4.address)} ssh-ed25519 AAAA`) || /^# herdr-chromeos-pin /m.test(fromV2.knownHosts))
     problems.push(`after the update from version 2 known_hosts is ${JSON.stringify(fromV2.knownHosts)}`);
   await mid.reload();
-  await shows(mid, "e2e-v2", four.marker);
-  if (await mid.getByRole("dialog").count()) problems.push("a relaunch after the update from version 2 asked about the host key");
+  await mid.waitForSelector("body[data-ready]", { timeout: STEP });
+  await echoOn(mid, "e2e-v2-box", f4);
+  await noQuestions(mid, "a relaunch after the update from version 2");
   if ((await savedCore(mid)).knownHosts !== fromV2.knownHosts) problems.push("a relaunch after the update from version 2 changed known_hosts");
-  step("update from version 2 (fbd586f): the machine, its pin (now in known_hosts) and the key carried over, no question");
+  step("update from version 2 (fbd586f): the machine, its pin (now in known_hosts) and the key carried over, nothing asked");
   await v2.close();
 
-  for (const t of [one, two, three, four]) {
-    await t.fx.hc.call("terminal.kill", { terminal: t.term.address }, { timeoutMs: STEP }).catch(() => {});
-    t.fx.close();
+  // 8. Two screens on one terminal: two app windows (two contexts, each its own device key and in-app core) on f5's shell.
+  const f5 = await newSshd();
+  const screens: Page[] = [];
+  for (const [w, h] of [[1280, 800], [900, 560]] as const) {
+    const ctx = await rig.browser.newContext({ viewport: { width: w, height: h } });
+    const p = await ctx.newPage();
+    watch(p, problems);
+    await load(rig, p);
+    await machineAdd(p).waitFor({ timeout: STEP });
+    await addMachine(p, f5);
+    await closeMachineAdd(p);
+    screens.push(p);
   }
+  const [a, b] = screens as [Page, Page];
+  const [h5] = splitAddress(f5.address);
+  await echoOn(a, h5!, f5);
+  // The other screen shows the same space (the machine's herdr-app document) and its shell.
+  await spaceOn(b, h5!);
+  const fx5 = await rig.fixture(f5);
+  const lineSc = [...fx5.hc.features].includes("size_control");
+  const pty = async () => {
+    const list = (await fx5.hc.call("terminal.list", {}, { timeoutMs: STEP })) as any;
+    const t = list.terminals.find((x: any) => x.state === "live");
+    return `${t.cols}x${t.rows}`;
+  };
+  const viewOf = async (p: Page) => (await views(p)).find((x) => x.address.startsWith(`${h5}/`) && x.shown)!;
+  await echoOn(a, h5!);
+  await a.waitForTimeout(500);
+  const [va, vb] = [await viewOf(a), await viewOf(b)];
+  if (lineSc) {
+    // Negotiated: the screen typed into leads, the other shows its grid and does not resize the terminal.
+    if (!va.sizeControl || !vb.sizeControl) problems.push(`size_control offered by the machine but not negotiated: ${JSON.stringify([va, vb])}`);
+    if (!va.leads || vb.leads) problems.push(`after typing on the first screen, leads: ${va.leads}, ${vb.leads}`);
+    if (`${vb.cols}x${vb.rows}` !== `${va.cols}x${va.rows}` || (await pty()) !== `${va.cols}x${va.rows}`) problems.push(`the grids: ${JSON.stringify([va, vb, await pty()])}`);
+    await b.setViewportSize({ width: 700, height: 500 });
+    await b.waitForTimeout(800);
+    if ((await pty()) !== `${va.cols}x${va.rows}`) problems.push("the screen that does not lead resized the terminal");
+    await echoOn(b, h5!);
+    await b.waitForTimeout(800);
+    const vb2 = await viewOf(b);
+    if (!vb2.leads || (await pty()) !== `${vb2.cols}x${vb2.rows}`) problems.push(`after typing on the second screen: ${JSON.stringify([vb2, await pty()])}`);
+    step("two screens: size_control negotiated, the screen typed into sets the size, the other follows without resizing");
+  } else {
+    // hc there lacks size_control (0.1.23): as herdr-app with such a core, the last screen to resize sets the size.
+    if (va.sizeControl || vb.sizeControl) problems.push("size_control negotiated with an hc that does not offer it");
+    await b.setViewportSize({ width: 700, height: 500 });
+    await b.waitForTimeout(1000);
+    const vb2 = await viewOf(b);
+    if ((await pty()) !== `${vb2.cols}x${vb2.rows}`) problems.push(`with no size_control the last resize sets the size: ${JSON.stringify([vb2, await pty()])}`);
+    log(`two screens: hc on the machine has no size_control (${[...fx5.hc.features].join(", ")}): the last screen to resize sets the size`);
+    step("two screens: the machine's hc lacks size_control, so the app attaches without it, as herdr-app does (tests/workspace/size-control.test.ts covers the negotiation)");
+  }
+  await shot(a, "8-two-screens-a");
+  await shot(b, "8-two-screens-b");
+  fx5.close();
 } catch (error) {
-  for (const p of rig.browser.contexts().flatMap((c) => c.pages())) await p.screenshot({ path: `${process.env.SHOT_DIR ?? "/tmp"}/iwa-fail-${Math.random().toString(36).slice(2, 6)}.png` }).catch(() => {});
+  for (const p of rig.browser.contexts().flatMap((c) => c.pages())) await p.screenshot({ path: join(shots, `fail-${Math.random().toString(36).slice(2, 6)}.png`) }).catch(() => {});
   failed = true;
-  console.error(`FAIL: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
+  console.error(`FAIL: ${error instanceof Error ? error.stack?.split("\n").slice(0, 3).join(" | ") : String(error)}`);
 } finally {
   await rig.stop();
   for (const f of extra) await f.stop();

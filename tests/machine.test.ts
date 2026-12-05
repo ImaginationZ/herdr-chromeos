@@ -34,6 +34,13 @@ function memoryKv(): Kv & { m: Map<string, unknown> } {
 
 const knownHostsName = () => `[${config.host}]:${config.port}`;
 
+/** A home that knows testsshd's key already (a pin, as an update brings), so each connection is one carrier. */
+async function knownHome(): Promise<AppHome> {
+  const home = new AppHome(memoryHomeStore());
+  await new KnownHosts(home).migrate({ [f.address]: { type: "ssh-ed25519", fingerprint: f.fingerprint } });
+  return home;
+}
+
 function lines(opts: { confirm?: () => Promise<boolean>; home?: AppHome } = {}) {
   const carriers: Awaited<ReturnType<typeof nodeCarrier>>[] = [];
   let asked = 0;
@@ -83,6 +90,8 @@ describe("SshLines", () => {
     const a = lines();
     await a.l.check(config);
     expect(a.asked()).toBe(1);
+    // Asked with no connection held (no handshake timeout runs meanwhile), then connected again with the key known.
+    expect(a.carriers.length).toBe(2);
     const text = (await a.home.readTextFile(KNOWN_HOSTS))!;
     expect(text).toStartWith(`${knownHostsName()} ssh-ed25519 AAAA`);
     const b = lines({ home: a.home, confirm: async () => Promise.reject(new Error("must not be asked: the key is known")) });
@@ -93,7 +102,7 @@ describe("SshLines", () => {
 
   test("a declined key is not written and the connection fails", async () => {
     const a = lines({ confirm: async () => false });
-    await expect(a.l.check(config)).rejects.toThrow(/host key rejected/);
+    await expect(a.l.check(config)).rejects.toThrow(/was not trusted/);
     expect(await a.home.readTextFile(KNOWN_HOSTS)).toBeNull();
   });
 
@@ -118,7 +127,7 @@ describe("SshLines", () => {
   });
 
   test("the lines of one machine share one connection, closed once none is left", async () => {
-    const a = lines();
+    const a = lines({ home: await knownHome() });
     const one = await a.l.link(config);
     const two = await a.l.link(config);
     expect(a.carriers.length).toBe(1);
@@ -128,7 +137,7 @@ describe("SshLines", () => {
   });
 
   test("after a drop, the next line connects again", async () => {
-    const a = lines();
+    const a = lines({ home: await knownHome() });
     const first = await a.l.link(config);
     a.carriers[0]!.socket.destroy();
     await until(() => a.l.open === 0, "dropped");
@@ -141,7 +150,7 @@ describe("SshLines", () => {
 
 describe("AppCore", () => {
   test("adds a typed machine as a Host; Doriterm's client sees its terminals under its name", async () => {
-    const a = lines();
+    const a = lines({ home: await knownHome() });
     const s = await app(a.l);
     const name = await addMachine(s, config, a.home);
     expect(name).toBe("127.0.0.1");
@@ -158,7 +167,7 @@ describe("AppCore", () => {
   });
 
   test("release lets go of the lines and links; links wait for resume", async () => {
-    const a = lines();
+    const a = lines({ home: await knownHome() });
     const s = await app(a.l);
     await addMachine(s, config);
     const hc = await within(HcConnection.open(await s.openHcLink()), STEP, "hello");
@@ -180,7 +189,7 @@ describe("AppCore", () => {
   });
 
   test("an attempt abandoned while released opens nothing when resumed", async () => {
-    const a = lines();
+    const a = lines({ home: await knownHome() });
     const s = await app(a.l);
     s.release();
     const controller = new AbortController();
@@ -194,7 +203,7 @@ describe("AppCore", () => {
   });
 
   test("revalidate: a live connection keeps its link; a dead one closes it", async () => {
-    const a = lines();
+    const a = lines({ home: await knownHome() });
     const s = await app(a.l);
     await addMachine(s, config);
     const hc = await within(HcConnection.open(await s.openHcLink()), STEP, "hello");
@@ -209,7 +218,7 @@ describe("AppCore", () => {
   });
 
   test("a machine added before ssh config (ssh://user@host:port) still connects", async () => {
-    const a = lines();
+    const a = lines({ home: await knownHome() });
     const s = await app(a.l);
     expect(await addMachine(s, config)).toBe("127.0.0.1");
     expect(s.core.core.machines[0]!.target).toBe(targetOf(config));
@@ -218,7 +227,7 @@ describe("AppCore", () => {
   });
 
   test("a key the machine has not authorized: the add fails, a saved machine is needs_login", async () => {
-    const a = lines();
+    const a = lines({ home: await knownHome() });
     const s = await app(a.l);
     await addMachine(s, config, a.home);
     const saved = s.core.core.machines.map((m) => ({ ...m }));

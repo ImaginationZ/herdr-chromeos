@@ -111,9 +111,10 @@ ChromeOS IWA
     → hc on that machine
 ```
 
-Until the ported interface is ready, Doriterm's `apps/web` stays the
-interface (M3 and earlier), with the in-app core in place of a single SSH
-link.
+Until boot integration (2026-12-05, PLAN.md, M5, 4), Doriterm's `apps/web`
+was the interface, with the in-app core in place of a single SSH link. The
+app now ships the ported window and keeps only Doriterm's client and
+terminal (docs/upstream.md).
 
 - **The seam is Doriterm's `ByteLink`.** `packages/client` is a
   transport-agnostic hc client (`HcConnection.open(link)`) over a 4-method
@@ -127,9 +128,9 @@ link.
   connection, so this app links `packages/client` to the SSH channel without
   `packages/crypto` or `packages/relay-client`. Doriterm's architecture
   document measures this direct shape ("client SDK → `hc connect` over stdio").
-- **The app's own entry point.** It replaces the pairing and relay boot of
-  `apps/web` with a machine list and SSH connections. Keep changes to
-  Doriterm's code small and in a few places.
+- **The app's own entry point.** `app/boot.ts` starts the in-app core and
+  the window, in place of `apps/web`'s pairing and relay boot. Doriterm's
+  code is used unchanged.
 - **Several machines.** The in-app core holds one SSH connection per machine,
   as hc holds one line per machine it added, and the interface sees one core
   with machines, as the Herdr app does. Bind each attach stream and request to

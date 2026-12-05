@@ -172,3 +172,58 @@ checks host keys with `~/.ssh/known_hosts`, both in the app's home
   (fbd586f's data) keeps its `ssh://` machine and its pin, with no
   question, and a relaunch changes nothing.
 - `bun tests/e2e/sleep.ts` and `bun tests/e2e/power.ts` pass as before.
+
+### Steps 4 and 5: boot integration and Add machine
+
+Automated, 2026-12-05, in `devbox` (branch `herdr-boot`, not yet installed
+on the Dragonfly). The IWA draws herdr-app's window (`src/workspace/` over
+`src/herdr/` over the in-app core) instead of Doriterm's `apps/web`, and
+machines are added through herdr-app's own `machine-add`.
+
+- `bun run test`: 222 tests in 20 files pass. `tests/machine.test.ts`: a
+  first-use host key is asked with no connection held, then connected
+  again with the key known; a key not trusted fails with nothing written.
+  `tests/workspace/patches.test.ts`: patch 0003 applies to the copy.
+  `tests/workspace/size-control.test.ts`: two screens in Chromium on a
+  scripted machine that leads as herdr-core does; a fresh attach leads,
+  typing claims the lead, a screen that does not lead changes only its
+  preference, the first focus and a reattach claim nothing, and no view
+  sends a resize.
+- `bun test tests/kit tests/herdr tests/workspace`: 115 tests in 10 files
+  pass.
+- `node scripts/csp-check.mjs dist/iwa`: no findings.
+- `bun tests/e2e/iwa.ts`, eight steps, no CSP or Trusted Types violation:
+  1. The first run: Add machine opens; the typed `tester@host:port` asks
+     the host key in the page (the fingerprint matches), then shows the
+     refused device key's line; the line appended to `authorized_keys`,
+     Try again adds the machine. `~/.ssh/config` has its `Host`,
+     `known_hosts` its line; a shell in a new space runs a command there.
+  2. A relaunch asks nothing and shows the space again.
+  3. A second machine from the sidebar's machine menu (`Host
+     127.0.0.1-2`, its host key asked): each shell's output is on its own
+     machine only.
+  4. Hidden past the release time: both SSH connections let go, none
+     opened while hidden; shown again, both back and both shells work.
+  5. A machine that lost the key's line: the sidebar says it does not
+     accept this app's key, with the line and Try again (patch 0003);
+     after the line is back, Try again connects.
+  6. The update from 0.3.0's data and 7. from version 2's: nothing asked,
+     the database at version 3 with the key kept, the machine kept, its
+     pin a `known_hosts` line; a relaunch changes nothing.
+  8. Two screens on one terminal: the machine's hc (0.1.23) lacks
+     `size_control`, so both attach without it and the last screen to
+     resize sets the size.
+- `bun tests/e2e/sleep.ts` (20 s sleeps), on a space's shell: the line
+  typed on waking arrives once in each case; short sleep 0.2 s with no new
+  socket, network change 0.2 s, silently dead socket 5.2 s.
+- `bun tests/e2e/power.ts --seconds 5 --query '&hiddenReleaseMs=1500'`: no
+  socket while released, one again and output flowing 0.7 s after being
+  shown.
+
+**On the update from 0.3.0** the owner sees no question and no Add
+machine: the window opens on 0.3.0's machine, a `Host` in the app's
+`~/.ssh/config` named by its host's first label, with its pinned key moved
+to `known_hosts`. If the machine cannot be reached on that first launch,
+its `Host` is written all the same and Add machine opens with it in its
+list, so one click adds it once it answers. **On a first run** Add machine opens at
+start; herdr-app opens its welcome frame there, which is not ported.

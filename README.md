@@ -7,8 +7,9 @@ machines, packaged as an Isolated Web App. It is to behave as the
 ported from the Herdr app's mods, over
 [Doriterm](https://github.com/sisyphuslabs/doriterm)'s hc client and an
 in-app core that reaches each machine over SSH (2026-12-04;
-[DESIGN.md](DESIGN.md), *The Herdr app's interface*). Until that interface is
-ready, the app shows Doriterm's own. The
+[DESIGN.md](DESIGN.md), *The Herdr app's interface*). Since boot
+integration (2026-12-05), the app draws the ported window and no longer
+ships Doriterm's own interface. The
 Chromebook holds the SSH keys and connects to each machine directly. The app uses ChromeOS's own browser and runs without Linux
 or Android on the Chromebook, which saves battery: an idle Linux costs about
 1.6 W ([docs/power.md](docs/power.md), *Owner checks*, 5).
@@ -35,13 +36,20 @@ Chromium; fleet `hosts/devbox/STATE.md`):
 ```sh
 git submodule update --init
 npm install
-bun run test                          # the SSH layer and Doriterm's client, end to end
+bun run test                          # every bun test: SSH, the in-app core, the window
 bun run test:go                       # go/sshlink
-bun test tests/kit                    # herdr-app's mods on the DOM kit
+bun test tests/kit tests/herdr tests/workspace   # the window alone: the kit, the herdr module, the workspace
 node scripts/build-iwa.mjs --test     # the test build in dist/iwa/
-bun tests/e2e/iwa.ts                  # the whole app in Chromium under the IWA's policy
+node scripts/csp-check.mjs dist/iwa   # the built app under the IWA's policy, no violation
+bun tests/e2e/iwa.ts                  # the whole app in Chromium: Add machine, two machines, updates
+bun tests/e2e/sleep.ts                # typing after a sleep arrives once
+bun tests/e2e/power.ts                # what the app costs, visible and hidden
 node scripts/build-iwa.mjs --sign     # the IWA: dist/herdr-chromeos-<version>.swbn
 ```
+
+The e2e tests run on the test build: build it again after a change. They
+save screenshots in `dist/e2e-shots/`; `tests/workspace/size-control.test.ts`
+saves its own in `dist/size-control-shots/`.
 
 To update the installed app, keep it installed: bump `package.json`'s
 version, sign, and install the new bundle over the old one from
@@ -51,13 +59,19 @@ authorize again. `--sign` refuses a version not above every one signed before
 (`~/.config/herdr-chromeos/signed-versions`), since Chrome takes only a
 higher version as an update.
 
-`scripts/build-iwa.mjs` applies `patches/` to `upstream/doriterm`
-([docs/upstream.md](docs/upstream.md)).
+`scripts/build-iwa.mjs` bundles `app/boot.ts` with herdr-app's mods
+(`scripts/app-bundle.ts`), from a copy of herdr-app's defaults with
+`patches/herdr-app/` applied (docs/herdr-parity.md, *Mod patches*). It uses
+Doriterm's client and terminal pieces unchanged; no patch to Doriterm is
+needed now ([docs/upstream.md](docs/upstream.md)).
 
 ## Credit and license
 
-The client's interface and its hc protocol code are Doriterm's, by Sisyphus
-Labs, used under the GNU Affero General Public License v3.0. This project is a
+The client's hc protocol code and its terminal are Doriterm's, by Sisyphus
+Labs, used under the GNU Affero General Public License v3.0. The interface's
+mods, their defaults and the app's icon are the Herdr app's, used under the
+Apache License 2.0 (`upstream/herdr-app/LICENSE`); `patches/herdr-app/`
+marks each change made to them. This project is a
 derivative of it and is licensed under the same terms ([LICENSE](LICENSE)).
 Doriterm's own copyright notices stay in its code, and changes made here are
 marked. Generally useful changes, such as the SSH `ByteLink`, are proposed
