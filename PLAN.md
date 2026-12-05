@@ -335,6 +335,29 @@ tell the person to run something in a terminal (`hc machine login <m>`,
    computer, terminal only), 3 and 5 (back to the Herdr app's paths, in
    this terminal), 9 (This computer's files are the app's home).
 
+### After M5: ChromeOS's own files in This computer
+
+Agreed with the owner, 2026-12-05; after *This computer, terminal only*.
+
+1. **Folders the person picks.** A folder chosen in ChromeOS's picker
+   (File System Access, `showDirectoryPicker`; the handle kept in IndexedDB
+   with a persistent permission) is mounted in This computer's shell, at
+   `/mnt/<name>`. herdr-app's `pickFolder()` and `pickFiles()` open that
+   picker, and the Files panel browses what was picked (deviation 9
+   shrinks). No Unix modes or symbolic links; file watching only where
+   `FileSystemObserver` is there.
+2. **The home in ChromeOS's files**, as an option in Settings: by default
+   the home stays inside the app, as now; the person may move it to a
+   folder they pick, and the app copies the home there the first time.
+   Then the key is an ordinary file there, as on a laptop (the owner,
+   2026-12-05), and an uninstall no longer loses it: a reinstall picks the
+   folder again. The app recommends a folder of its own under My files,
+   not Downloads (Android apps may read it), not in Google Drive (the key
+   would sync), and not shared with Linux. Writes replace a file whole
+   (`createWritable`), so a crash leaves no half-written file; if the
+   folder is gone or its permission revoked, the app says so and offers to
+   pick it again or to use the copy inside the app.
+
 ### Spike: herdr-core and OpenSSH in Wasmer
 
 Proposed by the owner, 2026-12-05: This computer as a real small Linux in
