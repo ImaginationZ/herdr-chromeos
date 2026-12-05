@@ -5,9 +5,9 @@
 // the style methods the target mods call (sizes, padding, margin, position,
 // flex, colors, text, borders, corners, opacity, overflow, cursor); state
 // styles (`hover`, `focus`); `spin`; `tooltip`, `accessibility_label`;
-// `track_focus`, `track_scroll`; and the handlers `on_click`,
-// `on_mouse_down`, `on_mouse_up`, `on_key_down`, `on_scroll_wheel`,
-// `on_size_change`, `on_window_mouse_move`.
+// `track_focus`, `track_scroll`; a scrollbar's `mode`; and the handlers
+// `on_click`, `on_mouse_down`, `on_mouse_up`, `on_mouse_move`, `on_key_down`,
+// `on_scroll_wheel`, `on_size_change`, `on_window_mouse_move`.
 //
 // How GPUI's layout maps (vendor/gpui-pre/src/style.rs `Style::default`,
 // crates/herdr-shell/src/style.rs):
@@ -114,6 +114,7 @@ class NativeElement {
     this.gkId = null;
     this.hoverCss = this.focusCss = this.focusHandle = this.scrollHandle = null;
     this.spinMs = 0;
+    this.barMode = null;
   }
   child(c) {
     if (c instanceof NativeElement) {
@@ -137,10 +138,17 @@ class NativeElement {
   spin(ms) { this.spinMs = Math.max(100, ms); return this; }
   track_focus(handle) { this.focusHandle = handle; return this; }
   track_scroll(handle) { this.scrollHandle = handle; return this; }
+  /** "always" keeps the bar; "hover" and "scrolling" show it while the pointer is over the area. */
+  mode(value) {
+    if (!["scrolling", "hover", "always"].includes(value)) throw new Error(`mode: not a scrollbar mode: ${JSON.stringify(value)}`);
+    this.barMode = value;
+    return this;
+  }
   viewport_from_layout() { return this; } // the bar measures its own box anyway (gpui-base.js Scrollbar)
   on_click(h) { return this.on("click", h); }
   on_mouse_down(button, h) { return this.on("mousedown", h, button); }
   on_mouse_up(button, h) { return this.on("mouseup", h, button); }
+  on_mouse_move(h) { return this.on("mousemove", h); }
   on_key_down(h) { return this.on("keydown", h); }
   on_scroll_wheel(h) { return this.on("wheel", h); }
   on_size_change(h) { return this.on("size", h); }
@@ -197,6 +205,8 @@ function mouseEvent(e, node) {
     bounds: { x: r.left, y: r.top, width: r.width, height: r.height }, modifiers: modifiers(e) };
 }
 
+const held = (e) => e.buttons & 1 ? "left" : e.buttons & 2 ? "right" : e.buttons & 4 ? "middle" : undefined;
+
 // GPUI's scroll delta is positive towards the start (wheel up): the opposite of the DOM's deltaY.
 function wheelEvent(e) {
   const lines = e.deltaMode === 1;
@@ -226,6 +236,12 @@ function listen(node, el, h, copy, path) {
         if (e.button === 0 && pressed === path) run(e, { click_count: e.detail || 1, modifiers: modifiers(e) });
       });
       break;
+    case "mousemove":
+      node.addEventListener("mousemove", (e) => {
+        const { position, local_position, bounds, modifiers: mods } = mouseEvent(e, node);
+        run(e, { position, local_position, bounds, modifiers: mods, pressed_button: held(e) });
+      });
+      break;
     case "keydown":
       node.addEventListener("keydown", (e) => run(e, keyEvent(e)));
       break;
@@ -237,7 +253,7 @@ function listen(node, el, h, copy, path) {
       break;
     case "windowmove": {
       const f = (e) => run(null, { position: point(e.clientX, e.clientY), modifiers: modifiers(e),
-        pressed_button: e.buttons & 1 ? "left" : e.buttons & 2 ? "right" : e.buttons & 4 ? "middle" : undefined });
+        pressed_button: held(e) });
       addEventListener("mousemove", f);
       copy.mounted.cleanup.push(() => removeEventListener("mousemove", f));
       break;
@@ -307,6 +323,11 @@ function build(el, copy, ctx) {
     node.addEventListener("blur", () => applyState(node, el.focusCss, false));
   }
   if (el.scrollHandle) el.scrollHandle.attach(node);
+  if (el.barMode && el.barMode !== "always" && css.scrollbarWidth === "thin") {
+    node.style.scrollbarWidth = "none";
+    node.addEventListener("pointerenter", () => (node.style.scrollbarWidth = "thin"));
+    node.addEventListener("pointerleave", () => (node.style.scrollbarWidth = "none"));
+  }
   if (/auto|scroll/.test(`${css.overflowX ?? ""}${css.overflowY ?? ""}`) && el.gkId) copy.mounted.scroll.push({ node, path });
   if (el.kind === "scrollbar") copy.mounted.bars.push({ node, target: String(el.arg) });
   for (const h of el.handlers) listen(node, el, h, copy, path);

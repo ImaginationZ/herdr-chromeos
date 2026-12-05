@@ -32,7 +32,10 @@ export function within(copy, phase, fn, event = null) {
 
 const copies = new Set();
 
-/** Re-renders every copy for which `test(copy)` holds (a live read changed, or everything). */
+/**
+ * Re-renders every copy for which `test(copy)` holds (a live read changed, or everything).
+ * @param {(copy: any) => boolean} [test]
+ */
 export function invalidate(test = () => true) {
   for (const copy of copies) if (test(copy)) schedule(copy);
 }
