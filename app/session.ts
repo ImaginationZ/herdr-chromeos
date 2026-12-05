@@ -1,17 +1,18 @@
 // The in-app core as the app runs it: the core (src/core/) with its lines on
-// SSH (app/machine.ts), and the links Doriterm opens to it through
-// window.doriface.openHcLink. Doriterm's hc client sees one core with
-// machines, as the Herdr app sees a laptop's core.
+// SSH (app/machine.ts), and the client links the window opens to it
+// (app/core-link.ts). The window's hc client sees one core with machines, as
+// the Herdr app sees a laptop's core.
 //
 // Around sleep and a hidden window (DESIGN.md, "Connections on demand";
 // docs/power.md):
 // - hidden for long: `release` lets go of every line and SSH connection and
-//   closes Doriterm's links, which wait for `resume` to open again;
-// - woken, shown or online: `revalidate` holds what Doriterm sends while each
-//   SSH connection proves itself. If one failed, or ended while the page
-//   slept, Doriterm's links are closed, so its own reconnect resends what it
-//   held to new lines rather than into a gap (the core drops input to a
-//   line that is down, as hc does); else what was held goes on.
+//   closes the client links, whose next opening waits for `resume`;
+// - woken, shown or online: `revalidate` holds what the clients send while
+//   each SSH connection proves itself. If one failed, or ended while the page
+//   slept, the client links are closed, so the window connects again and
+//   its terminals send the typing they held to new lines rather than into a
+//   gap (the core drops input to a line that is down, as hc does); else what
+//   was held goes on.
 
 import type { ByteLink } from "../src/core/link.ts";
 import type { InAppCore } from "../src/core/index.ts";
@@ -19,7 +20,7 @@ import type { AppHome } from "./home.ts";
 import { targetOf, type MachineConfig, type SshLines } from "./machine.ts";
 import { addHost } from "./ssh-config.ts";
 
-/** How long a new link waits for machines still connecting: within Doriterm's 10 s attempt. */
+/** How long a new link waits for machines still connecting, so the window's first terminal.list has them. */
 export const SETTLE_MS = 6_000;
 
 interface Client {
@@ -42,7 +43,7 @@ function waitFor(p: Promise<unknown>, signal: AbortSignal | undefined): Promise<
 export class AppCore {
   readonly #clients = new Set<Client>();
   #paused: { promise: Promise<void>; resolve: () => void } | undefined;
-  #checking: Promise<void> | undefined;
+  #checking: Promise<boolean> | undefined;
 
   constructor(readonly core: InAppCore, readonly lines: SshLines, readonly settleMs = SETTLE_MS) {}
 
@@ -50,17 +51,16 @@ export class AppCore {
     return this.#paused !== undefined;
   }
 
-  /** Doriterm's links open now (tests). */
+  /** Client links open now (tests). */
   get clients(): number {
     return this.#clients.size;
   }
 
-  /** window.doriface.openHcLink: a new client link to the in-app core. */
+  /** A new client link to the in-app core (the window's, app/core-link.ts). */
   async openHcLink(signal?: AbortSignal): Promise<ByteLink> {
     signal?.throwIfAborted();
-    // While released, wait for resume, but give up with the caller: Doriterm
-    // retries on its own clock while hidden, and an abandoned attempt must
-    // not open a link later when the window is shown.
+    // While released, wait for resume, but give up with the caller: an
+    // abandoned attempt must not open a link later when the window is shown.
     while (this.#paused || this.#checking) {
       await waitFor(this.#paused?.promise ?? this.#checking!, signal);
     }
@@ -121,7 +121,7 @@ export class AppCore {
     this.lines.release();
   }
 
-  /** Keeps the lines up again; Doriterm's own reconnect (on visibilitychange) then opens its link. */
+  /** Keeps the lines up again; the window's waiting connection then opens its link. */
   resume(): void {
     const paused = this.#paused;
     if (!paused) return;
@@ -131,9 +131,13 @@ export class AppCore {
     paused.resolve();
   }
 
-  /** Wake, a network change or the window shown again: prove each connection before what Doriterm sends goes on. */
-  revalidate(): Promise<void> {
-    if (this.#paused) return Promise.resolve();
+  /**
+   * Wake, a network change or the window shown again: prove each connection
+   * before what the clients send goes on. Resolves false when one did not
+   * survive and the client links were closed.
+   */
+  revalidate(): Promise<boolean> {
+    if (this.#paused) return Promise.resolve(true);
     if (this.#checking) return this.#checking;
     for (const c of this.#clients) c.held ??= [];
     const run = async () => {
@@ -141,7 +145,7 @@ export class AppCore {
       if (!ok) {
         console.info("herdr-chromeos: a connection did not survive, reconnecting");
         this.#cutClients();
-        return;
+        return false;
       }
       for (const c of [...this.#clients]) {
         const held = c.held ?? [];
@@ -152,6 +156,7 @@ export class AppCore {
           /* closed meanwhile: its close says so */
         }
       }
+      return true;
     };
     this.#checking = run().finally(() => (this.#checking = undefined));
     return this.#checking;
