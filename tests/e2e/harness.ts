@@ -243,13 +243,23 @@ export const setupAsked = (page: Page): Promise<number> => page.evaluate(() => N
 
 export interface SavedCore {
   machines: Array<{ name: string; target: string }>;
+  /** Version 2's pins in the core's store, kept there after they move to known_hosts. */
   pins: Record<string, { type: string; fingerprint: string }>;
-  /** The database's version: 2 once the core's store is there. */
+  /** The app's home (app/home.ts): ~/.ssh/config and ~/.ssh/known_hosts, "" when there is none. */
+  config: string;
+  knownHosts: string;
+  /** The database's version: 3 once the home's store is there. */
   version: number;
   key: boolean;
 }
 
-/** The in-app core's saved machines and pins, read from the app's IndexedDB (app/store.ts). */
+/** The known_hosts name of a testsshd address: `[127.0.0.1]:port`, as ssh writes it off port 22. */
+export const knownName = (address: string): string => {
+  const i = address.lastIndexOf(":");
+  return `[${address.slice(0, i)}]:${address.slice(i + 1)}`;
+};
+
+/** The in-app core's saved machines, version 2's pins and the home's ssh files, read from the app's IndexedDB (app/store.ts). */
 export function savedCore(page: Page): Promise<SavedCore> {
   return page.evaluate(
     () =>
@@ -265,10 +275,23 @@ export function savedCore(page: Page): Promise<SavedCore> {
               q.onsuccess = () => res(q.result);
               q.onerror = () => rej(q.error);
             });
-          void Promise.all([get("core", "machines"), get("core", "known-hosts"), get("keys", "device-key")]).then(([machines, pins, key]) => {
+          void Promise.all([
+            get("core", "machines"),
+            get("core", "known-hosts"),
+            get("keys", "device-key"),
+            get("home", "/home/chromebook/.ssh/config"),
+            get("home", "/home/chromebook/.ssh/known_hosts"),
+          ]).then(([machines, pins, key, config, knownHosts]) => {
             const version = db.version;
             db.close();
-            resolve({ machines: (machines as SavedCore["machines"]) ?? [], pins: (pins as SavedCore["pins"]) ?? {}, version, key: key !== undefined });
+            resolve({
+              machines: (machines as SavedCore["machines"]) ?? [],
+              pins: (pins as SavedCore["pins"]) ?? {},
+              config: typeof config === "string" ? config : "",
+              knownHosts: typeof knownHosts === "string" ? knownHosts : "",
+              version,
+              key: key !== undefined,
+            });
           }, reject);
         };
       }),
