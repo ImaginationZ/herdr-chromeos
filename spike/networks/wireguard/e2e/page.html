@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- The spike's page: loads the wasm (wgnode + go/sshlink) and runs one
+     herdrWG.sshExec with the query's settings; the Go test polls window.spike. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>WireGuard spike</title></head>
+<body>
+<script src="/wasm_exec.js"></script>
+<script type="module">
+  const spike = { done: false, result: null, error: null };
+  window.spike = spike;
+  try {
+    const go = new Go();
+    const t0 = performance.now();
+    const { instance } = await WebAssembly.instantiateStreaming(fetch("/spike.wasm"), go.importObject);
+    const instantiateMs = Math.round(performance.now() - t0);
+    go.run(instance);
+    const cfg = Object.fromEntries(new URLSearchParams(location.search).entries());
+    cfg.key = await (await fetch("/client-key")).text();
+    spike.result = await herdrWG.sshExec(cfg);
+    spike.result.instantiateMs = instantiateMs;
+    spike.result.wasmMemoryMB = instance.exports.mem.buffer.byteLength / 2 ** 20;
+  } catch (e) {
+    spike.error = String(e && e.stack || e);
+  }
+  spike.done = true;
+</script>
+</body>
+</html>

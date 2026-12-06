@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- The spike's page: loads the wasm (tsnode + go/sshlink) and runs one
+     sshExec with the query's settings; the Go test polls window.spike. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Tailnet spike</title></head>
+<body>
+<pre id="log"></pre>
+<script src="/wasm_exec.js"></script>
+<script type="module">
+  const spike = { done: false, result: null, error: null, keys: [] };
+  window.spike = spike;
+  const log = [];
+  window.spikeLog = log; // Go's log lines, for the test to print when a step fails
+  const consoleLog = console.log.bind(console);
+  console.log = (...a) => { log.push(a.join(" ")); if (log.length > 400) log.shift(); consoleLog(...a); };
+  const q = new URLSearchParams(location.search);
+  if (q.get("clear")) localStorage.clear();
+  const storage = {
+    getState: (k) => localStorage.getItem("ts:" + k) || "",
+    setState: (k, v) => localStorage.setItem("ts:" + k, v),
+  };
+  try {
+    const go = new Go();
+    const t0 = performance.now();
+    const { instance } = await WebAssembly.instantiateStreaming(fetch("/spike.wasm"), go.importObject);
+    const instantiateMs = performance.now() - t0;
+    go.run(instance);
+    const cfg = Object.fromEntries(q.entries());
+    cfg.key = await (await fetch("/client-key")).text();
+    cfg.storage = storage;
+    spike.result = await herdrTailnet.sshExec(cfg);
+    // The whole linear memory the wasm holds, which Go's MemStats undercounts.
+    spike.result.instantiateMs = Math.round(instantiateMs);
+    spike.result.wasmMemoryMB = instance.exports.mem.buffer.byteLength / 2 ** 20;
+  } catch (e) {
+    spike.error = String(e && e.stack || e);
+  }
+  spike.keys = Object.keys(localStorage).filter((k) => k.startsWith("ts:")).sort();
+  spike.done = true;
+</script>
+</body>
+</html>

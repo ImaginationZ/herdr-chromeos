@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- The spike's page: loads the wasm (xclient, minivless, go/sshlink), then
+     runs herdrXray.sshExec for each config the test lists in /cases, and the
+     cipher bench; the Go test polls window.spike. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Xray spike</title></head>
+<body>
+<script src="/wasm_exec.js"></script>
+<script type="module">
+  const spike = { done: false, results: {}, errors: {}, bench: null };
+  window.spike = spike;
+  try {
+    const go = new Go();
+    const t0 = performance.now();
+    const { instance } = await WebAssembly.instantiateStreaming(fetch("/spike.wasm"), go.importObject);
+    spike.instantiateMs = Math.round(performance.now() - t0);
+    go.run(instance);
+    const key = await (await fetch("/client-key")).text();
+    const cases = await (await fetch("/cases")).json();
+    for (const [name, cfg] of Object.entries(cases)) {
+      try {
+        spike.results[name] = await herdrXray.sshExec({ ...cfg, key });
+      } catch (e) {
+        spike.errors[name] = String(e);
+      }
+    }
+    spike.bench = await herdrXray.bench();
+    spike.wasmMemoryMB = instance.exports.mem.buffer.byteLength / 2 ** 20;
+  } catch (e) {
+    spike.errors.page = String(e && e.stack || e);
+  }
+  spike.done = true;
+</script>
+</body>
+</html>
