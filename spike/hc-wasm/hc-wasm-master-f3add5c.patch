@@ -1,0 +1,1410 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 41e1fba..10d31ba 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1109,11 +1109,13 @@ dependencies = [
+  "hyper-util",
+  "iroh",
+  "iroh-relay",
++ "iroh-wasm",
+  "libc",
+  "n0-future",
+  "netwatch",
+  "noq",
+  "qrcode",
++ "qrcode-wasm",
+  "rcgen",
+  "rustls",
+  "schemars",
+@@ -1598,6 +1600,10 @@ dependencies = [
+  "ws_stream_wasm",
+ ]
+ 
++[[package]]
++name = "iroh-wasm"
++version = "0.0.0"
++
+ [[package]]
+ name = "is_terminal_polyfill"
+ version = "1.70.2"
+@@ -2434,6 +2440,10 @@ version = "0.15.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
+ 
++[[package]]
++name = "qrcode-wasm"
++version = "0.0.0"
++
+ [[package]]
+ name = "quick-xml"
+ version = "0.42.0"
+diff --git a/crates/ghostty-vt/build.rs b/crates/ghostty-vt/build.rs
+index ab171ad..d78a58c 100644
+--- a/crates/ghostty-vt/build.rs
++++ b/crates/ghostty-vt/build.rs
+@@ -81,6 +81,9 @@ fn main() {
+ /// `x86_64-linux-musl`, `aarch64-apple-darwin` -> `aarch64-macos`,
+ /// `x86_64-pc-windows-msvc` -> `x86_64-windows-msvc`.
+ fn zig_target(triple: &str) -> String {
++    if triple.starts_with("wasm32-wasi") {
++        return "wasm32-wasi".into();
++    }
+     let arch = triple.split('-').next().unwrap_or("native");
+     let os = if triple.contains("apple") {
+         "macos"
+diff --git a/crates/herdr-core/Cargo.toml b/crates/herdr-core/Cargo.toml
+index c7bb523..fcc66d5 100644
+--- a/crates/herdr-core/Cargo.toml
++++ b/crates/herdr-core/Cargo.toml
+@@ -10,8 +10,20 @@ name = "herdr-core"
+ path = "src/main.rs"
+ 
+ [dependencies]
+-aws-lc-rs = { version = "=1.19.0", default-features = false, features = ["aws-lc-sys"] }
+ base64 = "0.22"
++clap = { version = "4", features = ["derive"] }
++ghostty-vt = { path = "../ghostty-vt" }
++schemars = "1"
++serde = { version = "1", features = ["derive"] }
++serde_json = "1"
++sha2 = "0.10"
++toml = { version = "1", default-features = false, features = ["parse", "serde"] }
++tokio = { version = "1", features = ["rt", "io-util", "sync", "time", "macros"] }
++
++# WebAssembly has no sockets, processes or signals of its own: the host gives
++# them (platform/wasm.rs).
++[target.'cfg(not(target_family = "wasm"))'.dependencies]
++aws-lc-rs = { version = "=1.19.0", default-features = false, features = ["aws-lc-sys"] }
+ http-body-util = "0.1"
+ hyper = { version = "1", features = ["client", "http1", "server"] }
+ hyper-util = { version = "0.1", features = ["tokio"] }
+@@ -26,14 +38,12 @@ rustls = { version = "=0.23.48", default-features = false, features = ["aws_lc_r
+ socket2 = "0.6"
+ time = "0.3"
+ tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs"] }
+-clap = { version = "4", features = ["derive"] }
+-ghostty-vt = { path = "../ghostty-vt" }
+-schemars = "1"
+-serde = { version = "1", features = ["derive"] }
+-serde_json = "1"
+-sha2 = "0.10"
+-toml = { version = "1", default-features = false, features = ["parse", "serde"] }
+-tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "process", "sync", "time", "macros", "signal"] }
++tokio = { version = "1", features = ["rt-multi-thread", "net", "process", "signal"] }
++
++# Home (iroh) is off: stand-ins for the names other modules use.
++[target.'cfg(target_family = "wasm")'.dependencies]
++iroh-wasm = { path = "../iroh-wasm" }
++qrcode-wasm = { path = "../qrcode-wasm" }
+ 
+ [target.'cfg(unix)'.dependencies]
+ libc = "0.2"
+diff --git a/crates/herdr-core/src/exec.rs b/crates/herdr-core/src/exec.rs
+index dab5425..8737502 100644
+--- a/crates/herdr-core/src/exec.rs
++++ b/crates/herdr-core/src/exec.rs
+@@ -151,7 +151,7 @@ pub async fn run(core: &Arc<Core>, p: ExecParams, from_afar: bool) -> Result<Exe
+     std::fs::create_dir_all(&dir)
+         .and_then(|()| std::fs::write(&file, b""))
+         .map_err(|e| RpcError::internal(format!("cannot note the exec: {e}")))?;
+-    let mut cmd = tokio::process::Command::new(&argv[0]);
++    let mut cmd = crate::platform::process::Command::new(&argv[0]);
+     #[cfg(windows)]
+     if crate::platform::is_shell_line(&argv) {
+         cmd.args(&argv[1..4]).raw_arg(format!("\"{}\"", argv[4]));
+@@ -276,7 +276,7 @@ async fn capture(
+ 
+ /// Writes `input` to its stdin, then closes it; gives up once everything was
+ /// ended (or it stopped reading).
+-async fn feed(stdin: Option<tokio::process::ChildStdin>, input: Vec<u8>, mut ended: watch::Receiver<bool>) {
++async fn feed(stdin: Option<crate::platform::process::ChildStdin>, input: Vec<u8>, mut ended: watch::Receiver<bool>) {
+     let Some(mut stdin) = stdin else { return };
+     tokio::select! {
+         _ = tokio::io::AsyncWriteExt::write_all(&mut stdin, &input) => {}
+@@ -287,7 +287,7 @@ async fn feed(stdin: Option<tokio::process::ChildStdin>, input: Vec<u8>, mut end
+ /// Everything one exec started: its group or job, its token, and its slot
+ /// (none once its ending has started).
+ struct Tree {
+-    child: Option<tokio::process::Child>,
++    child: Option<crate::platform::process::Child>,
+     group: crate::platform::ExecGroup,
+     token: String,
+     file: PathBuf,
+@@ -295,13 +295,13 @@ struct Tree {
+ }
+ 
+ impl Tree {
+-    fn child(&mut self) -> &mut tokio::process::Child {
++    fn child(&mut self) -> &mut crate::platform::process::Child {
+         self.child.as_mut().expect("its child until dropped")
+     }
+ 
+     /// Ends it all, once; the slot goes when that is done. `child`, when
+     /// given, is reaped only after that (its group id stays its own).
+-    fn ender(&mut self, child: Option<tokio::process::Child>) -> Option<impl FnOnce() + Send + 'static> {
++    fn ender(&mut self, child: Option<crate::platform::process::Child>) -> Option<impl FnOnce() + Send + 'static> {
+         let slot = self.slot.take()?;
+         let (group, token, file) = (self.group.clone(), self.token.clone(), self.file.clone());
+         Some(move || {
+diff --git a/crates/herdr-core/src/foreground.rs b/crates/herdr-core/src/foreground.rs
+index adbfa46..a93c820 100644
+--- a/crates/herdr-core/src/foreground.rs
++++ b/crates/herdr-core/src/foreground.rs
+@@ -92,6 +92,17 @@ pub fn about(pid: i32) -> Option<Foreground> {
+     Some(Foreground { pid, name, argv, cwd })
+ }
+ 
++/// The page's programs have no process to read.
++#[cfg(target_family = "wasm")]
++pub fn about(_pid: i32) -> Option<Foreground> {
++    None
++}
++
++#[cfg(target_family = "wasm")]
++pub(crate) fn process_cwd(_pid: i32) -> Option<String> {
++    None
++}
++
+ #[cfg(target_os = "macos")]
+ pub fn about(pid: i32) -> Option<Foreground> {
+     let mut name = [0u8; 256];
+diff --git a/crates/herdr-core/src/home_wasm.rs b/crates/herdr-core/src/home_wasm.rs
+new file mode 100644
+index 0000000..e9ddef4
+--- /dev/null
++++ b/crates/herdr-core/src/home_wasm.rs
+@@ -0,0 +1,164 @@
++//! Home is off on WebAssembly (no iroh, no UDP in the page): the names the
++//! rest of the core uses, with no Home ever running. `Home` and `Peer` have
++//! no values, so every method on them is unreachable.
++
++use crate::rpc::RpcError;
++use crate::runtime::Core;
++use serde_json::Value;
++use std::io;
++use std::sync::Arc;
++
++pub(crate) const FEATURE: &str = "home";
++
++fn off() -> io::Error {
++    io::Error::new(io::ErrorKind::Unsupported, "Home is not available here")
++}
++
++#[derive(clap::Subcommand)]
++pub enum HomeCmd {
++    Invite(InviteArgs),
++    Rm { member: String },
++}
++
++#[derive(clap::Args)]
++pub struct InviteArgs {}
++
++impl InviteArgs {
++    pub(crate) fn is_restricted(&self) -> bool {
++        false
++    }
++}
++
++#[derive(clap::Args)]
++pub struct Join {
++    target: Option<String>,
++}
++
++pub fn run(_cmd: HomeCmd) -> Result<Value, RpcError> {
++    Err(RpcError::new("unavailable", off().to_string(), ""))
++}
++
++pub fn join(_paths: &crate::paths::Paths, _args: Join) -> io::Result<Value> {
++    Err(off())
++}
++
++pub(crate) fn restart_with(_exe: &std::path::Path) -> io::Result<()> {
++    Err(off())
++}
++
++pub(crate) fn running_version() -> Option<String> {
++    None
++}
++
++pub(crate) fn was_removed(_err: &io::Error) -> bool {
++    false
++}
++
++pub(crate) fn invite_secret(_payload: &str) -> Option<String> {
++    None
++}
++
++pub(crate) fn is_target(target: &str) -> bool {
++    target.starts_with("home:")
++}
++
++pub(crate) fn colliding_ssh_machine(_core: &Core, _id: &str) -> Option<String> {
++    None
++}
++
++pub(crate) fn identity_available(_core: &Core, _identity: &crate::api::CoreInfo) -> bool {
++    true
++}
++
++pub(crate) fn reload(_core: &Arc<Core>) -> io::Result<()> {
++    Ok(())
++}
++
++pub(crate) fn status(_core: &Core) -> Result<crate::api::HomeStatusResult, RpcError> {
++    Err(RpcError::new("unavailable", off().to_string(), ""))
++}
++
++pub(crate) async fn leave(_core: &Core) -> Result<crate::api::HomeLeaveResult, RpcError> {
++    Err(RpcError::new("unavailable", off().to_string(), ""))
++}
++
++#[derive(Default)]
++pub(crate) struct Enrollment;
++
++pub(crate) enum Home {}
++
++impl Home {
++    pub fn id(&self) -> iroh::EndpointId {
++        match *self {}
++    }
++
++    pub fn has_core(&self, _id: &str) -> bool {
++        match *self {}
++    }
++
++    pub fn sync_machines(&self, _core: &Core) {
++        match *self {}
++    }
++
++    pub fn block(&self, _core: &Core, _member: &str, _off: bool) -> Result<crate::api::HomeBlockResult, RpcError> {
++        match *self {}
++    }
++
++    pub fn shadowed_name(&self, _id: &str) -> Option<String> {
++        match *self {}
++    }
++
++    pub async fn dial(
++        &self,
++        _core: &Arc<Core>,
++        _m: &crate::machines::Machine,
++        _hello: Value,
++    ) -> Result<crate::machines::Dialed, RpcError> {
++        match *self {}
++    }
++
++    pub async fn wait_for_peer_link(&self, _target: &str) {
++        match *self {}
++    }
++}
++
++#[derive(Clone)]
++pub(crate) enum Peer {}
++
++impl Peer {
++    pub fn is_ended(&self) -> bool {
++        match *self {}
++    }
++
++    pub fn trusted(&self) -> bool {
++        match *self {}
++    }
++
++    pub fn while_trusted<T>(&self, _f: impl FnOnce() -> T) -> Option<T> {
++        match *self {}
++    }
++
++    pub fn remote_outbound_off(&self) -> bool {
++        match *self {}
++    }
++
++    pub fn grant_key(&self) -> String {
++        match *self {}
++    }
++
++    pub fn finish(&self) {
++        match *self {}
++    }
++
++    pub fn closed(&self) -> impl Future<Output = ()> + use<> {
++        let never: Option<()> = match *self {};
++        async move { never.unwrap_or(()) }
++    }
++}
++
++pub(crate) async fn peer_closed(peer: Option<&Peer>) {
++    match peer {
++        Some(peer) => peer.closed().await,
++        None => std::future::pending().await,
++    }
++}
+diff --git a/crates/herdr-core/src/lib.rs b/crates/herdr-core/src/lib.rs
+index 13f0271..8b5fe51 100644
+--- a/crates/herdr-core/src/lib.rs
++++ b/crates/herdr-core/src/lib.rs
+@@ -1,3 +1,8 @@
++#[cfg(target_family = "wasm")]
++extern crate iroh_wasm as iroh;
++#[cfg(target_family = "wasm")]
++extern crate qrcode_wasm as qrcode;
++
+ pub mod addr;
+ pub mod api;
+ pub mod attach;
+@@ -10,6 +15,7 @@ pub mod files;
+ pub mod foreground;
+ pub mod holder;
+ pub mod holder_proto;
++#[cfg_attr(target_family = "wasm", path = "home_wasm.rs")]
+ pub mod home;
+ pub mod input;
+ mod kept;
+diff --git a/crates/herdr-core/src/machines.rs b/crates/herdr-core/src/machines.rs
+index ad763a6..4148143 100644
+--- a/crates/herdr-core/src/machines.rs
++++ b/crates/herdr-core/src/machines.rs
+@@ -268,7 +268,7 @@ fn pipe(
+     to: Reach,
+     session: Option<&str>,
+     windows: bool,
+-) -> Result<tokio::process::Command, RpcError> {
++) -> Result<crate::platform::process::Command, RpcError> {
+     let remote = if windows {
+         let session = session.map(|s| format!(" --session {s}")).unwrap_or_default();
+         format!(
+@@ -281,7 +281,7 @@ fn pipe(
+         )
+     };
+     let options = ["BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=15", "ServerAliveCountMax=4"];
+-    let mut cmd = tokio::process::Command::from(to.command(paths, &options, &remote)?);
++    let mut cmd = crate::platform::process::Command::from(to.command(paths, &options, &remote)?);
+     cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+     cmd.kill_on_drop(true);
+     Ok(cmd)
+@@ -309,11 +309,11 @@ fn wants_login(err: &str) -> bool {
+ 
+ /// An open pipe to the core there, past its hello.
+ pub struct Dialed {
+-    pub child: Option<tokio::process::Child>,
++    pub child: Option<crate::platform::process::Child>,
+     pub stdin: Box<dyn tokio::io::AsyncWrite + Send + Unpin>,
+     /// Framed from here on (when dialed framed); may hold bytes already read.
+     pub stdout: BufReader<Reader>,
+-    pub stderr: Option<tokio::process::ChildStderr>,
++    pub stderr: Option<crate::platform::process::ChildStderr>,
+     pub hello: Value,
+     pub(crate) home: Option<crate::home::Peer>,
+ }
+diff --git a/crates/herdr-core/src/platform/mod.rs b/crates/herdr-core/src/platform/mod.rs
+index 48db936..e3c22ca 100644
+--- a/crates/herdr-core/src/platform/mod.rs
++++ b/crates/herdr-core/src/platform/mod.rs
+@@ -21,6 +21,12 @@ pub(crate) use unix_resume::*;
+ mod windows_resume;
+ #[cfg(windows)]
+ pub(crate) use windows_resume::*;
++#[cfg(target_family = "wasm")]
++mod wasm;
++#[cfg(target_family = "wasm")]
++pub use wasm::*;
++#[cfg(not(target_family = "wasm"))]
++pub use tokio::process;
+ 
+ pub(crate) struct ResumeProcess {
+     pub identity: crate::resume::Identity,
+@@ -70,6 +76,8 @@ pub(crate) fn address_family_unavailable(err: &std::io::Error) -> bool {
+     const ADDRESS_FAMILY_UNAVAILABLE: i32 = libc::EAFNOSUPPORT;
+     #[cfg(windows)]
+     const ADDRESS_FAMILY_UNAVAILABLE: i32 = 10047; // WSAEAFNOSUPPORT
++    #[cfg(target_family = "wasm")]
++    const ADDRESS_FAMILY_UNAVAILABLE: i32 = 5; // WASI EAFNOSUPPORT
+     err.raw_os_error() == Some(ADDRESS_FAMILY_UNAVAILABLE)
+ }
+ 
+@@ -116,14 +124,14 @@ const CORE_INPUTS: &[&str] = &[
+ pub(crate) fn capturing_login() -> bool {
+     #[cfg(unix)]
+     return std::env::var_os(LOGIN_CAPTURE).is_some();
+-    #[cfg(windows)]
++    #[cfg(not(unix))]
+     false
+ }
+ 
+ pub(crate) fn dump_login_environment() -> Option<i32> {
+     #[cfg(unix)]
+     return unix_login::maybe_dump();
+-    #[cfg(windows)]
++    #[cfg(not(unix))]
+     None
+ }
+ 
+diff --git a/crates/herdr-core/src/platform/wasm.rs b/crates/herdr-core/src/platform/wasm.rs
+new file mode 100644
+index 0000000..7440f39
+--- /dev/null
++++ b/crates/herdr-core/src/platform/wasm.rs
+@@ -0,0 +1,810 @@
++//! WebAssembly (wasm32-wasip1-threads) in a web page: the page is the host.
++//! It gives the terminals (a pty is a host stream plus resize and signals),
++//! the connections (the core's socket, holders, lines to machines) and the
++//! programs a line or `machine.exec` starts. Files, clocks and the
++//! environment come through WASI. What the host must provide is `host`.
++
++use std::fs::File;
++use std::io::{self, Read, Write};
++use std::path::{Path, PathBuf};
++
++// --- The host --------------------------------------------------------------
++
++/// What the page implements, imported from module `hc_host`. Streams are host
++/// handles; calls that can wait (`read`, `accept`, `wait`) block the calling
++/// thread, which the page does with `Atomics.wait` in a worker.
++mod host {
++    #[link(wasm_import_module = "hc_host")]
++    unsafe extern "C" {
++        /// Reads into `buf`; 0 at the end, negative an errno.
++        pub fn read(handle: i32, buf: *mut u8, len: usize) -> isize;
++        pub fn write(handle: i32, buf: *const u8, len: usize) -> isize;
++        /// A second handle on the same stream.
++        pub fn dup(handle: i32) -> i32;
++        /// `how`: 0 read, 1 write, 2 both.
++        pub fn shutdown(handle: i32, how: i32) -> i32;
++        pub fn close(handle: i32);
++        /// Listens at `path` (the core's socket, a holder's): a listener handle.
++        pub fn listen(path: *const u8, len: usize) -> i32;
++        pub fn accept(listener: i32) -> i32;
++        pub fn connect(path: *const u8, len: usize) -> i32;
++        /// Starts a program from a JSON spec (`argv`, `env`, `cwd`, and `cols`
++        /// and `rows` for a pty, or `stdio` for pipes). Writes up to three
++        /// handles (pty, or stdin, stdout, stderr) and returns its pid, or a
++        /// negative errno.
++        pub fn spawn(spec: *const u8, len: usize, handles: *mut i32) -> i32;
++        pub fn resize(pty: i32, cols: u16, rows: u16);
++        /// Signals a program (its whole tree: the host has no process groups).
++        pub fn signal(pid: i32, signal: i32) -> i32;
++        /// The pty's foreground program: its pid, or 0.
++        pub fn foreground(pty: i32) -> i32;
++        /// Waits for a program to end: `code << 8 | signal`, negative an errno.
++        pub fn wait(pid: i32, block: i32) -> i32;
++        pub fn random(buf: *mut u8, len: usize);
++        /// This computer's name, into `buf`: its length.
++        pub fn hostname(buf: *mut u8, len: usize) -> usize;
++    }
++}
++
++fn check(result: isize) -> io::Result<usize> {
++    if result < 0 { Err(io::Error::from_raw_os_error(-result as i32)) } else { Ok(result as usize) }
++}
++
++fn path_call(path: &Path, f: unsafe extern "C" fn(*const u8, usize) -> i32) -> io::Result<i32> {
++    let bytes = path.to_str().ok_or(io::ErrorKind::InvalidInput)?.as_bytes();
++    check(unsafe { f(bytes.as_ptr(), bytes.len()) } as isize).map(|h| h as i32)
++}
++
++pub fn check_via(_target: &str) -> io::Result<()> {
++    Ok(())
++}
++
++pub fn via_add_hint(target: &str) -> String {
++    format!("hc machine add --via '{}' --name <name>", target.replace('\'', r"'\''"))
++}
++
++/// The host decides what a via command means (in the app: a line over its SSH).
++pub fn via_command(target: &str, line: &str) -> io::Result<std::process::Command> {
++    let mut cmd = std::process::Command::new("sh");
++    cmd.arg("-c").arg(format!("{target} \"$1\"")).arg("sh").arg(line);
++    Ok(cmd)
++}
++
++// --- Connections -----------------------------------------------------------
++
++/// A host stream (blocking).
++pub struct Stream(i32);
++
++impl Stream {
++    pub fn try_clone(&self) -> io::Result<Stream> {
++        check(unsafe { host::dup(self.0) } as isize).map(|h| Stream(h as i32))
++    }
++
++    pub fn shutdown(&self, how: std::net::Shutdown) -> io::Result<()> {
++        let how = match how {
++            std::net::Shutdown::Read => 0,
++            std::net::Shutdown::Write => 1,
++            std::net::Shutdown::Both => 2,
++        };
++        check(unsafe { host::shutdown(self.0, how) } as isize).map(drop)
++    }
++
++    pub fn set_read_timeout(&self, _timeout: Option<std::time::Duration>) -> io::Result<()> {
++        Ok(())
++    }
++
++    pub fn set_write_timeout(&self, _timeout: Option<std::time::Duration>) -> io::Result<()> {
++        Ok(())
++    }
++
++    pub fn set_nonblocking(&self, _nonblocking: bool) -> io::Result<()> {
++        Ok(())
++    }
++}
++
++impl Read for Stream {
++    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
++        check(unsafe { host::read(self.0, buf.as_mut_ptr(), buf.len()) })
++    }
++}
++
++impl Read for &Stream {
++    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
++        check(unsafe { host::read(self.0, buf.as_mut_ptr(), buf.len()) })
++    }
++}
++
++impl Write for Stream {
++    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
++        check(unsafe { host::write(self.0, buf.as_ptr(), buf.len()) })
++    }
++
++    fn flush(&mut self) -> io::Result<()> {
++        Ok(())
++    }
++}
++
++impl Write for &Stream {
++    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
++        check(unsafe { host::write(self.0, buf.as_ptr(), buf.len()) })
++    }
++
++    fn flush(&mut self) -> io::Result<()> {
++        Ok(())
++    }
++}
++
++impl Drop for Stream {
++    fn drop(&mut self) {
++        unsafe { host::close(self.0) };
++    }
++}
++
++pub struct Listener(i32);
++
++impl Listener {
++    pub fn accept(&self) -> io::Result<(Stream, ())> {
++        check(unsafe { host::accept(self.0) } as isize).map(|h| (Stream(h as i32), ()))
++    }
++
++    pub fn incoming(&self) -> impl Iterator<Item = io::Result<Stream>> + '_ {
++        std::iter::from_fn(move || Some(self.accept().map(|(s, ())| s)))
++    }
++
++    pub fn set_nonblocking(&self, _nonblocking: bool) -> io::Result<()> {
++        Ok(())
++    }
++}
++
++impl Drop for Listener {
++    fn drop(&mut self) {
++        unsafe { host::close(self.0) };
++    }
++}
++
++pub fn can_replace(_path: &Path) -> bool {
++    false
++}
++
++pub fn connect(path: &Path) -> io::Result<Stream> {
++    path_call(path, host::connect).map(Stream)
++}
++
++pub fn may_autostart(_explicit: bool) -> Result<(), crate::rpc::RpcError> {
++    Ok(())
++}
++
++pub fn status_may_start_core() -> bool {
++    false
++}
++
++pub fn connect_error(_error: &io::Error, _existing_only: bool) -> Option<crate::rpc::RpcError> {
++    None
++}
++
++pub fn merge_env(
++    env: &mut std::collections::BTreeMap<String, String>,
++    extra: std::collections::BTreeMap<String, String>,
++) {
++    env.extend(extra);
++}
++
++pub fn listen(path: &Path) -> io::Result<Listener> {
++    path_call(path, host::listen).map(Listener)
++}
++
++/// A host stream as tokio sees it: a thread does the blocking side.
++pub struct AsyncRead(tokio::io::ReadHalf<tokio::io::SimplexStream>);
++pub struct AsyncWrite(tokio::io::WriteHalf<tokio::io::SimplexStream>);
++
++impl tokio::io::AsyncRead for AsyncRead {
++    fn poll_read(
++        mut self: std::pin::Pin<&mut Self>,
++        cx: &mut std::task::Context<'_>,
++        buf: &mut tokio::io::ReadBuf<'_>,
++    ) -> std::task::Poll<io::Result<()>> {
++        std::pin::Pin::new(&mut self.0).poll_read(cx, buf)
++    }
++}
++
++impl tokio::io::AsyncWrite for AsyncWrite {
++    fn poll_write(
++        mut self: std::pin::Pin<&mut Self>,
++        cx: &mut std::task::Context<'_>,
++        buf: &[u8],
++    ) -> std::task::Poll<io::Result<usize>> {
++        std::pin::Pin::new(&mut self.0).poll_write(cx, buf)
++    }
++
++    fn poll_flush(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<io::Result<()>> {
++        std::pin::Pin::new(&mut self.0).poll_flush(cx)
++    }
++
++    fn poll_shutdown(
++        mut self: std::pin::Pin<&mut Self>,
++        cx: &mut std::task::Context<'_>,
++    ) -> std::task::Poll<io::Result<()>> {
++        std::pin::Pin::new(&mut self.0).poll_shutdown(cx)
++    }
++}
++
++/// Two threads copy between the host stream and tokio's pipes.
++pub(crate) fn split(stream: Stream) -> io::Result<(AsyncRead, AsyncWrite)> {
++    const PIPE: usize = 64 << 10;
++    let (from_host, to_core) = tokio::io::simplex(PIPE);
++    let (from_core, to_host) = tokio::io::simplex(PIPE);
++    let mut reader = stream.try_clone()?;
++    let mut writer = stream;
++    let handle = tokio::runtime::Handle::current();
++    let pump_in = handle.clone();
++    std::thread::spawn(move || {
++        let mut to_core = to_core;
++        let mut buf = vec![0u8; PIPE];
++        while let Ok(n @ 1..) = reader.read(&mut buf) {
++            if pump_in.block_on(tokio::io::AsyncWriteExt::write_all(&mut to_core, &buf[..n])).is_err() {
++                break;
++            }
++        }
++        let _ = pump_in.block_on(tokio::io::AsyncWriteExt::shutdown(&mut to_core));
++    });
++    std::thread::spawn(move || {
++        let mut from_core = from_core;
++        let mut buf = vec![0u8; PIPE];
++        while let Ok(n @ 1..) = handle.block_on(tokio::io::AsyncReadExt::read(&mut from_core, &mut buf)) {
++            if writer.write_all(&buf[..n]).is_err() {
++                break;
++            }
++        }
++        let _ = writer.shutdown(std::net::Shutdown::Write);
++    });
++    Ok((AsyncRead(from_host), AsyncWrite(to_host)))
++}
++
++/// The host closes a stream as a whole: a read EOF is the caller gone.
++pub async fn reply_closed(_read: &AsyncRead) {}
++
++/// The core's socket for clients: the page connects each client here.
++pub struct AsyncListener(std::sync::Arc<Listener>);
++
++impl AsyncListener {
++    pub fn bind(path: &Path) -> io::Result<Listener> {
++        listen(path)
++    }
++
++    pub fn serve(bound: Listener) -> io::Result<AsyncListener> {
++        Ok(AsyncListener(std::sync::Arc::new(bound)))
++    }
++
++    pub async fn accept(&mut self) -> io::Result<(AsyncRead, AsyncWrite)> {
++        let listener = self.0.clone();
++        let stream = tokio::task::spawn_blocking(move || listener.accept().map(|(s, ())| s))
++            .await
++            .map_err(io::Error::other)??;
++        split(stream)
++    }
++}
++
++pub fn remove_endpoint(_path: &Path) {}
++
++// --- Files -----------------------------------------------------------------
++
++pub fn data_dirs() -> (PathBuf, PathBuf) {
++    let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
++    (home.join(".local/state"), home.join(".config"))
++}
++
++pub const MAX_SOCKET_PATH: usize = 107;
++
++pub fn endpoints(state: &Path) -> (PathBuf, String) {
++    (state.to_path_buf(), String::new())
++}
++
++pub fn private_dir(path: &Path) -> io::Result<()> {
++    std::fs::create_dir_all(path)
++}
++
++pub fn private_file(path: &Path) -> io::Result<File> {
++    std::fs::OpenOptions::new().write(true).create_new(true).open(path)
++}
++
++pub(crate) fn open_state_temp(path: &Path) -> io::Result<File> {
++    std::fs::File::create(path)
++}
++
++pub(crate) fn open_secret_temp(path: &Path) -> io::Result<File> {
++    open_state_temp(path)
++}
++
++pub fn is_link(metadata: &std::fs::Metadata) -> bool {
++    metadata.file_type().is_symlink()
++}
++
++/// One page, one writer: no other process can race the check.
++pub fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
++    if to.exists() {
++        return Err(io::ErrorKind::AlreadyExists.into());
++    }
++    std::fs::rename(from, to)
++}
++
++pub fn try_lock(_file: &File) -> bool {
++    true
++}
++
++pub fn make_executable(_path: &Path) -> io::Result<()> {
++    Ok(())
++}
++
++pub fn file_identity(m: &std::fs::Metadata) -> String {
++    let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
++    format!("{}:{}", modified.map_or(0, |d| d.as_nanos()), m.len())
++}
++
++// --- Processes -------------------------------------------------------------
++
++/// No detached processes: the core never starts a second one of itself here.
++pub fn spawn_detached(_cmd: std::process::Command, _log: std::fs::File, _clean: bool) -> io::Result<()> {
++    Err(io::ErrorKind::Unsupported.into())
++}
++
++pub fn swap_in(_from: &Path, _dest: &Path, _works: impl Fn(&Path) -> bool) -> io::Result<()> {
++    Err(io::ErrorKind::Unsupported.into())
++}
++
++pub fn process_exe(_pid: u32) -> Option<PathBuf> {
++    None
++}
++
++pub fn default_install_candidates() -> Vec<PathBuf> {
++    Vec::new()
++}
++
++pub fn parent_pid() -> u32 {
++    0
++}
++
++pub fn exit_signal(status: &process::ExitStatus) -> Option<i32> {
++    status.signal()
++}
++
++pub fn own_shell() -> Vec<String> {
++    vec![std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "sh".into())]
++}
++
++pub fn drop_unreachable_displays(_env: &mut std::collections::BTreeMap<String, String>) {}
++
++pub fn shell_line(line: &str) -> Vec<String> {
++    vec!["sh".into(), "-c".into(), line.into()]
++}
++
++fn spec(cmd: &std::process::Command, extra: serde_json::Value) -> Vec<u8> {
++    let text = |s: &std::ffi::OsStr| s.to_string_lossy().into_owned();
++    let mut spec = serde_json::json!({
++        "argv": std::iter::once(cmd.get_program()).chain(cmd.get_args()).map(text).collect::<Vec<_>>(),
++        "env": cmd.get_envs().filter_map(|(k, v)| Some((text(k), text(v?)))).collect::<std::collections::BTreeMap<_, _>>(),
++        "cwd": cmd.get_current_dir().map(|d| d.to_string_lossy().into_owned()),
++    });
++    if let (Some(spec), serde_json::Value::Object(extra)) = (spec.as_object_mut(), extra) {
++        spec.extend(extra);
++    }
++    serde_json::to_vec(&spec).expect("a spec is JSON")
++}
++
++fn host_spawn(spec: &[u8]) -> io::Result<(i32, [i32; 3])> {
++    let mut handles = [-1; 3];
++    let pid = check(unsafe { host::spawn(spec.as_ptr(), spec.len(), handles.as_mut_ptr()) } as isize)?;
++    Ok((pid as i32, handles))
++}
++
++fn host_wait(pid: i32, block: bool) -> io::Result<Option<(Option<i32>, Option<i32>)>> {
++    let status = check(unsafe { host::wait(pid, block as i32) } as isize)?;
++    if status == 0xffff {
++        return Ok(None);
++    }
++    let signal = (status & 0xff) as i32;
++    Ok(Some(if signal == 0 { (Some((status >> 8) as i32), None) } else { (None, Some(signal)) }))
++}
++
++/// tokio::process's surface that herdr-core uses, over the host.
++pub mod process {
++    use super::*;
++
++    pub use std::process::Stdio;
++
++    pub struct Command {
++        cmd: std::process::Command,
++        piped: [bool; 3],
++        kill_on_drop: bool,
++    }
++
++    impl From<std::process::Command> for Command {
++        fn from(cmd: std::process::Command) -> Command {
++            Command { cmd, piped: [false; 3], kill_on_drop: false }
++        }
++    }
++
++    impl Command {
++        pub fn new(program: impl AsRef<std::ffi::OsStr>) -> Command {
++            std::process::Command::new(program).into()
++        }
++
++        pub fn arg(&mut self, arg: impl AsRef<std::ffi::OsStr>) -> &mut Command {
++            self.cmd.arg(arg);
++            self
++        }
++
++        pub fn args<I: IntoIterator<Item = S>, S: AsRef<std::ffi::OsStr>>(&mut self, args: I) -> &mut Command {
++            self.cmd.args(args);
++            self
++        }
++
++        pub fn env(&mut self, k: impl AsRef<std::ffi::OsStr>, v: impl AsRef<std::ffi::OsStr>) -> &mut Command {
++            self.cmd.env(k, v);
++            self
++        }
++
++        pub fn envs<I, K, V>(&mut self, vars: I) -> &mut Command
++        where
++            I: IntoIterator<Item = (K, V)>,
++            K: AsRef<std::ffi::OsStr>,
++            V: AsRef<std::ffi::OsStr>,
++        {
++            self.cmd.envs(vars);
++            self
++        }
++
++        pub fn env_clear(&mut self) -> &mut Command {
++            self.cmd.env_clear();
++            self
++        }
++
++        pub fn env_remove(&mut self, k: impl AsRef<std::ffi::OsStr>) -> &mut Command {
++            self.cmd.env_remove(k);
++            self
++        }
++
++        pub fn current_dir(&mut self, dir: impl AsRef<Path>) -> &mut Command {
++            self.cmd.current_dir(dir);
++            self
++        }
++
++        // The host pipes every stream; whether one is read is the core's affair.
++        pub fn stdin(&mut self, _cfg: Stdio) -> &mut Command {
++            self.piped[0] = true;
++            self
++        }
++
++        pub fn stdout(&mut self, _cfg: Stdio) -> &mut Command {
++            self.piped[1] = true;
++            self
++        }
++
++        pub fn stderr(&mut self, _cfg: Stdio) -> &mut Command {
++            self.piped[2] = true;
++            self
++        }
++
++        pub fn kill_on_drop(&mut self, kill: bool) -> &mut Command {
++            self.kill_on_drop = kill;
++            self
++        }
++
++        pub fn as_std(&self) -> &std::process::Command {
++            &self.cmd
++        }
++
++        pub fn spawn(&mut self) -> io::Result<Child> {
++            let (pid, [stdin, stdout, stderr]) =
++                host_spawn(&spec(&self.cmd, serde_json::json!({ "stdio": self.piped })))?;
++            let pipe = |h: i32| (h >= 0).then(|| split(Stream(h)));
++            let stdin = pipe(stdin).transpose()?.map(|(_, w)| ChildStdin(w));
++            let stdout = pipe(stdout).transpose()?.map(|(r, _)| ChildStdout(r));
++            let stderr = pipe(stderr).transpose()?.map(|(r, _)| ChildStderr(r));
++            Ok(Child { pid: Some(pid), stdin, stdout, stderr, kill_on_drop: self.kill_on_drop })
++        }
++    }
++
++    pub struct Child {
++        pid: Option<i32>,
++        pub stdin: Option<ChildStdin>,
++        pub stdout: Option<ChildStdout>,
++        pub stderr: Option<ChildStderr>,
++        kill_on_drop: bool,
++    }
++
++    #[derive(Clone, Copy)]
++    pub struct ExitStatus(Option<i32>, Option<i32>);
++
++    impl ExitStatus {
++        pub fn code(&self) -> Option<i32> {
++            self.0
++        }
++
++        pub fn success(&self) -> bool {
++            self.0 == Some(0)
++        }
++
++        pub fn signal(&self) -> Option<i32> {
++            self.1
++        }
++    }
++
++    impl Child {
++        pub fn id(&self) -> Option<u32> {
++            self.pid.map(|p| p as u32)
++        }
++
++        pub fn start_kill(&mut self) -> io::Result<()> {
++            let pid = self.pid.ok_or(io::ErrorKind::InvalidInput)?;
++            check(unsafe { host::signal(pid, crate::platform::signal::KILL) } as isize).map(drop)
++        }
++
++        pub async fn kill(&mut self) -> io::Result<()> {
++            self.start_kill()?;
++            self.wait().await.map(drop)
++        }
++
++        pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
++            let Some(pid) = self.pid else { return Ok(None) };
++            Ok(host_wait(pid, false)?.map(|(c, s)| ExitStatus(c, s)))
++        }
++
++        pub async fn wait(&mut self) -> io::Result<ExitStatus> {
++            let pid = self.pid.ok_or(io::ErrorKind::InvalidInput)?;
++            let (code, signal) = tokio::task::spawn_blocking(move || host_wait(pid, true))
++                .await
++                .map_err(io::Error::other)??
++                .unwrap_or((None, None));
++            self.pid = None;
++            Ok(ExitStatus(code, signal))
++        }
++    }
++
++    impl Drop for Child {
++        fn drop(&mut self) {
++            if self.kill_on_drop {
++                let _ = self.start_kill();
++            }
++        }
++    }
++
++    macro_rules! reader {
++        ($name:ident) => {
++            pub struct $name(AsyncRead);
++            impl tokio::io::AsyncRead for $name {
++                fn poll_read(
++                    mut self: std::pin::Pin<&mut Self>,
++                    cx: &mut std::task::Context<'_>,
++                    buf: &mut tokio::io::ReadBuf<'_>,
++                ) -> std::task::Poll<io::Result<()>> {
++                    std::pin::Pin::new(&mut self.0).poll_read(cx, buf)
++                }
++            }
++        };
++    }
++    reader!(ChildStdout);
++    reader!(ChildStderr);
++
++    pub struct ChildStdin(AsyncWrite);
++
++    impl tokio::io::AsyncWrite for ChildStdin {
++        fn poll_write(
++            mut self: std::pin::Pin<&mut Self>,
++            cx: &mut std::task::Context<'_>,
++            buf: &[u8],
++        ) -> std::task::Poll<io::Result<usize>> {
++            std::pin::Pin::new(&mut self.0).poll_write(cx, buf)
++        }
++
++        fn poll_flush(
++            mut self: std::pin::Pin<&mut Self>,
++            cx: &mut std::task::Context<'_>,
++        ) -> std::task::Poll<io::Result<()>> {
++            std::pin::Pin::new(&mut self.0).poll_flush(cx)
++        }
++
++        fn poll_shutdown(
++            mut self: std::pin::Pin<&mut Self>,
++            cx: &mut std::task::Context<'_>,
++        ) -> std::task::Poll<io::Result<()>> {
++            std::pin::Pin::new(&mut self.0).poll_shutdown(cx)
++        }
++    }
++}
++
++pub async fn exited(child: &mut process::Child) {
++    let Some(pid) = child.id() else { return };
++    let _ = tokio::task::spawn_blocking(move || host_wait(pid as i32, true)).await;
++}
++
++pub fn exec_group(_cmd: &mut process::Command) {}
++
++/// The host signals a program's whole tree.
++#[derive(Clone)]
++pub struct ExecGroup(i32);
++
++impl ExecGroup {
++    pub fn new(child: &process::Child) -> io::Result<ExecGroup> {
++        Ok(ExecGroup(child.id().map_or(0, |pid| pid as i32)))
++    }
++
++    pub fn end(&self) {
++        unsafe { host::signal(self.0, crate::platform::signal::TERM) };
++    }
++
++    pub fn kill(&self) {
++        unsafe { host::signal(self.0, crate::platform::signal::KILL) };
++    }
++}
++
++pub fn random_bytes(bytes: &mut [u8]) {
++    unsafe { host::random(bytes.as_mut_ptr(), bytes.len()) };
++}
++
++/// The page ends the core by stopping it (`server.stop`), never by a signal.
++pub async fn termination() {
++    std::future::pending().await
++}
++
++pub fn hostname() -> String {
++    let mut buf = [0u8; 256];
++    let n = unsafe { host::hostname(buf.as_mut_ptr(), buf.len()) }.min(buf.len());
++    String::from_utf8_lossy(&buf[..n]).into_owned()
++}
++
++pub fn machine_id() -> Option<String> {
++    None
++}
++
++pub fn boot_id() -> io::Result<Option<String>> {
++    Ok(None)
++}
++
++// --- Terminals -------------------------------------------------------------
++
++/// A host terminal: the page runs the program (in the app: its shell) and
++/// gives one stream for its screen's bytes and its input.
++pub struct Pty(i32);
++
++pub type PtyIo = Stream;
++
++/// A program the host started.
++pub struct Process(i32);
++
++impl Process {
++    pub fn id(&self) -> u32 {
++        self.0 as u32
++    }
++
++    pub fn kill(&mut self) -> io::Result<()> {
++        check(unsafe { host::signal(self.0, crate::platform::signal::KILL) } as isize).map(drop)
++    }
++
++    pub fn try_wait(&mut self) -> io::Result<Option<(Option<i32>, Option<i32>)>> {
++        host_wait(self.0, false)
++    }
++}
++
++pub fn spawn_pty(
++    argv: &[String],
++    env: &std::collections::BTreeMap<String, String>,
++    cwd: &str,
++    cols: u16,
++    rows: u16,
++) -> io::Result<(Pty, Process)> {
++    let program = argv.first().ok_or_else(|| io::Error::other("empty argv"))?;
++    let mut cmd = std::process::Command::new(program);
++    cmd.args(&argv[1..]).env_clear().envs(env).current_dir(cwd);
++    let (pid, [pty, ..]) = host_spawn(&spec(&cmd, serde_json::json!({ "cols": cols, "rows": rows })))?;
++    Ok((Pty(pty), Process(pid)))
++}
++
++impl Pty {
++    pub fn reader(&self) -> io::Result<PtyIo> {
++        check(unsafe { host::dup(self.0) } as isize).map(|h| Stream(h as i32))
++    }
++
++    pub fn writer(&self) -> io::Result<PtyIo> {
++        self.reader()
++    }
++
++    pub fn resize(&self, cols: u16, rows: u16) {
++        unsafe { host::resize(self.0, cols, rows) };
++    }
++
++    pub fn foreground(&self) -> i32 {
++        unsafe { host::foreground(self.0) }
++    }
++
++    pub fn signal(&self, pid: u32, signal: i32) {
++        unsafe { host::signal(pid as i32, signal) };
++    }
++
++    pub fn hang_up(&self, pid: u32, _still_open: bool) {
++        unsafe { host::signal(pid as i32, crate::platform::signal::HUP) };
++    }
++}
++
++impl Drop for Pty {
++    fn drop(&mut self) {
++        unsafe { host::close(self.0) };
++    }
++}
++
++pub fn wait(child: &mut Process) -> io::Result<(Option<i32>, Option<i32>)> {
++    Ok(host_wait(child.0, true)?.unwrap_or((None, None)))
++}
++
++// --- Resume (Unix's `unix_resume.rs`): no shells resume in the page ----------
++
++pub(crate) fn resume_user() -> Option<String> {
++    None
++}
++
++pub(crate) fn secure_state_dir(_path: &Path) -> io::Result<()> {
++    Ok(())
++}
++
++pub(crate) fn private_launch_file(meta: &std::fs::Metadata) -> bool {
++    meta.is_file()
++}
++
++pub(crate) fn resume_process(_pid: u32) -> super::ProcessState {
++    super::ProcessState::Unknown
++}
++
++pub(crate) fn resume_shell(_shell: &[String], _helper: &Path, _file: &Path, _first: bool) -> Option<Vec<String>> {
++    None
++}
++
++pub(crate) fn run_resume(_argv: &[String], _cwd: &str) -> io::Result<i32> {
++    Err(io::ErrorKind::Unsupported.into())
++}
++
++pub(crate) fn resume_shutdown_signal(signal: i32) -> bool {
++    matches!(signal, crate::platform::signal::TERM | crate::platform::signal::HUP)
++}
++
++pub(crate) fn resume_fallback(_shell: &[String]) -> i32 {
++    1
++}
++
++// --- The console: hc's own CLI does not run in the page ----------------------
++
++pub mod console {
++    use super::*;
++
++    pub fn catch_termination() {}
++
++    pub fn terminated() -> bool {
++        false
++    }
++
++    pub struct RawMode;
++
++    impl RawMode {
++        pub fn enter() -> RawMode {
++            RawMode
++        }
++    }
++
++    pub fn stdin() -> std::mem::ManuallyDrop<std::io::Stdin> {
++        std::mem::ManuallyDrop::new(std::io::stdin())
++    }
++
++    pub fn stdout() -> std::mem::ManuallyDrop<std::io::Stdout> {
++        std::mem::ManuallyDrop::new(std::io::stdout())
++    }
++
++    pub fn out(bytes: &[u8]) {
++        let _ = std::io::stdout().write_all(bytes);
++    }
++
++    pub fn window_size() -> (u16, u16) {
++        (80, 24)
++    }
++
++    pub fn read_stdin(_ms: i32) -> Option<Vec<u8>> {
++        None
++    }
++}
+diff --git a/crates/herdr-core/src/releases.rs b/crates/herdr-core/src/releases.rs
+index 7d9b46d..9986146 100644
+--- a/crates/herdr-core/src/releases.rs
++++ b/crates/herdr-core/src/releases.rs
+@@ -72,7 +72,7 @@ fn sha256(file: &Path) -> Option<String> {
+     crate::platform::sha256(&std::fs::read(file).ok()?)
+ }
+ 
+-#[cfg(unix)]
++#[cfg(not(windows))]
+ fn sha256(file: &Path) -> Option<String> {
+     let run =
+         |cmd: &str, args: &[&str]| Command::new(cmd).args(args).arg(file).output().ok().filter(|o| o.status.success());
+diff --git a/crates/herdr-core/src/restart.rs b/crates/herdr-core/src/restart.rs
+index 2ea61a3..45875ee 100644
+--- a/crates/herdr-core/src/restart.rs
++++ b/crates/herdr-core/src/restart.rs
+@@ -17,6 +17,7 @@ struct Environment {
+     machine_id: Option<String>,
+     boot_id: Option<String>,
+     written_ms: u64,
++    #[cfg_attr(target_family = "wasm", serde(skip))]
+     vars: Vec<(OsString, OsString)>,
+     #[serde(default)]
+     fresh: bool,
+diff --git a/crates/herdr-core/src/server.rs b/crates/herdr-core/src/server.rs
+index faeb9c0..b866368 100644
+--- a/crates/herdr-core/src/server.rs
++++ b/crates/herdr-core/src/server.rs
+@@ -264,6 +264,7 @@ async fn connection(core: Arc<Core>, read: platform::AsyncRead, mut write: Write
+     framed_connection(core, None, hello["params"].clone(), read, write).await
+ }
+ 
++#[cfg(not(target_family = "wasm"))]
+ pub(crate) async fn serve_home_peer(
+     core: Arc<Core>,
+     peer: &crate::home::Peer,
+diff --git a/crates/herdr-core/src/sweep.rs b/crates/herdr-core/src/sweep.rs
+index a2a7832..f4bd8d2 100644
+--- a/crates/herdr-core/src/sweep.rs
++++ b/crates/herdr-core/src/sweep.rs
+@@ -52,17 +52,17 @@ fn now() -> u64 {
+     (ns(libc::CLOCK_MONOTONIC).min(ns(libc::CLOCK_BOOTTIME)) * ticks / 1_000_000_000) as u64
+ }
+ 
+-#[cfg(windows)]
++#[cfg(not(unix))]
+ fn now() -> u64 {
+     0
+ }
+ 
+ /// On Windows each terminal's job object ends everything it started when the
+ /// job closes (its program ended, or the holder died): nothing to hunt.
+-#[cfg(windows)]
++#[cfg(not(unix))]
+ pub fn sweep(_: &[String]) {}
+ 
+-#[cfg(windows)]
++#[cfg(not(unix))]
+ pub fn members(_: &[String]) -> Vec<i32> {
+     Vec::new()
+ }
+diff --git a/crates/iroh-wasm/Cargo.toml b/crates/iroh-wasm/Cargo.toml
+new file mode 100644
+index 0000000..88ea900
+--- /dev/null
++++ b/crates/iroh-wasm/Cargo.toml
+@@ -0,0 +1,7 @@
++[package]
++name = "iroh-wasm"
++version = "0.0.0"
++description = "The few iroh names herdr-core uses outside Home, for WebAssembly, where Home is off"
++edition.workspace = true
++license.workspace = true
++publish.workspace = true
+diff --git a/crates/iroh-wasm/src/lib.rs b/crates/iroh-wasm/src/lib.rs
+new file mode 100644
+index 0000000..63f071a
+--- /dev/null
++++ b/crates/iroh-wasm/src/lib.rs
+@@ -0,0 +1,23 @@
++//! iroh's names that herdr-core uses outside Home. Home is off on
++//! WebAssembly, so no value of these types is ever made.
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
++pub enum EndpointId {}
++
++impl std::fmt::Display for EndpointId {
++    fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        match *self {}
++    }
++}
++
++impl std::str::FromStr for EndpointId {
++    type Err = std::io::Error;
++    fn from_str(_: &str) -> Result<Self, Self::Err> {
++        Err(std::io::ErrorKind::Unsupported.into())
++    }
++}
++
++pub mod endpoint {
++    pub enum RecvStream {}
++    pub enum SendStream {}
++}
+diff --git a/crates/qrcode-wasm/Cargo.toml b/crates/qrcode-wasm/Cargo.toml
+new file mode 100644
+index 0000000..961af9e
+--- /dev/null
++++ b/crates/qrcode-wasm/Cargo.toml
+@@ -0,0 +1,7 @@
++[package]
++name = "qrcode-wasm"
++version = "0.0.0"
++description = "qrcode's names herdr-core's CLI uses, for WebAssembly, where Home invites are off"
++edition.workspace = true
++license.workspace = true
++publish.workspace = true
+diff --git a/crates/qrcode-wasm/src/lib.rs b/crates/qrcode-wasm/src/lib.rs
+new file mode 100644
+index 0000000..b05e5bf
+--- /dev/null
++++ b/crates/qrcode-wasm/src/lib.rs
+@@ -0,0 +1,31 @@
++//! qrcode's names that herdr-core's CLI uses for Home invites, which are
++//! off on WebAssembly: no code is ever made.
++
++pub enum EcLevel {
++    L,
++}
++
++#[derive(PartialEq, Eq, Clone, Copy)]
++pub enum Color {
++    Light,
++    Dark,
++}
++
++pub enum QrCode {}
++
++impl QrCode {
++    pub fn with_error_correction_level(_: &[u8], _: EcLevel) -> Result<QrCode, std::io::Error> {
++        Err(std::io::ErrorKind::Unsupported.into())
++    }
++
++    pub fn width(&self) -> usize {
++        match *self {}
++    }
++}
++
++impl std::ops::Index<(usize, usize)> for QrCode {
++    type Output = Color;
++    fn index(&self, _: (usize, usize)) -> &Color {
++        match *self {}
++    }
++}
