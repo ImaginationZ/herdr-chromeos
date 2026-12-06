@@ -20,7 +20,7 @@ or Android on the Chromebook, which saves battery: an idle Linux costs about
 - [In-app core](docs/in-app-core.md)
 - [Glossary](docs/glossary.md)
 
-Status (2026-12-05): 0.5.1 draws the Herdr app's window (Herdr's mods over
+Status (2026-12-06): 0.5.2 draws the Herdr app's window (Herdr's mods over
 the in-app core), with Add machine, Settings, Files, Changes and worktrees,
 and This computer as a terminal of the app's own shell, with ChromeOS
 folders it mounts. Installs from the update manifest update themselves. The Pixelbook Go is the
