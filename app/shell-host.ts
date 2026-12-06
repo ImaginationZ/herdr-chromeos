@@ -5,12 +5,15 @@
 // is the in-app core; its `ssh` dials with the app's carrier, resolves with
 // the app's ~/.ssh/config and checks ~/.ssh/known_hosts; a login it makes for
 // `hc machine add` or `hc machine login` is handed to the machine's lines
-// (app/machine.ts `adopt`).
+// (app/machine.ts `adopt`). Its /mnt is the folders picked in ChromeOS
+// (app/folders.ts). `shellExec` runs one command in it with no terminal, for
+// the mods' exec on this computer (src/herdr `exec` without `on`).
 
 import type { InAppCore, Program, ProgramIo, ProgramSpec, Spawn } from "../src/core/index.ts";
 import type { HostKeyInfo, KeySigner, TcpCarrier, WasmClient } from "../src/ssh/ssh.ts";
 import { INSTALLER, updateMachine } from "../src/herdr/hc-cli.ts";
 import { aliasFor } from "./add.ts";
+import type { Folders } from "./folders.ts";
 import type { AppHome } from "./home.ts";
 import type { KnownHosts } from "./known-hosts.ts";
 import type { SshLines } from "./machine.ts";
@@ -24,6 +27,7 @@ interface ShellStarted {
 
 interface ShellModule {
   shell?(options: object): ShellStarted | { error: string };
+  exec?(options: object): Promise<{ code: number; stdout: Uint8Array; stderr: Uint8Array; timedOut: boolean }>;
 }
 
 export interface ShellHostOptions {
@@ -33,6 +37,8 @@ export interface ShellHostOptions {
   knownHosts: KnownHosts;
   device: KeySigner & { line: string; fingerprint: string };
   openCarrier(host: string, port: number): Promise<TcpCarrier>;
+  /** The folders picked in ChromeOS, at /mnt. */
+  folders?: Folders;
 }
 
 type Reply = { result: unknown } | { error: { kind: string; message: string; hint: string } };
@@ -68,8 +74,12 @@ const failed = (e: unknown, kind = "internal"): Reply => {
   return { error: { kind: err?.kind ?? kind, message: String(err?.message ?? e).replace(/^[a-z]+\.[a-z_]+: /, ""), hint: "" } };
 };
 
-/** The host object go/wasm/shell.go reads. */
-export function shellHost(opts: ShellHostOptions): object {
+/**
+ * The host object go/wasm/shell.go reads. `ask`: a terminal the person types
+ * in, where Chrome may ask again for a picked folder's permission; not for
+ * the mods' exec.
+ */
+export function shellHost(opts: ShellHostOptions, ask = true): object {
   const { home, knownHosts, device } = opts;
   const plain = {
     call: (method: string, params?: object) =>
@@ -123,6 +133,30 @@ export function shellHost(opts: ShellHostOptions): object {
     deviceFingerprint: device.fingerprint,
     adopt: (address: string, client: WasmClient) => opts.lines.adopt(address, client),
     installer: INSTALLER,
+    ...(opts.folders ? { mounts: opts.folders.shellMounts(ask) } : {}),
+  };
+}
+
+/** What exec resolves on this computer: as herdr-app's, with text output. */
+export interface ShellExecResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+}
+
+/**
+ * herdr-app's exec on this computer (no `on`): argv in the app's shell with
+ * no terminal (go/shell/exec.go). Rejects for a program the shell lacks, as
+ * herdr-core words a program that is not there.
+ */
+export function shellExec(host: () => object): (argv: string[], cwd: string | null, timeoutMs: number) => Promise<ShellExecResult> {
+  return async (argv, cwd, timeoutMs) => {
+    const ssh = globalThis.herdrSsh as unknown as ShellModule | undefined;
+    if (!ssh?.exec) throw new Error("This computer's shell is not loaded");
+    const r = await ssh.exec({ argv, cwd: cwd ?? "", timeout: timeoutMs, host: host() });
+    const dec = new TextDecoder();
+    return { code: r.code, stdout: dec.decode(r.stdout), stderr: dec.decode(r.stderr), timedOut: r.timedOut };
   };
 }
 

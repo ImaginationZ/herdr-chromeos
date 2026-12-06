@@ -36,6 +36,8 @@ class Programs {
         for (const line of lines) {
           if (line === "exit") return io.exit(3, null);
           if (line === "size") io.output(enc.encode(`\r\n${p.sizes.at(-1)!.join("x")}\r\n$ `));
+          // As the app's shell says its folder at each prompt (OSC 7).
+          else if (line.startsWith("cd ")) io.output(enc.encode(`\r\n\x1b]7;file://herdr-chromeos${encodeURI(line.slice(3))}\x1b\\$ `));
           else io.output(enc.encode(`\r\ngot ${line}\r\n$ `));
         }
       },
@@ -141,6 +143,26 @@ describe("This computer's terminals", () => {
     expect((await hc.call("terminal.get", { terminal: "t1" })).reason).toBe("killed");
     hc.close();
     hc2.close();
+  });
+
+  test("the folder a program says with OSC 7 is its record's foreground cwd, with hc's foreground event", async () => {
+    const { hc } = await setup();
+    const feed = await hc.subscribe({});
+    const events: any[] = [];
+    feed.onEvent((e: any) => events.push(e));
+    await hc.call("terminal.run", { size: { cols: 80, rows: 24 } });
+    const stream = await hc.attach({ terminal: "t1", cols: 80, rows: 24 });
+    stream.write("cd /mnt/My Photos\r");
+    await eventually(() => events.some((e) => e.type === "foreground" && e.terminal === "t1"), 3000, "the foreground event");
+    expect(events.find((e) => e.type === "foreground")!.data).toMatchObject({ pid: 0, name: "sh", argv: ["sh"], cwd: "/mnt/My Photos" });
+    const [rec] = (await hc.call("terminal.list", {})).terminals;
+    expect(rec.foreground.cwd).toBe("/mnt/My Photos");
+    // The same folder again says nothing.
+    stream.write("cd /mnt/My Photos\r");
+    stream.write("cd /home\r");
+    await eventually(() => events.filter((e) => e.type === "foreground").length === 2, 3000, "the second move");
+    expect(events.filter((e) => e.type === "foreground").map((e) => e.data.cwd)).toEqual(["/mnt/My Photos", "/home"]);
+    hc.close();
   });
 
   test("a program that is not there fails as hc's holder words it", async () => {

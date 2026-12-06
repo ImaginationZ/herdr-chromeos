@@ -45,7 +45,34 @@ runs terminals only, in the in-app core (`src/core/local.ts`), and each runs
 the app's own shell (`go/shell/`), not a login shell of the device. No agents
 run there: `knownAgents` lists each agent as not installed. The shell runs
 `ssh`, `hc machine` and `hc label`, and a few file commands over the app's
-home (docs/ssh-home.md). Deviations 2, 3, 5 and 9 say where this differs.
+home and the folders picked in ChromeOS's picker, mounted at `/mnt/NAME`
+(docs/ssh-home.md, *Folders picked in ChromeOS*). A mod's `exec` there runs
+in the same shell, with its programs only, so Files lists This computer's
+folders; the shell says its folder with OSC 7, and the pane's folder
+follows `cd`, as hc reads it from the process (docs/in-app-core.md).
+Deviations 2, 3, 5 and 9 say where this differs.
+
+### ChromeOS's folders (agreed by the owner, 2026-12-05)
+
+Step 1 of PLAN.md, *After M5: ChromeOS's own files in This computer*, is
+in; the owner agreed these choices, 2026-12-05:
+
+- **How a folder is picked: the shell's `mount /mnt/NAME`**, and herdr-app's
+  own `pickFolder()` and `pickFiles()`. `mount` alone lists the mounts and
+  `umount /mnt/NAME` forgets one. No Settings group and no mod patch: no
+  shipped mod calls the pickers, and a terminal is where This computer's
+  other setup happens (deviations 3 and 5). A Settings group (*Folders*,
+  with Add and Remove) is the alternative, as one more patch to the
+  Settings frame.
+- **Deviation 2 grows**: a mod's `exec` without `on` runs in the app's
+  shell, with its own programs only (`sh -c` scripts with its builtins,
+  `ls`, `cat` and the rest); any other program, `git` among them, fails to
+  start with herdr-core's words. Before, every `exec` without `on` failed.
+- **Deviation 9 shrinks** as its row says: Files browses This computer's
+  folders, the picked ones among them, and mods read them with
+  `readTextFile`.
+- **This computer's live folder** is what its shell says with OSC 7, as hc
+  reads a terminal's folder from its process.
 
 ## Deviations
 
@@ -56,14 +83,14 @@ through the in-app core.
 | # | Where | The Herdr app | In the app |
 | --- | --- | --- | --- |
 | 1 | New space with no machine named: `+`, menus, palette, picker, welcome | A person's new space goes on the shown space's machine; with no space shown, on this computer (`new_space_machine`, `src/window.rs:5883`; the owner saw the first on `x870elite`) | As the Herdr app |
-| 2 | This computer: sidebar group, machine menu, footer, Settings, welcome | A "This computer" group with New space there, a row in the machine menu, the footer's label; its spaces run agents and terminals | As the Herdr app, but its spaces open terminals only, in the app's own shell; no agents run there |
+| 2 | This computer: sidebar group, machine menu, footer, Settings, welcome; `exec` without `on` | A "This computer" group with New space there, a row in the machine menu, the footer's label; its spaces run agents and terminals; `exec` runs any program there | As the Herdr app, but its spaces open terminals only, in the app's own shell; no agents run there. Since 2026-12-05 (*ChromeOS's folders*): a mod's `exec` there runs in that shell, with its programs only; another program fails to start |
 | 3 | A machine that needs a login (`needs_login`): sidebar, toast, Settings, welcome | Tells the person to run `hc machine login <m>` in a terminal | As the Herdr app: `hc machine login <m>` in This computer's terminal takes a password or a code, and the machine's terminals share that login for 10 minutes after the last one closes (as `ControlPersist=600`). Where the machine refuses the device key and asks for nothing else, the terminal prints the device key's `authorized_keys` line to add there |
 | 4 | Add machine's host list | Hosts from `~/.ssh/config` and its Includes | As the Herdr app, over the app's own home: Add machine lists the hosts of its `~/.ssh/config`, which the app's SSH reads as ssh would. Add machine writes a `Host` for a typed target; Settings edits the file (DESIGN.md, *Credentials*) |
 | 5 | Add machine, when the machine needs something (`hc_missing`, `incompatible`, `login_needed`, `auth_failed`, `host_key`) | ssh would ask in a terminal, so the dialog says to run `hc machine add` there | As the Herdr app: `hc machine add` in This computer's terminal asks as ssh would (a new host key's fingerprint, a password or a code), and prints the device key's line where the machine refuses it |
 | 6 | Settings > Machines > Update, and Add machine's install | Copies this computer's hc to the machine (`hc machine update`, `--install`) | As the Herdr app, as far as the result goes: the in-app core has no hc binary to copy, so it has the machine update itself (`hc update` there) or run hc's own installer there |
 | 7 | Folders shown as `~/…` | Shortened with this computer's `home()` | As the Herdr app: `home()` is the app's own home, so a machine's folders show in full, as a remote machine's do on a laptop whose home differs |
 | 8 | Font choices (Settings > Look) | This computer's fonts (`fonts()`) | The fonts the app bundles, and the system's default monospace |
-| 9 | This computer's files: `home()`, `readTextFile`, `pickFolder`, `pickFiles` | The real home and the system's pickers | This computer's files are the app's own home (4): the shell's commands write it (all but the device key's two files), Settings writes `~/.ssh/config` (4), and mods read it; no pickers for it. `appHome()` (settings, keys, layouts) stays writable |
+| 9 | This computer's files: `home()`, `readTextFile`, `pickFolder`, `pickFiles`, `watchFolder`, Files | The real home and the system's pickers | This computer's files are the app's own home (4): the shell's commands write it (all but the device key's two files), Settings writes `~/.ssh/config` (4), and mods read it. `appHome()` (settings, keys, layouts) stays writable. Since 2026-12-05 (*ChromeOS's folders*): also the folders picked in ChromeOS's picker, at `/mnt/NAME`, by the shell's `mount` or by `pickFolder` and `pickFiles`, which resolve those paths; the shell's commands read and write them, Files browses them, and mods read them. No Unix modes or symbolic links; `watchFolder` watches a picked folder where Chrome has `FileSystemObserver`, and nothing else |
 | 10 | Updates (Settings > Updates, the update dot, whatsnew) | The app's and the core's own updater, release notes | This project's versions and release notes, from its own commits; no core row. Later, perhaps an IWA update manifest at a public URL (where it is hosted: the owner's decision) |
 | 11 | Telemetry and feedback | Telemetry settings; feedback sent to Herdr's service | Not implemented: the app sends nothing |
 | 12 | Window chrome | macOS traffic lights, window buttons, zoom | ChromeOS's own window frame; the app also works as an ordinary web app outside the IWA |
@@ -71,9 +98,10 @@ through the in-app core.
 | 14 | Layouts | Herdr, Terminals, Herdr 98 (`win98`) | Herdr's default layout (`layouts/main.json`) only |
 | 15 | Terminals of panes not shown (another tab or space) | Every tab's terminals stay attached while the window is open (`src/window.rs:1761`) | A terminal attaches when its pane is first drawn; one whose pane has not been drawn for 2 minutes lets go of its stream, and attaches again when its pane is drawn, the core repainting its screen and history. Its status and agent state come from the core's listing and events, so the sidebar and tab marks stay right; `terminalRows()` answers null meanwhile, as without a view. Agreed with the owner, 2026-12-05: a terminal printing in another space cost the main thread about 8% with nothing of it on screen, 3.5% once detached (docs/power.md) |
 
-`watchFolder` runs in the Herdr app only for spaces on this computer, so it
-never runs in the app, and remote spaces poll as they do on a laptop: no
-deviation. `files`, `changes` and `worktree` need no patch: every call they
+`watchFolder` runs in the Herdr app only for spaces on this computer. In the
+app it watches a folder picked in ChromeOS where Chrome has
+`FileSystemObserver`; elsewhere it never resolves, and Files polls, as
+remote spaces poll on a laptop (deviation 9). `files`, `changes` and `worktree` need no patch: every call they
 make on a machine already takes `on`, and `files` opens its viewer
 read-only in herdr-app too.
 
@@ -198,7 +226,7 @@ they do not:
 | `menu`, `toast`, `peek`, `picker`, `prompt`, `help` | Opened by others | Run unchanged but for patch 0002 (deviation 13) in `menu` and `help`, opened by right-click, keys, failed commands and `terminal.peek` (`tests/herdr/`) |
 | `agents`, `new-menu` | Opened by others | Run unchanged but for 0002 (13) in `new-menu`. `new-menu` lists the machine's agents (`knownAgents` over its login shell), and one started from it that reports over OSC 7501 shows as Working, then Needs you, in the sidebar, with its tab's spinner and dot; `agents` opens its sort menu (`tests/herdr/panels.test.ts`, with a stand-in for Claude Code). Not tried: a real coding agent, and the Done alert and sound |
 | `machine-add` | Opened by others | Runs unchanged in the app (`tests/e2e/iwa.ts`), from the welcome, the sidebar's machine menu, `mod.open machine-add`, and at start with no machine once welcomed; 4 is met in `hc machine add`, and 5 in This computer's terminal. Not yet: 6's install, so a machine without hc fails to add with the core's error |
-| `changes`, `files` | Yes: `panel` | Run unchanged over the in-app core, opened from the tab row, `layout.select` and the welcome's page 3: Files' tree with git marks and its read-only viewer; Changes' list, diffs in `v_virtual_list`, and Commit (`tests/herdr/panels.test.ts`, `tests/e2e/iwa.ts`; *The panels*) |
+| `changes`, `files` | Yes: `panel` | Run unchanged over the in-app core, opened from the tab row, `layout.select` and the welcome's page 3: Files' tree with git marks and its read-only viewer; Changes' list, diffs in `v_virtual_list`, and Commit (`tests/herdr/panels.test.ts`, `tests/e2e/iwa.ts`; *The panels*). On This computer, Files browses the pane's folder, a picked folder at `/mnt` among them, through the app's shell, with no git marks; Changes shows that git cannot start there (2, 9) |
 | `worktree` | Opened by others | Runs unchanged from the space menu and `new-menu`: New, Open and Remove, with `worktrees.directory` from `appHome()`'s `settings.json` (`tests/herdr/panels.test.ts`, `tests/e2e/iwa.ts`) |
 | Settings | Opened by `app.settings`, the sidebar's gear, the palette | Runs as herdr-app's `frame-settings` with patches 0007 to 0009 (4, 6, 10, 11), and This computer's row (2); Look writes `settings.json` and applies at once; Machines renames, removes and updates over the in-app core and edits `~/.ssh/config`; fonts as 8 (`tests/herdr/`, `tests/e2e/iwa.ts`) |
 | palette | Opened by `app.palette`, Search or run | Runs unchanged but for 0004 (13); offers only the commands the app runs (`tests/herdr/`) |

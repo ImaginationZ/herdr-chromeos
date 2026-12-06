@@ -12,7 +12,9 @@ import type { AppWindow } from "../src/herdr/window.ts";
 import { Workspace } from "../src/workspace/frame.ts";
 import { withMachineAdd } from "./add.ts";
 import { CoreLink } from "./core-link.ts";
+import { MNT, thisComputerFiles, type Folders } from "./folders.ts";
 import { homeReader, type AppHome } from "./home.ts";
+import type { ShellExecResult } from "./shell-host.ts";
 import type { Questions } from "./questions.ts";
 import { DEFAULTS, FRAMES, MODS } from "./mods.ts";
 import type { AppCore } from "./session.ts";
@@ -25,6 +27,23 @@ function idleDetachMs(): number | undefined {
   return HERDR_CARRIERS.includes("websocket-relay") && asked > 0 ? asked : undefined;
 }
 
+/** herdr-app's exec, pickers and watchFolder on this computer (src/herdr ThisComputer): the app's shell, ChromeOS's pickers. */
+function thisComputer(folders: Folders, exec: NonNullable<Parameters<typeof startWindow>[0]["exec"]>): herdr.ThisComputer {
+  return {
+    exec,
+    pickFolder: async (opts) => {
+      try {
+        return `${MNT}/${(await folders.pick(undefined, { reuse: true, prompt: opts.prompt })).name}`;
+      } catch (e) {
+        if ((e as { code?: string }).code === "ECANCELED") return null;
+        throw e;
+      }
+    },
+    pickFiles: async (opts) => (await folders.pickFiles(opts.multiple ?? false, opts.prompt))?.map((m) => `${MNT}/${m.name}`) ?? null,
+    watchFolder: (path) => folders.watch(path),
+  };
+}
+
 export interface AppWindowHandle {
   app: AppWindow;
   ws: Workspace;
@@ -33,7 +52,16 @@ export interface AppWindowHandle {
   openMachineAdd(): void;
 }
 
-export async function startWindow(o: { core: AppCore; home: AppHome; questions: Questions; root: HTMLElement }): Promise<AppWindowHandle> {
+export async function startWindow(o: {
+  core: AppCore;
+  home: AppHome;
+  questions: Questions;
+  root: HTMLElement;
+  /** The folders picked in ChromeOS (app/folders.ts), at /mnt on this computer. */
+  folders?: Folders;
+  /** exec on this computer, in the app's shell (app/shell-host.ts shellExec). */
+  exec?: (argv: string[], cwd: string | null, timeoutMs: number) => Promise<ShellExecResult>;
+}): Promise<AppWindowHandle> {
   config.assets = DEFAULTS;
   // The mods load before the window draws, as herdr-app finds them in mods/ at start.
   const modJson: Record<string, unknown> = {};
@@ -62,7 +90,8 @@ export async function startWindow(o: { core: AppCore; home: AppHome; questions: 
   const app = herdr.startHerdr({
     core: withMachineAdd(link.core(), o.core, o.home),
     storage: localStorage,
-    home: homeReader(o.home),
+    home: o.folders ? thisComputerFiles(homeReader(o.home), o.folders) : homeReader(o.home),
+    ...(o.folders && o.exec ? { thisComputer: thisComputer(o.folders, o.exec) } : {}),
     // Settings edits ~/.ssh/config in the app's home (deviation 4).
     homeWriter: o.home,
     mods: MODS,

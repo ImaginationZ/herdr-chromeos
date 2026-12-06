@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -73,7 +74,12 @@ func cmdLs(_ context.Context, s *Shell, io *stdio, args []string) int {
 	for i, a := range paths {
 		p := s.fs.abs(io.dir, a)
 		exists, dir, size, err := s.fs.stat(p)
-		if err != nil || !exists {
+		if err != nil {
+			io.errorf("ls: cannot access '%s': %v\n", a, err)
+			status = 2
+			continue
+		}
+		if !exists {
 			io.errorf("ls: cannot access '%s': No such file or directory\n", a)
 			status = 2
 			continue
@@ -134,14 +140,16 @@ func cmdCat(ctx context.Context, s *Shell, io2 *stdio, args []string) int {
 			continue
 		}
 		p := s.fs.abs(io2.dir, a)
-		text, ok, err := s.host.ReadFile(p)
+		text, ok, err := s.fs.read(p)
 		if err != nil {
 			io2.errorf("cat: %s: %v\n", a, err)
 			status = 1
 			continue
 		}
 		if !ok {
-			if exists, dir, _, _ := s.fs.stat(p); exists && dir {
+			if exists, dir, _, err := s.fs.stat(p); err != nil {
+				io2.errorf("cat: %s: %v\n", a, err)
+			} else if exists && dir {
 				io2.errorf("cat: %s: Is a directory\n", a)
 			} else {
 				io2.errorf("cat: %s: No such file or directory\n", a)
@@ -190,9 +198,19 @@ func (s *Shell) copyFile(io *stdio, name string, args []string, remove bool) int
 		return 1
 	}
 	from := s.fs.abs(io.dir, args[0])
-	text, ok, err := s.host.ReadFile(from)
-	if err != nil || !ok {
-		if exists, dir, _, _ := s.fs.stat(from); exists && dir {
+	if _, root := mountOf(from); remove && root && s.fs.inMnt(from) {
+		io.errorf("%s: cannot move '%s': it is a folder picked in ChromeOS; umount forgets it\n", name, args[0])
+		return 1
+	}
+	text, ok, err := s.fs.read(from)
+	if err != nil {
+		io.errorf("%s: cannot stat '%s': %v\n", name, args[0], err)
+		return 1
+	}
+	if !ok {
+		if exists, dir, _, err := s.fs.stat(from); err != nil {
+			io.errorf("%s: cannot stat '%s': %v\n", name, args[0], err)
+		} else if exists && dir {
 			io.errorf("%s: -r not specified; omitting directory '%s'\n", name, args[0])
 		} else {
 			io.errorf("%s: cannot stat '%s': No such file or directory\n", name, args[0])
@@ -200,7 +218,25 @@ func (s *Shell) copyFile(io *stdio, name string, args []string, remove bool) int
 		return 1
 	}
 	to := s.target(io.dir, args[0], args[1])
-	now, had, err := s.host.ReadFile(to)
+	if to == from {
+		if remove {
+			return 0
+		}
+		io.errorf("%s: '%s' and '%s' are the same file\n", name, args[0], args[1])
+		return 1
+	}
+	if remove {
+		// In one mount, ChromeOS moves the file itself.
+		err := s.fs.rename(from, to)
+		if err == nil {
+			return 0
+		}
+		if !errors.Is(err, ErrCrossMount) {
+			io.errorf("%s: cannot move '%s' to '%s': %v\n", name, args[0], s.fs.show(to), err)
+			return 1
+		}
+	}
+	now, had, err := s.fs.read(to)
 	if err != nil {
 		io.errorf("%s: %s: %v\n", name, args[1], err)
 		return 1
@@ -209,12 +245,12 @@ func (s *Shell) copyFile(io *stdio, name string, args []string, remove bool) int
 	if had {
 		expected = &now
 	}
-	if err := s.host.WriteFile(to, text, expected); err != nil {
+	if err := s.fs.write(to, text, expected); err != nil {
 		io.errorf("%s: cannot create '%s': %v\n", name, s.fs.show(to), err)
 		return 1
 	}
-	if remove && to != from {
-		if err := s.host.Remove(from); err != nil {
+	if remove {
+		if err := s.fs.remove(from); err != nil {
 			io.errorf("%s: cannot remove '%s': %v\n", name, args[0], err)
 			return 1
 		}
@@ -247,15 +283,25 @@ func cmdRm(_ context.Context, s *Shell, io *stdio, args []string) int {
 	for _, a := range paths {
 		p := s.fs.abs(io.dir, a)
 		exists, dir, _, err := s.fs.stat(p)
-		if err != nil || !exists {
+		if err != nil {
+			io.errorf("rm: cannot remove '%s': %v\n", a, err)
+			status = 1
+			continue
+		}
+		if !exists {
 			if !set['f'] {
 				io.errorf("rm: cannot remove '%s': No such file or directory\n", a)
 				status = 1
 			}
 			continue
 		}
+		if _, root := mountOf(p); s.fs.inMnt(p) && (root || p == MountRoot) {
+			io.errorf("rm: refusing to remove '%s': it is a folder picked in ChromeOS; umount forgets it\n", a)
+			status = 1
+			continue
+		}
 		if !dir {
-			if err := s.host.Remove(p); err != nil {
+			if err := s.fs.remove(p); err != nil {
 				io.errorf("rm: cannot remove '%s': %v\n", a, err)
 				status = 1
 			}
@@ -266,23 +312,14 @@ func cmdRm(_ context.Context, s *Shell, io *stdio, args []string) int {
 			status = 1
 			continue
 		}
-		if !s.fs.inHome(p) || p == s.host.Home() {
+		if !s.fs.writable(p) || p == s.host.Home() {
 			io.errorf("rm: refusing to remove '%s'\n", a)
 			status = 1
 			continue
 		}
-		files, err := s.host.Files()
-		if err != nil {
-			io.errorf("rm: %v\n", err)
-			return 1
-		}
-		for _, f := range files {
-			if f == p+"/" || strings.HasPrefix(f, p+"/") {
-				if err := s.host.Remove(f); err != nil {
-					io.errorf("rm: cannot remove '%s': %v\n", s.fs.show(strings.TrimSuffix(f, "/")), err)
-					status = 1
-				}
-			}
+		if err := s.fs.removeTree(p); err != nil {
+			io.errorf("rm: cannot remove '%s': %v\n", a, err)
+			status = 1
 		}
 	}
 	return status
@@ -301,10 +338,23 @@ func cmdMkdir(_ context.Context, s *Shell, io *stdio, args []string) int {
 	status := 0
 	for _, a := range paths {
 		p := s.fs.abs(io.dir, a)
-		exists, _, _, _ := s.fs.stat(p)
+		exists, _, _, err := s.fs.stat(p)
+		if err != nil {
+			io.errorf("mkdir: cannot create directory '%s': %v\n", a, err)
+			status = 1
+			continue
+		}
 		if exists {
 			if !set['p'] {
 				io.errorf("mkdir: cannot create directory '%s': File exists\n", a)
+				status = 1
+			}
+			continue
+		}
+		if set['p'] && s.fs.inMnt(p) {
+			// A mount's folders are real ones: each that is missing is made.
+			if err := s.fs.mkdirAll(p); err != nil {
+				io.errorf("mkdir: cannot create directory '%s': %v\n", a, err)
 				status = 1
 			}
 			continue
@@ -314,7 +364,7 @@ func cmdMkdir(_ context.Context, s *Shell, io *stdio, args []string) int {
 			status = 1
 			continue
 		}
-		if err := s.host.Mkdir(p); err != nil {
+		if err := s.fs.mkdir(p); err != nil {
 			io.errorf("mkdir: cannot create directory '%s': %v\n", a, err)
 			status = 1
 		}
@@ -330,10 +380,16 @@ func cmdTouch(_ context.Context, s *Shell, io *stdio, args []string) int {
 	status := 0
 	for _, a := range args {
 		p := s.fs.abs(io.dir, a)
-		if exists, _, _, _ := s.fs.stat(p); exists {
+		exists, _, _, err := s.fs.stat(p)
+		if err != nil {
+			io.errorf("touch: cannot touch '%s': %v\n", a, err)
+			status = 1
 			continue
 		}
-		if err := s.host.WriteFile(p, "", nil); err != nil {
+		if exists {
+			continue
+		}
+		if err := s.fs.write(p, "", nil); err != nil {
 			io.errorf("touch: cannot touch '%s': %v\n", a, err)
 			status = 1
 		}
@@ -400,7 +456,7 @@ func cmdKeygen(_ context.Context, s *Shell, io *stdio, args []string) int {
 	if p == device {
 		p += ".pub"
 	}
-	text, ok, err := s.host.ReadFile(p)
+	text, ok, err := s.fs.read(p)
 	if err != nil || !ok {
 		io.errorf("ssh-keygen: %s: No such file or directory\n", file)
 		return 1

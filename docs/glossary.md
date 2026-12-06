@@ -6,7 +6,8 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
   `/home/herdr-chromeos` in IndexedDB: `~/.ssh/config`, `~/.ssh/known_hosts`
   and the device key's two files, and whatever the shell writes there
   ([ssh-home.md](ssh-home.md)). It is what `home()` gives mods, and This
-  computer's files. Avoid *virtual filesystem*.
+  computer's files, with the picked folders at `/mnt`. Avoid *virtual
+  filesystem*.
 - **Core's screen**: the screen the in-app core keeps for each of This
   computer's live terminals, on the window's ghostty engine, as hc keeps
   one per terminal; a viewer's first paint comes from it
@@ -23,6 +24,12 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
   `machine/…`, and runs This computer's terminals, each in the app's shell
   ([in-app-core.md](in-app-core.md)). It stands in for a laptop's own core. Avoid *mini hc* and *hub*, except for a real hc
   that adds other machines.
+- **Picked folder**: a folder the person chose in ChromeOS's picker (File
+  System Access), mounted in the shell at `/mnt/NAME` by `mount` or by
+  herdr-app's `pickFolder` ([ssh-home.md](ssh-home.md), *Folders picked in
+  ChromeOS*). In the shell it is a *mount*, as `mount` and `umount` name it.
+  Avoid *share*, *volume* and *drive*, which ChromeOS uses for its own
+  places (Google Drive, a USB drive); say *ChromeOS's files* for those.
 - **Pin**: a host key kept by its fingerprint only, as 0.3.0 and version 2
   kept them before `~/.ssh/known_hosts`. On an update each becomes a *pin
   line*, a comment to ssh, until its next connection writes the key
@@ -35,8 +42,8 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
   and hc, and nothing else for this app.
 - **Shell**: the app's own shell (`go/shell/`), which each of This
   computer's terminals runs: `ssh`, `hc machine`, `hc label`, `hc ls` and a
-  few file commands over the app's home. Avoid *login shell* for it: no
-  device shell runs.
+  few file commands over the app's home and the picked folders. Avoid
+  *login shell* for it: no device shell runs.
 - **This computer**: the machine the Herdr app runs on, `null` in
   herdr-app's API. In the app it runs terminals only, in the shell; no agents
   (herdr-parity.md, *This computer*).
