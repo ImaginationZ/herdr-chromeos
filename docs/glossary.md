@@ -7,6 +7,12 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
   and the device key's two files, and whatever the shell writes there
   ([ssh-home.md](ssh-home.md)). It is what `home()` gives mods, and This
   computer's files. Avoid *virtual filesystem*.
+- **Core's screen**: the screen the in-app core keeps for each of This
+  computer's live terminals, on the window's ghostty engine, as hc keeps
+  one per terminal; a viewer's first paint comes from it
+  ([in-app-core.md](in-app-core.md)). Say *the core's screen*, not
+  *screen* alone, where *screen* could mean a viewer (*two screens on one
+  terminal*).
 - **Deviation**: a way the app differs from the Herdr app on purpose, listed
   in [herdr-parity.md](herdr-parity.md). Avoid *difference* or *gap* for
   one that is agreed.

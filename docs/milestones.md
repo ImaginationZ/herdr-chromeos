@@ -402,3 +402,41 @@ On the Dragonfly (the owner, 2026-12-05): the installed 0.4.0 did not update
 by itself within the session; Update in `chrome://iwa-dev` took it to 0.5.0.
 Chrome looks for IWA updates on its own schedule and applies one when the
 app's windows are closed, so an update by itself is still to be seen.
+
+
+## After M5: the core's screens
+
+Automated, 2026-12-05, in `devbox` (branch `screen-emulation`, not yet
+installed; version not bumped). This computer's terminals keep a screen in
+the in-app core, on the ghostty engine the window's views run, in place of
+the 512 KiB replay (docs/in-app-core.md, *This computer's terminals*):
+an attach is painted as hc paints its own terminals, with the screen at its
+current size, `history` lines above it, the alternate screen over the
+primary one, the cursor and the modes. The replay stays for when the engine
+is not there.
+
+- `bun run test`: 291 tests pass. New in `tests/core/local.test.ts` (11):
+  a full-screen program painted on reattach and its primary screen and
+  history back when it quits; modes 47, 1047 and 1049; soft wraps kept for
+  a viewer with size control; a resize, then a reattach at the new size;
+  `history` lines and `terminal.read`; a viewer with resize notifications
+  painted again; the engine released when a terminal ends; the replay
+  without the engine. Each paint is checked on a second engine, as a
+  viewer's terminal. `tests/shell.test.ts`'s *hc machine add with a code*
+  fails now and then before and after this change (2 of 12 runs at the
+  branch's start).
+- `bun test tests/kit tests/herdr tests/workspace`: 161 tests pass.
+- `bun run test:go`: passes.
+- `node scripts/csp-check.mjs dist/iwa`: no findings.
+- `bun tests/e2e/iwa.ts`: 11 steps pass, and `tests/e2e/away.ts` passes.
+  Step 1 of `iwa.ts` checks that the core keeps a screen for This
+  computer's terminal; step 6, that its view shows what was typed there
+  after the window was hidden and shown again.
+- `bun tests/core/bench-screen.ts` (5000 lines of 160 columns at 200 × 50):
+  output written to the screen at about 30 MB/s; a paint 5 ms with no
+  history, 23 ms (167 KB) with 2000 lines asked for; the copy of the
+  primary screen when a program switches to the alternate one 19 ms; about
+  1 MiB more WebAssembly memory per terminal with its history full.
+- No new WebAssembly: `ghostty-vt.wasm` (668,141 bytes) was already in the
+  bundle for the views; `screen.ts` adds 6,368 bytes minified (2,725
+  gzipped).

@@ -51,7 +51,10 @@ and could only come close to the Herdr app's. Now:
   marks it as `null` (a space's `machine`, `machines()`, `on` omitted). The
   in-app core runs its terminals, each in the app's own shell (`ssh`, `hc
   machine`, `hc label` and a few file commands over the app's home); no
-  agents run there. What else only this computer offers is met over the
+  agents run there. As hc does for its terminals, the in-app core keeps a
+  screen for each of them, on the ghostty engine the window runs, and
+  paints a viewer from it when it attaches (docs/in-app-core.md, *This
+  computer's terminals*). What else only this computer offers is met over the
   app's own storage or cut: the folder and file pickers, `home()`,
   `appHome()`, `fonts()`, `watchFolder`, `exec`, `readTextFile` or
   `writeTextFile` without `on`, and the `~/.ssh/config` hosts Add machine
