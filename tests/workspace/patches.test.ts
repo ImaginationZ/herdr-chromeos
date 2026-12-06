@@ -12,7 +12,7 @@ const UPSTREAM = new URL("../../upstream/herdr-app/defaults/", import.meta.url).
 test("the patches apply to a copy and leave the submodule as it is", () => {
   expect(patches()).toEqual([
     "0002-search-key-name.patch", "0004-frames-search-key-name.patch", "0007-settings-ssh-config.patch", "0008-settings-own-updates.patch", "0009-frames-no-feedback-telemetry.patch",
-    "0010-welcome-main-layout-only.patch", "0011-welcome-no-own-computer.patch",
+    "0010-welcome-main-layout-only.patch", "0011-welcome-this-computer-terminal-only.patch",
   ]);
   const out = mkdtempSync(join(tmpdir(), "herdr-app-"));
   try {
@@ -59,9 +59,10 @@ test("the patches apply to a copy and leave the submodule as it is", () => {
     expect(settings).not.toContain('{ id: "privacy"');
     // 14: no Herdr 98 card in the welcome.
     expect(welcome).not.toContain("Herdr 98");
-    // 9 and 14: the welcome names no computer of the app's own, no herdr setup to carry over, no agent to edit mods.
-    expect(read(UPSTREAM, "frame/welcome/main.js")).toContain("background program on your computer");
-    expect(welcome).toContain("They run in herdr-core on the machines you add.");
+    // 2, 9 and 14: herdr-app's words, This computer as terminal only, no herdr setup to carry over, no agent to edit mods.
+    expect(welcome).toContain("background program on your computer");
+    expect(read(UPSTREAM, "frame/welcome/main.js")).toContain('"This computer", "here", true');
+    expect(welcome).toContain('"This computer", "terminal only", true');
     expect(welcome).not.toContain("this.comingFromHerdr(t)");
     expect(welcome).not.toContain('"Make it yours"');
   } finally {
