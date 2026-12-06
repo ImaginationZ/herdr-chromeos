@@ -1,0 +1,11 @@
+//go:build js
+
+package internet
+
+// js/wasm has no file locks, and the page is one process.
+
+// Acquire does nothing.
+func (fl *FileLocker) Acquire() error { return nil }
+
+// Release does nothing.
+func (fl *FileLocker) Release() {}

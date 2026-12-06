@@ -1,0 +1,24 @@
+//go:build js
+
+package bufio
+
+import (
+	"os"
+	"sync"
+
+	"github.com/sagernet/sing/common/buf"
+	M "github.com/sagernet/sing/common/metadata"
+)
+
+// js/wasm has no writev. Never reached: no conn there gives a syscall.RawConn.
+type syscallVectorisedWriterFields struct{ access sync.Mutex }
+
+func (w *SyscallVectorisedWriter) WriteVectorised(buffers []*buf.Buffer) error {
+	buf.ReleaseMulti(buffers)
+	return os.ErrInvalid
+}
+
+func (w *SyscallVectorisedPacketWriter) WriteVectorisedPacket(buffers []*buf.Buffer, _ M.Socksaddr) error {
+	buf.ReleaseMulti(buffers)
+	return os.ErrInvalid
+}
