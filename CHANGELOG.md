@@ -4,8 +4,28 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
-## [0.4.0] - 2026-12-05
+## [0.5.0] - 2026-12-05
 <!-- spotlight -->
+
+### New
+
+- **This computer, terminal only.** This computer is in the sidebar again, as in the Herdr app. Its spaces open terminals in the app's own shell, with ssh, hc machine add and login, and the files of the app's home. No agents run there.
+- **Logins typed in the terminal.** hc machine add, hc machine login and ssh take a password or a code where a machine asks for one, never stored. The machine's terminals share that login for 10 minutes.
+- **ssh-copy-id.** It adds this app's key to a machine's ~/.ssh/authorized_keys, so the next login asks nothing.
+
+### Changed
+
+- **Add machine as in Herdr.** It says to run hc machine add in a terminal; a new host key is asked there and written to ~/.ssh/known_hosts.
+- **Code in Herdr's colors.** Files highlights code with the Herdr app's own highlighter.
+- A terminal you have not looked at for 2 minutes lets go of its stream, and attaches again when shown.
+
+### Fixed
+
+- **Terminals after being away.** Terminals that went blank after the Chromebook slept attach again by themselves.
+- **Space names.** A space with no name takes its terminal's folder, as in the Herdr app.
+- **Menus.** A menu opens where you clicked and stays inside the window.
+
+## [0.4.0] - 2026-12-05
 
 ### New
 
