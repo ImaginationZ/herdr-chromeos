@@ -1,0 +1,38 @@
+//go:build js && wasm
+
+// Copied by build.sh next to a copy of go/wasm, to measure what a VLESS
+// client adds to the app's own WebAssembly. The globals keep both clients
+// reachable, so the linker keeps them, as real built-in transports would;
+// build.sh drops the one it does not measure.
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"net"
+	"syscall/js"
+
+	"herdr-chromeos/spike/networks/xray/minivless" // minivless
+	"herdr-chromeos/spike/networks/xray/xclient"   // xclient
+)
+
+var _ = context.Background
+var _ tls.Config
+var _ net.Conn
+
+func init() {
+	js.Global().Set("herdrXclient", js.FuncOf(func(_ js.Value, a []js.Value) any { // xclient
+		c, err := xclient.New([]byte(a[0].String())) // xclient
+		if err != nil {                               // xclient
+			return err.Error() // xclient
+		} // xclient
+		go c.Dial(context.Background(), a[1].String()) // xclient
+		return nil                                     // xclient
+	})) // xclient
+	js.Global().Set("herdrMinivless", js.FuncOf(func(_ js.Value, a []js.Value) any { // minivless
+		var id [16]byte                                                                // minivless
+		go minivless.DialWebSocket(context.Background(), a[0].String(), id, a[1].String()) // minivless
+		go minivless.DialTLS(context.Background(), nil, &tls.Config{}, id, a[1].String())   // minivless
+		return nil                                                                           // minivless
+	})) // minivless
+}

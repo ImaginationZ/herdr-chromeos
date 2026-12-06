@@ -1,0 +1,25 @@
+//go:build js && wasm
+
+// Copied by build.sh next to a copy of go/wasm, to measure what wgnode adds
+// to the app's own WebAssembly. The global keeps it reachable, so the
+// linker keeps it, as a real built-in transport would.
+package main
+
+import (
+	"context"
+	"net/netip"
+	"syscall/js"
+
+	"herdr-chromeos/spike/networks/wireguard/wgnode"
+)
+
+func init() {
+	js.Global().Set("herdrWireGuard", js.FuncOf(func(_ js.Value, a []js.Value) any {
+		n, err := wgnode.Start(wgnode.Config{PrivateKey: a[0].String(), Address: netip.MustParseAddr(a[1].String()), PeerKey: a[2].String()})
+		if err != nil {
+			return err.Error()
+		}
+		go n.Dial(context.Background(), a[3].String())
+		return nil
+	}))
+}
