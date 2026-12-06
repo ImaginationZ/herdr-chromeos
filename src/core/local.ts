@@ -5,11 +5,17 @@
 // terminals*). Each terminal's program is one the app starts (`Spawn`: the
 // app's shell, go/shell), not a process under a holder.
 //
-// [hub] What differs from hc, each for want of a process, a holder or a
-// screen emulator in the core:
-// - The screen is not emulated here: a new viewer's first paint is the
-//   terminal's recent output replayed (at most LOG_BYTES, from a line's
-//   start), and `terminal.read` is that output without its escapes.
+// Each live terminal has a screen (screen.ts) on the window's ghostty
+// engine, as hc keeps one per terminal: a viewer's first paint is the screen
+// and `history` lines above it, a viewer with resize notifications is
+// painted again after a resize, and `terminal.read` reads the screen.
+//
+// [hub] What differs from hc, each for want of a process or a holder:
+// - Without the engine (it did not load, or not yet), a new viewer's first
+//   paint is the terminal's recent output replayed (at most LOG_BYTES, from
+//   a line's start), and `terminal.read` is that output without its escapes.
+// - A finished terminal keeps its text (FINISHED_LINES and the screen), not
+//   its screen: the engine is released when the program ends.
 // - A program has no pid; `kill` ends it at once (reason `killed`).
 // - The app's terminals end when the app does. At the next start, a kept
 //   terminal (`keep`) gets a new shell in place, as hc restarts a kept
@@ -23,6 +29,7 @@ import { address as addressOf, checkName, local, parseId } from "./addr.ts";
 import { deliver } from "./events.ts";
 import { Params, RpcError, isObject, q, type Json, type JsonObject } from "./rpc.ts";
 import type { Core } from "./runtime.ts";
+import { Screen, type ScreenLoader } from "./screen.ts";
 import * as wire from "./wire.ts";
 
 /** How a program starts: what a holder's SPAWN carries. */
@@ -57,8 +64,10 @@ export interface SavedTerminals {
   terminals: JsonObject[];
 }
 
-/** How much recent output a new viewer is painted with. */
+/** How much recent output a new viewer is painted with, without a screen. */
 export const LOG_BYTES = 512 * 1024;
+/** History lines a finished terminal's text keeps (api.rs FINISHED_LINES). */
+export const FINISHED_LINES = 1000;
 /** hc's headless size, for a terminal started with none (config.rs `headless`). */
 export const HEADLESS = { cols: 200, rows: 120 };
 /** Finished terminals kept, at most (terminals.rs MAX_FINISHED), and for how long (RETAIN_MS). */
@@ -84,23 +93,34 @@ interface Term {
   id: number;
   record: JsonObject;
   program: Program | undefined;
+  /** Its screen, once the engine has made one; until then (or without one), `log`. */
+  screen: Screen | undefined;
   log: Uint8Array[];
   logBytes: number;
+  /** A finished terminal's text, when it had a screen. */
+  left: string | undefined;
   viewers: Viewer[];
-  /** Output seen since a wait started, for `output` waits. */
-  waiters: Set<() => void>;
+  /** Called with each output, and when it ends: for waits. */
+  waiters: Set<(bytes?: Uint8Array) => void>;
+}
+
+function newTerm(id: number, record: JsonObject): Term {
+  return { id, record, program: undefined, screen: undefined, log: [], logBytes: 0, left: undefined, viewers: [], waiters: new Set() };
 }
 
 export class LocalTerminals {
   nextId = 1;
   readonly terms = new Map<number, Term>();
   #saving: Promise<void> = Promise.resolve();
+  #noScreens = false;
 
   constructor(
     readonly core: Core,
     readonly spawn: Spawn | undefined,
     readonly shell: string[],
     readonly home: string,
+    /** Makes each live terminal's screen; without it, or when it fails, output is replayed. */
+    readonly screens?: ScreenLoader,
   ) {}
 
   /** The records saved last run: kept terminals restart with a new shell, others finish. */
@@ -112,7 +132,7 @@ export class LocalTerminals {
       const id = typeof r["address"] === "string" ? parseId(r["address"]) : undefined;
       if (id === undefined) continue;
       const record = structuredClone(r);
-      const t: Term = { id, record, program: undefined, log: [], logBytes: 0, viewers: [], waiters: new Set() };
+      const t = newTerm(id, record);
       this.terms.set(id, t);
       this.nextId = Math.max(this.nextId, id + 1);
       if (record["state"] !== "live") continue;
@@ -187,6 +207,9 @@ export class LocalTerminals {
     if (!this.spawn) throw RpcError.new("spawn_failed", "this core runs no programs", "check the program name and cwd");
     t.log = [];
     t.logBytes = 0;
+    t.screen?.dispose();
+    t.screen = undefined;
+    t.left = undefined;
     const rec = t.record;
     let program: Program | undefined;
     let ended = false;
@@ -211,6 +234,7 @@ export class LocalTerminals {
       throw RpcError.new("spawn_failed", e instanceof Error ? e.message : String(e), "check the program name and cwd");
     }
     t.program = program;
+    this.#makeScreen(t, program);
     Object.assign(rec, { state: "live", pid: null, exit_code: null, signal: null, reason: null, finished_ms: null, program_started_ms: Date.now() });
     if (restarted) this.#emit(t, "restarted", LocalTerminals.public(rec));
   }
@@ -273,7 +297,7 @@ export class LocalTerminals {
       rm: p.bool("rm"),
       template: null,
     };
-    const t: Term = { id, record, program: undefined, log: [], logBytes: 0, viewers: [], waiters: new Set() };
+    const t = newTerm(id, record);
     this.terms.set(id, t);
     try {
       this.#start(t, this.#env(t, env), false);
@@ -294,11 +318,45 @@ export class LocalTerminals {
     return result;
   }
 
+  /** One engine per live terminal; meanwhile its output is logged, then written to the screen. */
+  #makeScreen(t: Term, program: Program): void {
+    if (!this.screens || this.#noScreens) return;
+    this.screens().then(
+      (core) => {
+        if (t.program !== program || t.record["state"] !== "live" || this.terms.get(t.id) !== t) return core.dispose();
+        try {
+          const screen = new Screen(core, t.record["cols"] as number, t.record["rows"] as number);
+          screen.write(concat(t.log));
+          t.screen = screen;
+          t.log = [];
+          t.logBytes = 0;
+        } catch (e) {
+          core.dispose();
+          this.#noScreen(e);
+        }
+      },
+      (e) => this.#noScreen(e),
+    );
+  }
+
+  #noScreen(e: unknown): void {
+    if (this.#noScreens) return;
+    this.#noScreens = true;
+    this.core.log(`core: no screen for This computer's terminals, their output is replayed: ${String(e)}`);
+  }
+
   // ---- output, the end ---------------------------------------------------
 
   #output(t: Term, bytes: Uint8Array): void {
-    // A reset or a cleared history starts the replay over (RIS, ED 3).
     const text = latin1(bytes);
+    this.#title(t, text);
+    if (t.screen) {
+      t.screen.write(bytes);
+      for (const v of t.viewers) v.conn.with((out) => out.data(v.channel, bytes));
+      for (const w of [...t.waiters]) w(bytes);
+      return;
+    }
+    // A reset or a cleared history starts the replay over (RIS, ED 3).
     const cut = Math.max(text.lastIndexOf("\x1bc"), text.lastIndexOf("\x1b[3J"));
     if (cut >= 0) {
       t.log = [];
@@ -315,9 +373,8 @@ export class LocalTerminals {
       t.log[0] = only.slice(nl >= 0 ? nl + 1 : from);
       t.logBytes = t.log[0].byteLength;
     }
-    this.#title(t, text);
     for (const v of t.viewers) v.conn.with((out) => out.data(v.channel, bytes));
-    for (const w of [...t.waiters]) w();
+    for (const w of [...t.waiters]) w(bytes);
   }
 
   /** OSC 0 and 2 set the title, as ghostty's screen reports it. */
@@ -338,6 +395,12 @@ export class LocalTerminals {
     if (reason === "killed") program?.kill();
     const finished = Date.now();
     Object.assign(t.record, { state: "finished", exit_code: code, signal, reason, finished_ms: finished, pid: null });
+    if (t.screen) {
+      // What it left, as text; the engine goes (hc keeps a finished terminal's snapshot on disk).
+      t.left = t.screen.text(FINISHED_LINES).text;
+      t.screen.dispose();
+      t.screen = undefined;
+    }
     const end = { reason, exit_code: code, signal, finished_ms: finished };
     this.#emit(t, "finished", end);
     const reasonBytes = new TextEncoder().encode(JSON.stringify(end));
@@ -351,6 +414,8 @@ export class LocalTerminals {
 
   #remove(t: Term): void {
     if (!this.terms.delete(t.id)) return;
+    t.screen?.dispose();
+    t.screen = undefined;
     this.#emit(t, "removed", {}, t.record);
   }
 
@@ -364,12 +429,21 @@ export class LocalTerminals {
     });
   }
 
-  /** The screen as text, about: the last `rows + lines` lines of recent output, escapes stripped. */
+  /**
+   * The screen and `lines` of history as text: from its screen, or what a
+   * finished one left; without a screen, about: the last `rows + lines`
+   * lines of recent output, escapes stripped.
+   */
   text(t: Term, lines: number): string {
-    const all = plain(new TextDecoder().decode(concat(t.log)));
-    const rows = (t.record["rows"] as number) + lines;
+    return this.#read(t, lines).text;
+  }
+
+  #read(t: Term, lines: number): { text: string; complete: boolean } {
+    if (t.screen) return t.screen.text(lines);
+    const rows = (t.record["rows"] as number) + (t.left === undefined ? lines : Math.min(lines, FINISHED_LINES));
+    const all = t.left ?? plain(new TextDecoder().decode(concat(t.log)));
     const split = all.replace(/\n+$/, "").split("\n");
-    return split.slice(-rows).join("\n");
+    return { text: split.slice(-rows).join("\n"), complete: true };
   }
 
   // ---- the terminal methods --------------------------------------------
@@ -422,7 +496,10 @@ export class LocalTerminals {
   read(p: Params): JsonObject {
     const t = this.resolve(p.string("terminal"));
     const lines = typeof p.p["lines"] === "number" ? Math.max(0, p.p["lines"]) : 0;
-    return { text: this.text(t, lines), complete: true, how: lines > 0 ? "history" : "screen" };
+    const full = t.screen?.alt === true;
+    const { text, complete } = this.#read(t, lines);
+    // A full-screen program keeps its history to itself (hc stitches it by scrolling; here, the screen).
+    return { text, complete, how: lines > 0 && !full ? "history" : "screen" };
   }
 
   #live(t: Term): Program {
@@ -467,8 +544,9 @@ export class LocalTerminals {
   /** Until it exits, prints `output`, or the timeout: `terminal.wait` for a program that reports no status. */
   #wait(t: Term, w: { output: string | undefined; timeoutS: number }): Promise<JsonObject> {
     const a = t.record["address"] as string;
-    const from = concat(t.log).byteLength;
-    const startLog = t.log;
+    // What it printed since the wait began, the latest LOG_BYTES.
+    let seen: Uint8Array[] = [];
+    let seenBytes = 0;
     const result = (reason: string): JsonObject => ({
       terminal: a,
       reason,
@@ -483,12 +561,16 @@ export class LocalTerminals {
         clearTimeout(timer);
         resolve(result(reason));
       };
-      const check = () => {
+      const check = (bytes?: Uint8Array) => {
         if (t.record["state"] !== "live") return done("exit");
-        if (w.output !== undefined) {
-          const all = concat(t.log);
-          const since = t.log === startLog ? all.subarray(Math.min(from, all.byteLength)) : all;
-          if (plain(new TextDecoder().decode(since)).includes(w.output)) done("output");
+        if (w.output !== undefined && bytes) {
+          seen.push(bytes.slice());
+          seenBytes += bytes.byteLength;
+          while (seenBytes > LOG_BYTES && seen.length > 1) seenBytes -= seen.shift()!.byteLength;
+          if (plain(new TextDecoder().decode(concat(seen))).includes(w.output)) {
+            seen = [];
+            done("output");
+          }
         }
       };
       const timer = setTimeout(() => done("timeout"), w.timeoutS * 1000);
@@ -523,8 +605,9 @@ export class LocalTerminals {
     t.viewers.push(v);
     if (!observe) this.#applySize(t);
     const [cols, rows] = [t.record["cols"] as number, t.record["rows"] as number];
-    // The first paint: hc's CAN, then the screen; here, the recent output.
-    const paint = concat([new Uint8Array([0x18]), ...t.log]);
+    // The first paint: hc's CAN, then the screen and `history` lines; without a screen, the recent output.
+    const history = typeof p.p["history"] === "number" && Number.isInteger(p.p["history"]) && p.p["history"] > 0 ? p.p["history"] : 0;
+    const paint = t.screen ? t.screen.paint(history, v.sizeControl) : concat([new Uint8Array([0x18]), ...t.log]);
     conn.with((out) => {
       out.openPaused(channel);
       if (v.sizeControl) out.sizeMarker(channel, wire.SIZE_CONTROL, notice(cols, rows, v.leads));
@@ -628,6 +711,8 @@ export class LocalTerminals {
     let [cols, rows] = leader ? leader.size : [cur, curRows];
     if (!(cols > 0 && rows > 0)) [cols, rows] = [cur, curRows];
     const resized = cols !== cur || rows !== curRows;
+    if (resized) t.screen?.resize(cols, rows);
+    let repaint: Uint8Array | undefined;
     for (const v of t.viewers) {
       const leads = v === leader;
       const changed = v.leads !== leads;
@@ -635,7 +720,13 @@ export class LocalTerminals {
       if (v.sizeControl) {
         if (resized || changed) v.conn.with((out) => out.sizeMarker(v.channel, wire.SIZE_CONTROL, notice(cols, rows, leads)));
       } else if (v.resizeNotifications && resized) {
-        v.conn.with((out) => out.repaint(v.channel, wire.RESIZE, size4(cols, rows)));
+        // The new grid, then the screen at it (viewers.rs `queue_resize_paints`).
+        if (t.screen) repaint ??= t.screen.paint(0, false);
+        const paint = repaint;
+        v.conn.with((out) => {
+          out.repaint(v.channel, wire.RESIZE, size4(cols, rows));
+          if (paint) out.data(v.channel, paint);
+        });
       }
     }
     if (resized) {
