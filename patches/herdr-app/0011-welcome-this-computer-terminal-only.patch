@@ -1,0 +1,43 @@
+Deviations 2, 9 and 14 (docs/herdr-parity.md): This computer runs terminals
+only, no herdr setup to carry over, no personal mods.
+
+The welcome keeps herdr-app's words but for three places. Page two's row
+for This computer says "terminal only" in place of "here": its spaces open
+terminals in the app's own shell, and no agents run there. "Coming from
+herdr?" (`herdr-app --skill`, ~/.config/herdr/config.toml) goes: the app has
+no herdr setup to carry over. The last page's "Make it yours" goes: its line
+asks an agent to change the window's files in ~/.config/herdr-app, which the
+app does not have. Applies after 0010 (the owner, 2026-12-05).
+
+
+--- a/defaults/frame/welcome/main.js
++++ b/defaults/frame/welcome/main.js
+@@ -336,8 +336,7 @@
+       .child(this.feature(t, "layers", "Your other machines, in the same window", "A server or a Mac mini runs its own herdr-core, so its agents keep going even while this laptop sleeps."))
+       .child(div().h(1).bg(t.border))
+       .child(h_flex().gap(10).items_center().child(div().w(84).text_size(13).text_color(t.muted).child("Appearance")).child(this.segment(t, APPEARANCES, this.appearance, (v, cx) => this.setAppearance(v, cx))))
+-      .child(h_flex().gap(10).items_center().child(div().w(84).text_size(13).text_color(t.muted).child("Size")).child(this.sizeControl(t)))
+-      .child(this.comingFromHerdr(t));
++      .child(h_flex().gap(10).items_center().child(div().w(84).text_size(13).text_color(t.muted).child("Size")).child(this.sizeControl(t)));
+   }
+ 
+   machineRow(t, icon, name, note, ok) {
+@@ -365,7 +364,7 @@
+           .border_color(t.border)
+           .bg(t.background)
+           .overflow_hidden()
+-          .child(this.machineRow(t, "monitor", "This computer", "here", true))
++          .child(this.machineRow(t, "monitor", "This computer", "terminal only", true))
+           .children(this.machines.map((m) => v_flex()
+             .child(this.machineRow(t, "server", m.name, m.state === "connected" ? "connected" : (m.state ?? "offline").replace(/_/g, " "), m.state === "connected"))
+             .when(m.state === "needs_login", el => el.child(v_flex().p(12).gap(6)
+@@ -483,9 +482,6 @@
+             ),
+         ),
+       )
+-      .child(this.title(t, "Make it yours", "Every part of this window is a layout or a mod: plain files your agent can change or add to. Give it this line to start:"))
+-      .child(this.copyLine(t, ASK))
+-      .child(this.para(t, "Then ask for anything: \u201cmove the sidebar to the right\u201d, \u201ca panel with my pull requests\u201d."))
+       .child(
+         v_flex()
+           .gap(6)

@@ -95,7 +95,7 @@ nothing else.
 | `0008-settings-own-updates.patch` | 6, 10 | Settings > Updates: no herdr-core group, and the app's row says it installs as an app rather than "a build from source"; a machine's Update says it updates hc there |
 | `0009-frames-no-feedback-telemetry.patch` | 11 | Settings has no Privacy section and no Send feedback button; the welcome's last page and What's new drop their "Send feedback" lines |
 | `0010-welcome-main-layout-only.patch` | 14 | The welcome's last page drops its card on more layouts (Herdr 98) in Settings |
-| `0011-welcome-no-own-computer.patch` | 9, 14 | The welcome's first page says the terminals run in herdr-core on the machines added, not on this computer, and drops *Coming from herdr?*; the last page drops *Make it yours* (an agent editing `~/.config/herdr-app`) |
+| `0011-welcome-this-computer-terminal-only.patch` | 2, 9, 14 | The welcome keeps herdr-app's words; page two's row for This computer says "terminal only" in place of "here"; page one drops *Coming from herdr?*; the last page drops *Make it yours* (an agent editing `~/.config/herdr-app`) (the owner, 2026-12-05) |
 
 The palette and What's new carry no patch but 0004 and 0009: the commands the
 app does not run (deviations 10, 11, 12 and 14) are left out of `commands()`
@@ -135,7 +135,7 @@ herdr-app yet:
 
 | Where | herdr-app | The app now | Why |
 | --- | --- | --- | --- |
-| The welcome's text | Page 1 and 4 speak of herdr-core on this computer, "Coming from herdr?" with `herdr-app --skill`, and an agent reading `~/.config/herdr-app/AGENTS.md` | As herdr-app | Unchanged text; this computer and its config do not exist in the app; changing it is for the owner to decide |
+| The welcome's text | Page 1 and 4 speak of herdr-core on this computer, "Coming from herdr?" with `herdr-app --skill`, and an agent reading `~/.config/herdr-app/AGENTS.md` | herdr-app's words but for patch 0011: This computer marked "terminal only", *Coming from herdr?* and *Make it yours* gone | The owner, 2026-12-05: herdr-app's wording, with This computer described as terminal only |
 | The welcome after an update from 0.3.0 or version 2 | Shown once on a first install (`frame.welcomed` unset) | Shown once on the first launch of this version, since no version before had it | As herdr-app's rule; those versions had no welcome to record |
 | Settings > Look: terminal font weight, bold weight, cell width | The terminal draws with them | Written to `settings.json`; the terminal does not apply them yet | `@wterm/dom` takes a font family, size and line height only |
 | Settings > Machines > Update | Copies this computer's hc | Runs `hc update` there, or hc's installer (deviation 6); shown, as in herdr-app, only for a machine whose hc is older than the in-app core's 0.1.23 | Not tried on a real machine with an older hc yet |
@@ -198,7 +198,7 @@ A line of a dialog can break a word later than GPUI breaks it (Remove's
 | `worktree` | Opened by others | Runs unchanged from the space menu and `new-menu`: New, Open and Remove, with `worktrees.directory` from `appHome()`'s `settings.json` (`tests/herdr/panels.test.ts`, `tests/e2e/iwa.ts`) |
 | Settings | Opened by `app.settings`, the sidebar's gear, the palette | Runs as herdr-app's `frame-settings` with patches 0007 to 0009 (4, 6, 10, 11), and This computer's row (2); Look writes `settings.json` and applies at once; Machines renames, removes and updates over the in-app core and edits `~/.ssh/config`; fonts as 8 (`tests/herdr/`, `tests/e2e/iwa.ts`) |
 | palette | Opened by `app.palette`, Search or run | Runs unchanged but for 0004 (13); offers only the commands the app runs (`tests/herdr/`) |
-| welcome | Opened on a first install and by `app.welcome` | Runs with 0004, 0009, 0010 and 0011 (13, 11, 14, 9), and lists This computer (2); its Add a machine opens Add machine (`tests/herdr/`, `tests/e2e/iwa.ts`) |
+| welcome | Opened on a first install and by `app.welcome` | Runs with 0004, 0009, 0010 and 0011 (13, 11, 14, 2 and 9), and lists This computer as terminal only (2); its Add a machine opens Add machine (`tests/herdr/`, `tests/e2e/iwa.ts`) |
 | whatsnew | Opened by `app.whats_new` and for a spotlight | Runs unchanged but for 0009 (11), with this project's notes, `CHANGELOG.md` (10) |
 | feedback | Opened by commands | Not supported (11) |
 | `workspace-chrome` | No (it holds the shared icons) | Its icons used by the others |
