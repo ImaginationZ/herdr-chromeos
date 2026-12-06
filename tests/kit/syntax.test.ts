@@ -1,18 +1,24 @@
-// The DOM Editor's tokenizer (src/kit/syntax.js) against herdr-app's syntect
-// highlighter as the Herdr app draws it. fixtures/syntax-probe.json holds a
-// short file per language family and, per character, the semantic name the
-// Herdr app's files viewer colors it with (K keyword, F function, T type,
-// N number, O operator, C constant, S string, B comment, Y boolean, . plain),
-// read from its screenshots in the reference container
-// (dist/reference/s6-syn-*.png, docs/herdr-parity.md).
+// The DOM Editor's highlighter (src/kit/syntax.js: herdr-app's syntect in
+// WebAssembly, rust/syntax) on a short file per language family.
+// fixtures/syntax-probe.json holds, per character, the semantic name it gets
+// (K keyword, F function, T type, N number, O operator, C constant, S string,
+// B comment, Y boolean, . plain, punctuation and variable included, which
+// herdr-app's default colors leave plain). It is syntect's output, the code
+// and grammars herdr-app runs; the Herdr app's screenshots in the reference
+// container (dist/reference/s6-syn-*.png) agree, pixel by pixel where
+// checked: a string's quotes, a comment's `//` and a float's `.` are plain,
+// `Vec` in `Vec::new()` is a type (2026-12-05; the earlier hand reading of
+// those screenshots took a word's color for each of its characters).
 //
-//   bun test tests/kit/syntax.test.ts
+//   bun run build:syntax && bun test tests/kit/syntax.test.ts
 
-import { describe, expect, test } from "bun:test";
-import { highlight, language, styleOf } from "../../src/kit/syntax.js";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { highlight, language, loadSyntax, styleOf } from "../../src/kit/syntax.js";
 import probe from "./fixtures/syntax-probe.json";
 
-const LETTER: Record<string, string> = { keyword: "K", function: "F", type: "T", number: "N", operator: "O", constant: "C", string: "S", comment: "B", boolean: "Y", variable: "." };
+const LETTER: Record<string, string> = { keyword: "K", function: "F", type: "T", number: "N", operator: "O", constant: "C", string: "S", comment: "B", boolean: "Y", variable: ".", punctuation: "." };
 
 function letters(text: string, lang: string | null): string[] {
   const lines = text.split("\n");
@@ -22,6 +28,10 @@ function letters(text: string, lang: string | null): string[] {
     return cells.join("");
   }).slice(0, -1);
 }
+
+beforeAll(async () => {
+  await loadSyntax(await readFile(join(import.meta.dir, "../../dist/herdr-syntax.wasm")));
+});
 
 describe("syntax: the semantic names herdr-app's files viewer shows", () => {
   for (const [file, { text, names }] of Object.entries(probe as Record<string, { text: string; names: string[] }>)) {

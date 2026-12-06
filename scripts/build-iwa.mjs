@@ -43,8 +43,9 @@ const run = (cmd, argv, cwd = root, env = {}) =>
 // 1. Doriterm's packages, from its lockfile
 run(bun, ["install", "--frozen-lockfile", "--ignore-scripts"], doriterm);
 
-// 2. The SSH client
+// 2. The SSH client and the syntax highlighter (rust/syntax)
 run("bun", ["run", "build:ssh"], root, { PATH: `${join(homedir(), ".bun/bin")}:${process.env.PATH}` });
+run("bun", ["run", "build:syntax"], root, { PATH: `${join(homedir(), ".bun/bin")}:${process.env.PATH}` });
 
 // 3. The window and its mods
 rmSync(out, { recursive: true, force: true });

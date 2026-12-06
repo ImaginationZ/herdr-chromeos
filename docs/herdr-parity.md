@@ -175,11 +175,15 @@ gutter, the 23 px code rows, Changes' list with its counts (3 files, +7
 and red and green rows, the commit box, the space menu's worktree rows,
 and the worktree dialogs' text (New, Open with its two checkouts, Remove).
 A line of a dialog can break a word later than GPUI breaks it (Remove's
-"The branch stays."): DOM text is a little narrower. Where they do not:
+"The branch stays."): DOM text is a little narrower. The viewer's colors
+are herdr-app's own: its syntect highlighter (`syntax.rs`, syntect 5.3.0
+with its default grammars) runs in the page as WebAssembly (`rust/syntax`,
+`src/kit/syntax.js`; since 2026-12-05, in place of a tokenizer per language
+family), so each run gets the scope name and color it gets there. Where
+they do not:
 
 | Where | herdr-app | The app now | Why |
 | --- | --- | --- | --- |
-| The viewer's colors | syntect's Sublime grammars name each scope (`syntax.rs`) | A tokenizer per language family (`src/kit/syntax.js`) that gives the names those grammars give on the reference's sample files (`tests/kit/syntax.test.ts`); a rare construct, an embedded language or a language it does not know is drawn differently or plain | No syntect in the browser |
 | The viewer's reading aids | gpui-base's `Editor`: brace folding (`folding`, on by default), a selection the editor draws over the whole text | No folding; the browser's selection, which a drag extends over the rows drawn only (Ctrl+A then copy gives the whole file) | The kit's `Editor` is read-only and draws only the rows on screen; `files` asks for nothing more |
 | The viewer's text | Drawn by GPUI in the terminal font | The same font and size in DOM text: the same rows, a glyph's antialiasing differs | DOM rendering |
 

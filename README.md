@@ -48,15 +48,18 @@ must then authorize again.
 
 ## Build and test
 
-In `devbox` (Go 1.26 through `go.mod`'s toolchain, bun, Node, Playwright's
-Chromium; fleet `hosts/devbox/STATE.md`):
+In `devbox` (Go 1.26 through `go.mod`'s toolchain, Rust with its
+`wasm32-unknown-unknown` standard library and binaryen's `wasm-opt` for the
+syntax highlighter, bun, Node, Playwright's Chromium; fleet
+`hosts/devbox/STATE.md`):
 
 ```sh
 git submodule update --init
 npm install
 bun run test                          # every bun test: SSH, the in-app core, the window
-bun run test:go                       # go/sshlink
-bun test tests/kit tests/herdr tests/workspace   # the window alone: the kit, the herdr module, the workspace
+bun run test:go                       # go/sshlink and go/shell
+bun run test:rust                     # rust/syntax, herdr-app's syntect highlighter
+bun test tests/kit tests/herdr tests/workspace   # the window alone (after bun run build:syntax)
 node scripts/build-iwa.mjs --test     # the test build in dist/iwa/
 node scripts/csp-check.mjs dist/iwa   # the built app under the IWA's policy, no violation
 bun tests/e2e/iwa.ts                  # the whole app in Chromium: Add machine, two machines, updates

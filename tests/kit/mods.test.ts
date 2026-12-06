@@ -291,11 +291,11 @@ describe("the kit against GPUI's rules", () => {
     expect(nums[0]![0]).toBe("1");
     expect(nums[0]![1]).toBe("rgb(17, 17, 17)"); // the cursor's line: the foreground
     expect(nums[1]![1]).not.toBe(nums[0]![1]); // the others: muted
-    const color = (text: string) => ed.locator("span", { hasText: new RegExp(`^${text.replace(/[()+]/g, "\\$&")}$`) }).first().evaluate((n) => getComputedStyle(n).color);
+    const color = (text: string) => ed.locator("span", { hasText: new RegExp(`^\\s*${text.replace(/[()+]/g, "\\$&")}$`) }).first().evaluate((n) => getComputedStyle(n).color);
     expect(await color("export")).toBe("rgb(170, 0, 170)"); // keyword
-    expect(await color("f")).toBe("rgb(0, 0, 170)"); // function, after `function`
-    expect(await color("// one")).toBe("rgb(136, 136, 136)"); // comment
-    expect(await color('"s"')).toBe("rgb(0, 170, 0)"); // string
+    expect(await color("f")).toBe("rgb(0, 0, 170)"); // function, after `function` (syntect's JavaScript reads `export function f(` with no `async` as a call)
+    expect(await color("one")).toBe("rgb(136, 136, 136)"); // comment; its `//` is punctuation, plain, as in herdr-app
+    expect(await color("s")).toBe("rgb(0, 170, 0)"); // string; its quotes are punctuation, plain
     expect(await color("42")).toBe("rgb(170, 0, 0)"); // number
     expect(await color("A")).toBe("rgb(170, 170, 0)"); // type, after `class`
     expect(await ed.locator("span", { hasText: /^B$/ }).count()).toBe(0); // plain after `extends`, as syntect's JavaScript has it
@@ -313,7 +313,7 @@ describe("the kit against GPUI's rules", () => {
       return data.getData("text/plain");
     });
     expect(copied.split("\n")).toHaveLength(100);
-    expect(copied.startsWith("export function f(x) {\n  // one")).toBe(true);
+    expect(copied.startsWith("export async function f(x) {\n  // one")).toBe(true);
     // Scrolled to the end, the last lines are drawn.
     await ed.evaluate((n) => { const s = n.firstElementChild as HTMLElement; s.scrollTop = s.scrollHeight; });
     await page.waitForFunction(() => [...document.querySelectorAll(".gk-editor [data-gk-line]")].some((r) => r.textContent === "const v94 = 94;"));
