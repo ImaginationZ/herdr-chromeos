@@ -488,3 +488,15 @@ Checked in `devbox`: `bun run test` 292 pass; the window's tests 161 pass;
 `tests/e2e/iwa.ts` 12 steps and `tests/e2e/away.ts` pass. For the owner:
 the update from 0.5.0 by itself (Chrome's schedule, no Update clicked), and
 `mount` with the real folder picker and its permission prompt.
+
+
+## 0.5.2: released
+
+Released 2026-12-06 as `v0.5.2` on GitHub, with `update.json`
+(`herdr-chromeos-0.5.2.swbn`, 17,973,113 bytes, the same Web Bundle ID).
+0.5.1 did not reach the Dragonfly by itself (the owner, 2026-12-06): Chrome
+checks a user-installed IWA in the background only when its manifest has
+`update_manifest_url` (developer.chrome.com, IWA version management), and
+0.4.0 to 0.5.1 had none. 0.5.2's manifest names the release's
+`update.json`. For the owner: Update in `chrome://iwa-dev` once more to
+0.5.2; after that, the next version should arrive by itself.
