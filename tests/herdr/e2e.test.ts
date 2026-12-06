@@ -21,6 +21,7 @@ import { hc } from "../../src/herdr/hc-cli.ts";
 import { within } from "../support.ts";
 import { startMachines, type Machines } from "../core/machines-ssh.ts";
 import { buildE2e } from "./build.ts";
+import pkg from "../../package.json";
 
 const STEP = 20_000;
 const SHOTS = process.env.SPIKE_SHOTS ?? join(import.meta.dir, "../../dist/herdr-e2e-shots");
@@ -496,7 +497,7 @@ describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
     await until(async () => !(await e2e(c, "s.overlays()")).includes(id), "the welcome closes");
     expect(await e2e(c, `s.herdr.shared("frame.welcomed")`)).toBe("skipped");
     expect(await e2e(c, "s.app.openAtStart()")).toBe(null);
-    expect(JSON.parse(await e2e(c, `s.app.home.read("update-notes.json")`))).toEqual({ last_run: "0.4.0", presented: [] });
+    expect(JSON.parse(await e2e(c, `s.app.home.read("update-notes.json")`))).toEqual({ last_run: pkg.version, presented: [] });
   }, 60_000);
 
   test("Settings opens as herdr-app's dialog, its sections render, and Privacy and Send feedback are not there", async () => {
@@ -513,7 +514,7 @@ describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
     await c.screenshot({ path: join(SHOTS, "settings-alerts.png") });
     // Updates (deviation 10): this project's version, What's new, no herdr-core group.
     await click(c, "st-s-updates");
-    await until(async () => (await s.innerText()).includes("Herdr 0.4.0"), "Updates");
+    await until(async () => (await s.innerText()).includes(`Herdr ${pkg.version}`), "Updates");
     expect(await s.innerText()).not.toContain("herdr-core");
     expect(await s.innerText()).not.toContain("build from source");
     expect(await s.innerText()).toContain("What's new");
@@ -636,7 +637,7 @@ describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
     await e2e(c, `s.herdr.run("app.whats_new", {})`);
     await shown(c, "whatsnew");
     const n = c.locator('[data-gk-id="whatsnew"]');
-    await until(async () => (await n.innerText()).includes("The Herdr app's window"), "0.4.0's notes");
+    await until(async () => (await n.innerText()).includes("This computer, terminal only"), "the newest version's notes (CHANGELOG.md)");
     expect(await n.innerText()).not.toContain("Send feedback");
     await c.screenshot({ path: join(SHOTS, "whatsnew.png") });
     await click(c, "wn-done");
