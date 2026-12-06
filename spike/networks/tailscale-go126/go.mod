@@ -1,0 +1,11 @@
+module herdr-chromeos/spike/networks/tailscale-go126
+
+go 1.26.11
+
+require tailscale.com v1.102.4
+
+require (
+	github.com/go-json-experiment/json v0.0.0-20260214004413-d219187c3433 // indirect
+	go4.org/mem v0.0.0-20240501181205-ae6ca9944745 // indirect
+	golang.org/x/exp v0.0.0-20260410095643-746e56fc9e2f // indirect
+)
