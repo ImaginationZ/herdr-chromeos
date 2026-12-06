@@ -4,8 +4,16 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { HcConnection } from "../../upstream/doriterm/packages/client/src/connection.ts";
-import { memoryStorage, startCore, type InAppCore, type ProgramIo, type ProgramSpec, type Saved } from "../../src/core/index.ts";
+import { memoryStorage, startCore, type InAppCore, type ProgramIo, type ProgramSpec, type Saved, type ScreenLoader } from "../../src/core/index.ts";
 import { FAST, eventually } from "./support.ts";
+import { EnginePool } from "../../upstream/doriterm/packages/ghostty-wasm/src/engine-pool.ts";
+import { loadGhosttyWasm, type GhosttyCore } from "../../upstream/doriterm/packages/ghostty-wasm/node_modules/@wterm/ghostty/dist/index.js";
+import { SCREEN_HISTORY_BYTES } from "../../src/core/screen.ts";
+
+/** The window's engine, as app/boot.ts gives it to the core, loaded from the file. */
+const wasmUrl = new URL("../../upstream/doriterm/packages/ghostty-wasm/wasm/ghostty-vt.wasm", import.meta.url).href;
+const pool = new EnginePool(() => loadGhosttyWasm(wasmUrl));
+const screens: ScreenLoader = () => pool.core({ scrollbackLimit: SCREEN_HISTORY_BYTES });
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -43,10 +51,10 @@ afterEach(async () => {
   cores = [];
 });
 
-async function setup(saved: Saved = {}) {
+async function setup(saved: Saved = {}, opts: { screens?: ScreenLoader } = {}) {
   const programs = new Programs();
   const storage = memoryStorage({ core: { id: "c0ffee00c0ffee00c0ffee00c0ffee00", name: "here" }, ...saved });
-  const core = await startCore({ storage, openLink: async () => Promise.reject(new Error("no machines")), name: "here", timing: FAST, log: () => {}, spawn: programs.spawn, home: "/home/herdr-chromeos" });
+  const core = await startCore({ storage, openLink: async () => Promise.reject(new Error("no machines")), name: "here", timing: FAST, log: () => {}, spawn: programs.spawn, home: "/home/herdr-chromeos", screens: opts.screens });
   cores.push(core);
   const hc = await HcConnection.open(core.connect());
   return { core, hc, programs, storage };
@@ -59,8 +67,9 @@ function collect(stream: { onData(l: (b: Uint8Array) => void): unknown }): { tex
 }
 
 describe("This computer's terminals", () => {
-  test("run, list, attach, type, read, and the end", async () => {
-    const { hc, programs, core } = await setup();
+  for (const screened of [false, true])
+  test(`run, list, attach, type, read, and the end${screened ? ", with screens" : ""}`, async () => {
+    const { hc, programs, core } = await setup({}, { screens: screened ? screens : undefined });
     const feed = await hc.subscribe({});
     const events: any[] = [];
     feed.onEvent((e: any) => events.push(e));
@@ -167,5 +176,242 @@ describe("This computer's terminals", () => {
     const t = await second.hc.call("terminal.run", {});
     expect(t.address).toBe("t3");
     second.hc.close();
+  });
+});
+
+/** A viewer's terminal: the same engine, painted with what a stream brings. */
+async function viewer(cols: number, rows: number, stream: { onData(l: (b: Uint8Array) => void): unknown }) {
+  const term = (await pool.core({ scrollbackLines: 5000 })) as GhosttyCore;
+  term.init(cols, rows);
+  stream.onData((b) => term.writeRaw(b));
+  const row = (get: (c: number) => { char: number; chars?: string; width?: number }, n: number) => {
+    let s = "";
+    for (let c = 0; c < n; c++) {
+      const cell = get(c);
+      if (cell.width === 0) continue;
+      s += cell.chars ?? String.fromCodePoint(cell.char || 32);
+    }
+    return s.replace(/ +$/, "");
+  };
+  return {
+    term,
+    screen: () => Array.from({ length: term.getRows() }, (_, r) => row((c) => term.getCell(r, c), term.getCols())),
+    history: () => Array.from({ length: term.getScrollbackCount() }, (_, i) => row((c) => term.getScrollbackCell(term.getScrollbackCount() - 1 - i, c), term.getScrollbackLineLen(term.getScrollbackCount() - 1 - i))),
+    cell: (r: number, c: number) => term.getCell(r, c),
+    resize: (c: number, r: number) => term.resize(c, r),
+  };
+}
+
+/** The core's own screen of t1, as rows of text. */
+function coreScreen(core: InAppCore): string[] {
+  const s = core.core.local!.terms.get(1)!.screen!;
+  return Array.from({ length: s.rows }, (_, r) => {
+    let t = "";
+    for (let c = 0; c < s.cols; c++) {
+      const cell = s.core.getCell(r, c);
+      if (cell.width === 0) continue;
+      t += cell.chars ?? String.fromCodePoint(cell.char || 32);
+    }
+    return t.replace(/ +$/, "");
+  });
+}
+
+describe("This computer's screens (the window's ghostty engine)", () => {
+  async function started(size = { cols: 40, rows: 10 }) {
+    const s = await setup({}, { screens });
+    await s.hc.call("terminal.run", { size });
+    await eventually(() => s.core.core.local!.terms.get(1)!.screen !== undefined, 3000, "the screen");
+    const io = s.programs.started[0]!.io;
+    const print = async (text: string) => {
+      io.output(enc.encode(text));
+      await Promise.resolve();
+    };
+    return { ...s, io, print };
+  }
+
+  test("a full-screen program is painted again on reattach, its primary screen kept behind it", async () => {
+    const { hc, core, print } = await started();
+    for (let i = 1; i <= 15; i++) await print(`line ${i}\r\n`);
+    await print("$ vi notes\r\n");
+    // vi: the alternate screen, a frame in color, its cursor, the modes it wants. The switch arrives in two pieces.
+    await print("\x1b[?10");
+    await print("49h\x1b[H\x1b[2J\x1b[?1h\x1b[?2004h\x1b[?1002h\x1b[?1006h");
+    await print("\x1b[1;1H\x1b[7m notes \x1b[0m\x1b[3;5H\x1b[31mred\x1b[0m and \x1b[38;2;10;200;30mgreen\x1b[0m\x1b[10;1H\x1b[1m-- INSERT --\x1b[0m\x1b[3;9H");
+    expect(core.core.local!.terms.get(1)!.screen!.alt).toBe(true);
+
+    const s1 = await hc.attach({ terminal: "t1", cols: 40, rows: 10, history: 100 } as any);
+    const v = await viewer(40, 10, s1);
+    await eventually(() => v.screen()[9] === "-- INSERT --", 3000, "the frame");
+    expect(v.term.usingAltScreen()).toBe(true);
+    expect(v.screen()).toEqual(coreScreen(core));
+    expect(v.screen()[2]).toBe("    red and green");
+    expect(v.term.getCursor()).toMatchObject({ row: 2, col: 8 });
+    // The program's red is still color 1, so the viewer's theme colors it; truecolor stays truecolor.
+    const red = await pool.core({});
+    red.init(4, 1);
+    red.writeString("\x1b[31mr");
+    expect(v.cell(2, 4).fgRgb).toBe(red.getCell(0, 0).fgRgb);
+    red.dispose();
+    expect(v.cell(2, 12).fgRgb).toBe((10 << 16) | (200 << 8) | 30);
+    expect(v.cell(0, 0).flags & 0x20).toBe(0x20);
+    expect(v.cell(9, 0).flags & 0x01).toBe(1);
+    expect([v.term.cursorKeysApp(), v.term.bracketedPaste(), v.term.mouseTracking(), v.term.mouseEncoding()]).toEqual([true, true, 1002, "sgr"]);
+
+    // vi quits: the viewer's primary screen and history are the ones it hid.
+    await print("\x1b[?1049l\x1b[?1l\x1b[?2004l\x1b[?1002l\x1b[?1006l$ ");
+    await eventually(() => !v.term.usingAltScreen(), 3000, "the primary screen");
+    await eventually(() => v.screen().join("\n") === coreScreen(core).join("\n"), 3000, "the same primary screen");
+    expect(v.screen()[8]).toBe("$ vi notes");
+    expect(v.history().slice(-2)).toEqual(["line 6", "line 7"]);
+    expect(v.term.bracketedPaste()).toBe(false);
+    v.term.dispose();
+    hc.close();
+  });
+
+  for (const mode of [47, 1047, 1049])
+  test(`the alternate screen by mode ${mode}: painted on it, the primary screen back after`, async () => {
+    const { hc, core, print } = await started({ cols: 30, rows: 4 });
+    for (let i = 0; i < 8; i++) await print(`line ${i}\r\n`);
+    await print(`\x1b[31mprompt> \x1b[?${mode}h\x1b[2;3HALT\x1b[`);
+    const s = await hc.attach({ terminal: "t1", observe: true, cols: 30, rows: 4, history: 3 } as any);
+    const v = await viewer(30, 4, s);
+    await eventually(() => v.screen()[1] === "  ALT", 3000, "the alternate screen");
+    await print(`0m\x1b[?${mode}lafter\r\n`);
+    await eventually(() => v.screen().join("\n") === coreScreen(core).join("\n"), 3000, "the primary screen");
+    expect(v.history()).toContain("line 3");
+    v.term.dispose();
+    hc.close();
+  });
+
+  test("a viewer with size control keeps soft wraps as wraps", async () => {
+    const { hc, core, print } = await started({ cols: 20, rows: 5 });
+    await print("y".repeat(30) + "\r\n$ ");
+    const s = await hc.attach({ terminal: "t1", cols: 20, rows: 5, size_control: true, history: 10 } as any);
+    const v = await viewer(20, 5, s);
+    await eventually(() => v.screen().join("\n") === coreScreen(core).join("\n"), 3000, "the screen");
+    expect(v.term.getRowMetadata(1)).toMatchObject({ continuesPrevious: true });
+    // Widened, the viewer joins the line again, as the core's screen does.
+    v.resize(40, 5);
+    expect(v.screen()[0]).toBe("$ " + "y".repeat(30));
+    v.term.dispose();
+    hc.close();
+  });
+
+  test("after a resize, a reattach gets the screen at the new size, not the old output", async () => {
+    const { hc, core, print, programs } = await started({ cols: 40, rows: 10 });
+    const s1 = await hc.attach({ terminal: "t1", cols: 40, rows: 10 });
+    await print("short\r\n" + "x".repeat(70) + "\r\n$ ");
+    s1.resize(20, 6);
+    await eventually(() => programs.started[0]!.sizes.at(-1)!.join("x") === "20x6");
+    // A program that redraws at the new size: a status line at the bottom.
+    await print("\x1b[6;1H\x1b[2K[20x6]\x1b[5;3H");
+    await s1.close();
+
+    const s2 = await hc.attach({ terminal: "t1", cols: 20, rows: 6, history: 50 } as any);
+    const v = await viewer(20, 6, s2);
+    await eventually(() => v.screen()[5] === "[20x6]", 3000, "the redrawn status line");
+    expect(v.screen()).toEqual(coreScreen(core));
+    expect(v.term.getCursor()).toMatchObject({ row: 4, col: 2 });
+    expect(core.core.local!.terms.get(1)!.screen!.cols).toBe(20);
+    // The 70 x's, reflowed by the core's screen to 20 columns.
+    expect([...v.history(), ...v.screen()].join("|")).toContain("x".repeat(20) + "|" + "x".repeat(20));
+    v.term.dispose();
+    hc.close();
+  });
+
+  test("history lines: as many as asked for, none by default; read gives the screen and lines above it", async () => {
+    const { hc, print } = await started({ cols: 30, rows: 5 });
+    for (let i = 1; i <= 40; i++) await print(`n${i}\r\n`);
+    await print("$ ");
+    const none = await hc.attach({ terminal: "t1", observe: true, cols: 30, rows: 5 } as any);
+    const v0 = await viewer(30, 5, none);
+    const some = await hc.attach({ terminal: "t1", observe: true, cols: 30, rows: 5, history: 12 } as any);
+    const v12 = await viewer(30, 5, some);
+    await eventually(() => v0.screen()[4] === "$" && v12.screen()[4] === "$", 3000, "both paints");
+    expect(v0.screen()).toEqual(["n37", "n38", "n39", "n40", "$"]);
+    expect(v0.history()).toEqual([]);
+    expect(v12.history().slice(0, 12)).toEqual(Array.from({ length: 12 }, (_, i) => `n${25 + i}`));
+    expect(v12.screen()).toEqual(v0.screen());
+
+    const read = await hc.call("terminal.read", { terminal: "t1", lines: 3 });
+    expect(read).toEqual({ text: ["n34", "n35", "n36", "n37", "n38", "n39", "n40", "$"].join("\n"), complete: true, how: "history" });
+    expect((await hc.call("terminal.read", { terminal: "t1" })).text).toBe("n37\nn38\nn39\nn40\n$");
+    // On the alternate screen, the screen only.
+    await print("\x1b[?1049h\x1b[Hfull screen");
+    expect(await hc.call("terminal.read", { terminal: "t1", lines: 3 })).toEqual({ text: "full screen", complete: false, how: "screen" });
+    v0.term.dispose();
+    v12.term.dispose();
+    hc.close();
+  });
+
+  test("a viewer with resize notifications is painted again after a resize", async () => {
+    const { hc, core, print } = await started({ cols: 40, rows: 10 });
+    await print("\x1b[?1049h\x1b[2;2Hbox");
+    const watch = await hc.attach({ terminal: "t1", observe: true, resize_notifications: true, cols: 40, rows: 10 } as any);
+    const v = await viewer(40, 10, watch);
+    watch.onResize((s: any) => v.resize(s.cols, s.rows));
+    await eventually(() => v.screen()[1] === " box", 3000, "the first paint");
+    const typing = await hc.attach({ terminal: "t1", cols: 30, rows: 8 });
+    await eventually(() => v.term.getCols() === 30 && v.term.getRows() === 8, 3000, "the new grid");
+    await eventually(() => v.screen().join("\n") === coreScreen(core).join("\n"), 3000, "the screen at it");
+    expect(v.screen()[1]).toBe(" box");
+    await typing.close();
+    v.term.dispose();
+    hc.close();
+  });
+
+  test("the engine is released when the terminal ends, and what it left can be read", async () => {
+    let live = 0;
+    const counted: ScreenLoader = async () => {
+      const c = await screens();
+      live++;
+      const dispose = c.dispose.bind(c);
+      c.dispose = () => {
+        live--;
+        dispose();
+      };
+      return c;
+    };
+    const { hc, core, programs } = await setup({}, { screens: counted });
+    await hc.call("terminal.run", { size: { cols: 40, rows: 10 } });
+    await eventually(() => core.core.local!.terms.get(1)!.screen !== undefined, 3000, "the screen");
+    expect(live).toBe(1);
+    const io = programs.started[0]!.io;
+    io.output(enc.encode("goodbye\r\n"));
+    io.exit(0, null);
+    await eventually(() => core.core.local!.terms.get(1)!.record["state"] === "finished");
+    expect(core.core.local!.terms.get(1)!.screen).toBeUndefined();
+    expect(live).toBe(0);
+    // One that ends before its screen is made gives it back as soon as it comes.
+    await hc.call("terminal.run", {});
+    programs.started[1]!.io.exit(0, null);
+    await eventually(() => live === 0 && core.core.local!.terms.get(2)!.record["state"] === "finished");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(live).toBe(0);
+    expect((await hc.call("terminal.read", { terminal: "t1", lines: 10 })).text).toBe("$ goodbye");
+    await expect(hc.attach({ terminal: "t1" })).rejects.toMatchObject({ kind: "finished" });
+    hc.close();
+  });
+
+  test("without the engine, output is replayed", async () => {
+    const logs: string[] = [];
+    const programs = new Programs();
+    const core = await startCore({
+      storage: memoryStorage({}),
+      openLink: async () => Promise.reject(new Error("no machines")),
+      name: "here",
+      timing: FAST,
+      log: (m) => logs.push(m),
+      spawn: programs.spawn,
+      screens: () => Promise.reject(new Error("no WebAssembly")),
+    });
+    cores.push(core);
+    const hc = await HcConnection.open(core.connect());
+    await hc.call("terminal.run", {});
+    await eventually(() => logs.some((l) => l.includes("no WebAssembly")));
+    programs.started[0]!.io.output(enc.encode("\x1b[32mplain\x1b[0m\r\n"));
+    const out = collect(await hc.attach({ terminal: "t1" }));
+    await eventually(() => out.text().includes("\x1b[32mplain"), 3000, "the replay");
+    hc.close();
   });
 });
