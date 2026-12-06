@@ -186,6 +186,12 @@ describe("This computer's shell", () => {
     // The line let go (the window hidden for long): it comes back with the device key now, asking nothing.
     lines.release();
     lines.resume();
+    // As the test above: wait for the line to come back before asking (under load the release's close is still the last word).
+    for (const end = Date.now() + STEP; ; await new Promise((r) => setTimeout(r, 50))) {
+      const code = (await hc.call("machine.list", {})).machines.find((m: any) => m.name === "code");
+      if (code.state === "connected") break;
+      if (Date.now() > end) throw new Error(`code is ${code.state}`);
+    }
     expect(await t.run("hc machine login code")).toContain("logged in to code: connected");
   }, 60_000);
 
