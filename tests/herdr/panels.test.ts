@@ -341,7 +341,8 @@ describe("Files, Changes and worktree over the in-app core", () => {
     await page.keyboard.type("Change the module");
     await page.keyboard.press("Enter");
     // The machine's git has no identity yet: the mod shows git's own refusal, and keeps the message.
-    await until(async () => (await textOf(page, '[data-gk-id="changes"]')).includes("Commit failed: Error: Author identity unknown"), "git's refusal", 30_000);
+    await until(async () => (await textOf(page, '[data-gk-id="changes"]')).includes("Commit failed: Error: Author identity unknown"), "git's refusal", 30_000)
+      .catch(async (e) => { console.log("changes:", JSON.stringify(await textOf(page, '[data-gk-id="changes"]')), "input:", JSON.stringify(await page.locator('[data-gk-id="commit-message"] input').inputValue())); throw e; });
     expect(await page.locator('[data-gk-id="commit-message"] input').inputValue()).toBe("Change the module");
     await git("config", "user.name", "Tester");
     await git("config", "user.email", "tester@example.invalid");
@@ -396,6 +397,8 @@ describe("Files, Changes and worktree over the in-app core", () => {
     const working = await css(page, theme.working);
     const spinners = (sel: string) => page.locator(sel).evaluateAll((ns, c) =>
       ns.filter((n) => (n as HTMLElement).style.maskImage.includes("spinner.svg") && getComputedStyle(n).color === c).length, working);
+    // The row can be drawn a frame before its spinner (a slow machine): wait for both, then count exactly one each.
+    await until(async () => (await spinners(`[data-gk-id="agent-${agent.address}"] span`)) > 0 && (await spinners('[data-slot="tabs"] span')) > 0, "the spinners");
     expect(await spinners(`[data-gk-id="agent-${agent.address}"] span`)).toBe(1);
     expect(await spinners('[data-slot="tabs"] span')).toBe(1);
     await page.screenshot({ path: join(SHOTS, "s6-agent-working.png") });
