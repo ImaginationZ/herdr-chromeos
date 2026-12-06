@@ -112,17 +112,55 @@ terminal method with a bare address, or this core's own prefix, and
   `apply_size` does, with `SIZE_CONTROL` and `RESIZE` frames; input,
   automatic input, focus and facts frames are handled as hc handles them.
   When a terminal finishes, each viewer gets its end as JSON.
+- The core's screen (`src/core/screen.ts`): each live terminal has one, as
+  hc keeps a ghostty screen per terminal (`st.screens`), on the ghostty
+  engine the window's views already run (Doriterm's
+  `@doriface/ghostty-wasm`, from Doriterm's engine pool, so it shares their
+  WebAssembly instances). A viewer's first paint is hc's
+  (`viewers.rs` `first_paint`, ghostty-vt `paint_with_reflow`): `0x18`,
+  hc's reset, up to `history` lines of history (none unless asked; the
+  primary screen only), the screen with its cursor, modes and title, then
+  win32 input mode off and any escape sequence still arriving. On the
+  alternate screen, the primary screen and its history are painted first,
+  then the alternate one, so the viewer has both when the program leaves
+  it. A viewer with `size_control` keeps soft wraps as wraps. A viewer
+  with resize notifications gets the new grid and then the screen at it
+  (`queue_resize_paints`). `terminal.read` reads the screen and history,
+  soft wraps joined; on the alternate screen, the screen only (`how:
+  "screen"`, incomplete when history was asked for), where hc scrolls the
+  program to stitch its history.
 - `events.subscribe` and `terminal.list` put these terminals first, then
   the machines'; `server.status` counts them as `live` and `finished`.
 - Finished terminals are pruned as hc prunes them: at most 500, kept 24 h.
 
-**[hub]** For want of a process, a holder or a screen emulator in the core:
+**[hub]** For want of a process, a holder or hc's ghostty build in the core:
 
-- The screen is not emulated. A new viewer's first paint is a reset
-  (`0x18`) and then the terminal's recent output replayed, at most 512 KiB
-  from a line's start; `terminal.read` is that output without its escapes.
-  A program that redraws the whole screen, such as the shell's editor,
-  paints again after a resize.
+- hc's ghostty writes a screen back with its formatter; the WebAssembly
+  engine has no formatter and no snapshot, so `screen.ts` paints from the
+  engine's cells, rows and modes. What the engine does not expose is not
+  painted: the pen at the cursor, the scrolling region, autowrap off,
+  origin and keypad modes, tab stops, character sets, and modes 2031 and
+  2048. The engine gives colors as RGB: its 16 colors are set to marker
+  values and painted back as color numbers, so the viewer's theme colors
+  them, as hc's formatter leaves the palette to the viewer.
+- On the alternate screen the engine reads only that screen. The primary
+  screen and its history are copied (as VT, from the engine's rows) just
+  before a program switches to the alternate screen (modes 47, 1047 and
+  1049), and painted from that copy; a resize meanwhile does not reflow
+  it. hc paints them from a snapshot.
+- History ends with `rows` line feeds before the screen, where hc sends
+  `rows + 1`, which leaves one blank line in the viewer's history.
+- History is 2 MiB of the engine's pages per terminal (hc keeps 5 MB):
+  about 900 lines at 200 columns, 2000 at 90.
+- A finished terminal keeps its text (the screen and 1000 lines, hc's
+  `FINISHED_LINES`) and lets its engine go; hc keeps a snapshot on disk.
+- The engine's own answers to the program's queries are dropped: the
+  leading viewer answers them (automatic input), as before. hc's screen
+  answers them itself and hides the queries from viewers.
+- Without the engine (it failed to load, or a terminal's screen is not made
+  yet), a new viewer's first paint is the terminal's recent output
+  replayed, at most 512 KiB from a line's start, and `terminal.read` is
+  that output without its escapes.
 - A program has no pid (`pid: null`), and `kill` ends it at once with
   reason `killed`.
 - The terminals end when the app does. At the next start, a kept terminal
