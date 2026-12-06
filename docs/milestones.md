@@ -397,3 +397,8 @@ Checked in `devbox`: `bun run test` 280 pass; the window's tests 161 pass;
 `bun run test:go` and `bun run test:rust` pass; `csp-check` has no findings;
 `tests/e2e/iwa.ts` 11 steps and `tests/e2e/away.ts` pass. For the owner: the
 update from 0.4.0 to 0.5.0 on the Dragonfly, by itself from the manifest.
+
+On the Dragonfly (the owner, 2026-12-05): the installed 0.4.0 did not update
+by itself within the session; Update in `chrome://iwa-dev` took it to 0.5.0.
+Chrome looks for IWA updates on its own schedule and applies one when the
+app's windows are closed, so an update by itself is still to be seen.
