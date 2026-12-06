@@ -185,10 +185,10 @@ describe("Files, Changes and worktree over the in-app core", () => {
     const theme = await e2e(page, "s.herdr.theme()");
     const settings = await e2e(page, "s.herdr.settings()");
     // files' syntax colors: keyword ansi5, string ansi2, comment dim, function ansi4, type ansi3, number ansi1.
-    const color = (word: string) => editor.locator("span", { hasText: new RegExp(`^${word}$`) }).first().evaluate((n) => getComputedStyle(n).color);
+    const color = (word: string) => editor.locator("span", { hasText: new RegExp(`^\\s*${word}$`) }).first().evaluate((n) => getComputedStyle(n).color);
     expect(await color("export")).toBe(await css(page, theme.ansi5));
-    expect(await color('"herdr"')).toBe(await css(page, theme.ansi2));
-    expect(await color("// A small module.")).toBe(await css(page, theme.dim));
+    expect(await color("herdr")).toBe(await css(page, theme.ansi2)); // the quotes are punctuation, plain, as in herdr-app
+    expect(await color("A small module.")).toBe(await css(page, theme.dim)); // and so is the comment's `//`
     expect(await color("load")).toBe(await css(page, theme.ansi4));
     expect(await color("Thing")).toBe(await css(page, theme.ansi3));
     expect(await color("42")).toBe(await css(page, theme.ansi1));

@@ -63,6 +63,8 @@ export async function buildSpike(): Promise<string> {
   };
   copy(home);
   for (const f of ["index.html", "style.css", "importmap.html", "importmap-probe.js"]) cpSync(join(kit, "page", f), join(out, f));
+  // syntect's module, where src/kit/syntax.js loads it (bun run build:syntax).
+  cpSync(join(root, "dist/herdr-syntax.wasm"), join(out, "herdr-syntax.wasm"));
   // GPUI draws herdr-app's mods in Geist (settings.rs:576). Not kept in this repository: taken from the checkout.
   const font = join(herdrApp, "assets/fonts/Geist.ttf");
   if (existsSync(font)) {

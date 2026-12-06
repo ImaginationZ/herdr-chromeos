@@ -98,6 +98,10 @@ export async function bundle(o: BundleOptions): Promise<string[]> {
     const f = join(root, "upstream/herdr-app/assets/fonts", font);
     if (existsSync(f)) cpSync(f, join(o.out, "fonts", font));
   }
+  // syntect's module (rust/syntax, `bun run build:syntax`), where src/kit/syntax.js loads it.
+  const syntax = join(root, "dist/herdr-syntax.wasm");
+  if (!existsSync(syntax)) throw new Error("dist/herdr-syntax.wasm is missing: bun run build:syntax");
+  cpSync(syntax, join(o.out, "herdr-syntax.wasm"));
   licenses(o.out);
   return result.outputs.map((x) => x.path);
 }
@@ -118,6 +122,7 @@ export function licenses(out: string): void {
     [join(app, "LICENSE"), "LICENSE-herdr-app"],
     [join(app, "assets/fonts/OFL.txt"), "OFL-Geist.txt"],
     [join(app, "assets/fonts/OFL-JetBrainsMono.txt"), "OFL-JetBrainsMono.txt"],
+    [join(root, "dist/herdr-syntax-notices.txt"), "THIRD-PARTY-rust-syntax.txt"],
   ];
   for (const [from, to] of files) cpSync(from, join(dir, to));
   writeFileSync(join(dir, "NOTICE"), [
@@ -137,6 +142,10 @@ export function licenses(out: string): void {
     "",
     "Parts of herdr-app's Rust source are ported to TypeScript in src/herdr,",
     "src/kit and src/workspace, each file saying which.",
+    "",
+    "herdr-syntax.wasm is herdr-app's syntax highlighter (syntect, MIT, with",
+    "its bundled grammars), built from rust/syntax; its crates and their",
+    "licenses are in THIRD-PARTY-rust-syntax.txt.",
     "",
     "The fonts Geist and Geist Mono (OFL-Geist.txt) and JetBrains Mono",
     "(OFL-JetBrainsMono.txt) are under the SIL Open Font License, version 1.1.",

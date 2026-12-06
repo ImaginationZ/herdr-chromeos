@@ -274,8 +274,9 @@ DESIGN.md, *Following upstream*, says.
    welcome's page 3. `worktree` opens from the space menu and `new-menu`
    and reads `worktrees.directory` from `appHome()`. Every git, sh and file
    read goes to the space's machine with `on`. For them the kit gained a
-   read-only `Editor` with a tokenizer that names what syntect's grammars
-   name (`src/kit/editor.js`, `syntax.js`) and `v_virtual_list`. It also
+   read-only `Editor` (`src/kit/editor.js`) and `v_virtual_list`; its
+   colors since 2026-12-05 come from herdr-app's syntect highlighter in
+   WebAssembly (`rust/syntax`, `src/kit/syntax.js`). It also
    keeps three of herdr-shell's runtime rules: QuickJS's `localeCompare`,
    a host call's await resuming as its copy, and text that keeps its
    spaces. `agents` and `new-menu` were checked with a program that

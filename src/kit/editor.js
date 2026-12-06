@@ -19,7 +19,7 @@
 
 import { config } from "./element.js";
 import { currentCopy, currentPhase, within } from "./host.js";
-import { highlight, language, styleOf } from "./syntax.js";
+import { highlight, language, styleOf, whenReady } from "./syntax.js";
 
 const GUTTER_GAP = 6; // element.rs LINE_NUMBER_RIGHT_MARGIN
 const FOLD = 18; // element.rs FOLD_ICON_HITBOX_WIDTH
@@ -89,6 +89,12 @@ export class EditorView {
       e.clipboardData?.setData("text/plain", this.text);
     });
     this.set_value(options?.value ?? "");
+    // syntect's module loads once per page: until then the text is plain, then drawn again.
+    whenReady(() => {
+      if (this.released) return;
+      this.tokens = highlight(this.text, language(this.options.language));
+      this.fill(true);
+    });
   }
 
   /** The frame (element.js build) takes the node; detach and attached bracket a render, keeping the scroll. */

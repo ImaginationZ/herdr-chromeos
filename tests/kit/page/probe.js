@@ -59,7 +59,7 @@ class VirtualRows extends View {
 }
 
 // The read-only Editor, as files opens it: numbered, highlighted lines in the font it is given.
-const CODE = 'export function f(x) {\n  // one\n  return "s" + 42;\n}\nclass A extends B {}\n' + Array.from({ length: 95 }, (_, i) => `const v${i} = ${i};`).join("\n");
+const CODE = 'export async function f(x) {\n  // one\n  return "s" + 42;\n}\nclass A extends B {}\n' + Array.from({ length: 95 }, (_, i) => `const v${i} = ${i};`).join("\n");
 class Code extends View {
   init() {
     this.code = EditorState.new({ language: "js", readonly: true, value: CODE,
