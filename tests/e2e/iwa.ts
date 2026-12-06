@@ -51,6 +51,17 @@ const step = (what: string) => {
 const shot = (page: Page, name: string) => page.screenshot({ path: join(shots, `${name}.png`) });
 
 /** Types a command into the shown space's shell on `machine` and waits for its output there; resolves the output's marker. */
+/** Whether the in-app core keeps a screen for one of This computer's terminals, and its text there. */
+function coreScreenOf(page: Page, address: string): Promise<{ screen: boolean; text: string }> {
+  return page.evaluate((a) => {
+    // deno-lint-ignore no-explicit-any
+    const local = (Reflect.get(window, "herdrApp") as any).core.core.local;
+    // deno-lint-ignore no-explicit-any
+    const t = [...local.terms.values()].find((x: any) => x.record.address === a);
+    return { screen: t?.screen !== undefined, text: t ? local.text(t, 0) : "" };
+  }, address);
+}
+
 async function echoOn(page: Page, machine: string, f?: Fixture): Promise<string> {
   const address = await spaceOn(page, machine);
   const id = Math.random().toString(36).slice(2, 8);
@@ -129,6 +140,9 @@ try {
   if (!(await page.evaluate(() => document.body.innerText)).includes("This computer")) problems.push("the sidebar does not list This computer");
   const here = await spaceHere(page);
   await screenShows(page, here, "added ");
+  // The in-app core keeps a screen of its own for the terminal, on the window's ghostty engine.
+  const coreScreen = await coreScreenOf(page, here);
+  if (!coreScreen.screen || !coreScreen.text.includes("added ")) problems.push(`This computer's terminal has no screen in the core: ${JSON.stringify(coreScreen)}`);
   await shot(page, "1-first-run-this-computer");
   let saved = await savedCore(page);
   if (!saved.docs["herdr-app"]) problems.push(`This computer's layout is not in IndexedDB: docs ${JSON.stringify(Object.keys(saved.docs))}`);
@@ -257,6 +271,10 @@ try {
   // 4. Hidden for long: both machines' connections are let go, and come back when shown.
   await page.goto(`${rig.origin}/?relay=${encodeURIComponent(rig.relayUrl)}&hiddenReleaseMs=1500`);
   await page.waitForSelector("body[data-ready]", { timeout: STEP });
+  // A mark in This computer's terminal, to see again when its view is painted from the core's screen.
+  const here4 = await spaceHere(page);
+  await typeIn(page, here4, "printf '%s-%s\\n' local mark\n");
+  await screenShows(page, here4, "local-mark");
   await echoOn(page, m1);
   for (const end = Date.now() + STEP; rig.traffic.open !== 2 && Date.now() < end; ) await page.waitForTimeout(100);
   if (rig.traffic.open !== 2) problems.push(`with two machines ${rig.traffic.open} sockets open, want 2`);
@@ -269,7 +287,11 @@ try {
   await echoOn(page, m2, f2);
   await echoOn(page, m1, rig.sshd);
   if (rig.traffic.open !== 2) problems.push(`shown again: ${rig.traffic.open} sockets open, want 2`);
-  step("hidden: both connections let go, both back when shown, the shells reattached");
+  await spaceHere(page);
+  await screenShows(page, here4, "local-mark");
+  const after = await coreScreenOf(page, here4);
+  if (!after.screen) problems.push("shown again: This computer's terminal has no screen in the core");
+  step("hidden: both connections let go, both back when shown, the shells reattached, This computer's painted from the core's screen");
 
   // 5. A machine that no longer accepts the key: herdr-app's "needs login" in the sidebar and Settings, and
   //    `hc machine login` in This computer's terminal, which shows the device key's line, then logs in.

@@ -7,6 +7,7 @@ import { cleanName } from "./addr.ts";
 import { memoryLinkPair, type ByteLink } from "./link.ts";
 import { LocalTerminals, type Spawn } from "./local.ts";
 import type { Machine } from "./machines.ts";
+import type { ScreenLoader } from "./screen.ts";
 import { forget, startAll } from "./remote.ts";
 import { Core, TIMING, randomHex, type CoreInfo, type CoreStorage, type Doc, type OpenLink, type Saved, type Timing } from "./runtime.ts";
 import { serve } from "./server.ts";
@@ -15,6 +16,8 @@ export type { ByteLink } from "./link.ts";
 export type { Machine } from "./machines.ts";
 export type { CoreInfo, CoreStorage, Doc, OpenLink, Saved, Timing } from "./runtime.ts";
 export type { Program, ProgramIo, ProgramSpec, SavedTerminals, Spawn } from "./local.ts";
+export type { ScreenCore, ScreenLoader } from "./screen.ts";
+export { SCREEN_HISTORY_BYTES } from "./screen.ts";
 export { TIMING, VERSION } from "./runtime.ts";
 
 export interface InAppCore {
@@ -48,6 +51,8 @@ export interface CoreOptions {
   spawn?: Spawn;
   /** The program a terminal runs when it names none (hc: the user's shell). */
   shell?: string[];
+  /** Makes the screen each terminal here keeps (the window's ghostty engine); without it, output is replayed. */
+  screens?: ScreenLoader;
   /** A terminal's cwd when it names none. */
   home?: string;
 }
@@ -86,7 +91,7 @@ export async function startCore(opts: CoreOptions): Promise<InAppCore> {
     log: opts.log ?? ((m) => console.warn(m)),
   });
   if (opts.spawn) {
-    core.local = new LocalTerminals(core, opts.spawn, opts.shell ?? ["sh"], opts.home ?? "/");
+    core.local = new LocalTerminals(core, opts.spawn, opts.shell ?? ["sh"], opts.home ?? "/", opts.screens);
     core.local.load(saved.terminals);
   }
   startAll(core);
