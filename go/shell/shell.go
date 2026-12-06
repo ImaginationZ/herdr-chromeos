@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -53,6 +54,8 @@ func init() {
 		"mkdir":       {cmdMkdir, "make folders: mkdir [-p] path..."},
 		"touch":       {cmdTouch, "make empty files: touch file..."},
 		"edit":        {cmdEdit, "edit a text file: edit file (also nano)"},
+		"mount":       {cmdMount, "pick a folder in ChromeOS's files for /mnt/NAME: mount /mnt/NAME; list them: mount"},
+		"umount":      {cmdUmount, "forget a picked folder (it stays in ChromeOS's files): umount /mnt/NAME"},
 		"nano":        {cmdEdit, ""},
 		"ssh":         {cmdSsh, "log in to a machine: ssh [-p port] [-l user] [user@]host [command...]"},
 		"ssh-copy-id": {cmdSshCopyID, "add this app's key to a machine's authorized_keys: ssh-copy-id [-p port] [user@]host"},
@@ -87,7 +90,7 @@ func New(host Host, tty *TTY) *Shell {
 // no argv or `sh` alone is the interactive shell, `sh -c line` runs line,
 // and one of the shell's programs runs that program.
 func (s *Shell) Run(ctx context.Context, argv []string, env map[string]string, cwd string) int {
-	r, err := s.newRunner(env, cwd)
+	r, err := s.newRunner(env, cwd, nil, crlf{s.tty}, crlf{s.tty}, true)
 	if err != nil {
 		fmt.Fprintf(crlf{s.tty}, "sh: %v\n", err)
 		return 1
@@ -111,7 +114,7 @@ func (s *Shell) Run(ctx context.Context, argv []string, env map[string]string, c
 	}
 }
 
-func (s *Shell) newRunner(env map[string]string, cwd string) (*interp.Runner, error) {
+func (s *Shell) newRunner(env map[string]string, cwd string, stdin io.Reader, stdout, stderr io.Writer, interactive bool) (*interp.Runner, error) {
 	home := s.host.Home()
 	vars := map[string]string{
 		"HOME": home, "USER": "herdr-chromeos", "SHELL": "/bin/sh", "PATH": "/bin",
@@ -140,8 +143,8 @@ func (s *Shell) newRunner(env map[string]string, cwd string) (*interp.Runner, er
 		// No stdin of the interpreter's own: natively it would copy the
 		// terminal's input away from the prompt. A command reading the
 		// terminal gets a cooked reader (exec).
-		interp.StdIO(nil, crlf{s.tty}, crlf{s.tty}),
-		interp.Interactive(true),
+		interp.StdIO(stdin, stdout, stderr),
+		interp.Interactive(interactive),
 		// The interpreter's own `help` lists its builtins: this shell's lists its commands.
 		interp.CallHandler(func(_ context.Context, args []string) ([]string, error) {
 			if args[0] == "help" {
@@ -230,6 +233,9 @@ func (s *Shell) interactive(ctx context.Context) int {
 			return status
 		}
 		s.tty.setMode(modeLine, nil)
+		// The folder, as OSC 7 says it, for the in-app core's record of the
+		// terminal (its foreground cwd), which Files follows.
+		fmt.Fprint(s.tty, osc7(s.runner.Dir))
 		t := term.NewTerminal(rw, s.prompt())
 		t.History = s.history
 		cols, rows := s.tty.Size()
@@ -256,6 +262,12 @@ func (s *Shell) interactive(ctx context.Context) int {
 			return status
 		}
 	}
+}
+
+// osc7 is OSC 7 for dir: file://herdr-chromeos/dir, the path's bytes
+// percent-encoded where a URL needs it.
+func osc7(dir string) string {
+	return "\x1b]7;" + (&url.URL{Scheme: "file", Host: "herdr-chromeos", Path: dir}).String() + "\x1b\\"
 }
 
 type readerFunc func([]byte) (int, error)

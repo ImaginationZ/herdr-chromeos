@@ -26,7 +26,7 @@ func cmdEdit(ctx context.Context, s *Shell, sio *stdio, args []string) int {
 		sio.errorf("edit: %s: Is a directory\n", args[0])
 		return 1
 	}
-	text, ok, err := s.host.ReadFile(p)
+	text, ok, err := s.fs.read(p)
 	if err != nil {
 		sio.errorf("edit: %s: %v\n", args[0], err)
 		return 1
@@ -293,7 +293,7 @@ func (e *editor) text() string {
 // save writes the file if it still holds what was opened.
 func (e *editor) save() bool {
 	text := e.text()
-	if err := e.s.host.WriteFile(e.path, text, e.expected); err != nil {
+	if err := e.s.fs.write(e.path, text, e.expected); err != nil {
 		e.message = "Not saved: " + err.Error()
 		return false
 	}
