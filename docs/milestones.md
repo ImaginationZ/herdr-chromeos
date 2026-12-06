@@ -473,3 +473,18 @@ permission prompt and "Allow on every visit" across a restart, a key typed
 in the terminal counting as the gesture the picker needs (else the app's
 button), `FileSystemFileHandle.move` and `FileSystemObserver` on a folder
 in ChromeOS's files (My files, Google Drive, a USB drive).
+
+
+## 0.5.1: released
+
+Released 2026-12-05 as `v0.5.1` on GitHub, with `update.json`
+(`herdr-chromeos-0.5.1.swbn`, 17,972,739 bytes, the same Web Bundle ID).
+It brings the core's screens (the ghostty engine in place of the 512 KiB
+replay) and ChromeOS's folders step 1 (`mount /mnt/NAME`, Files and mods
+reading them, OSC 7 for This computer's folder; docs/herdr-parity.md).
+
+Checked in `devbox`: `bun run test` 292 pass; the window's tests 161 pass;
+`bun run test:go` and `bun run test:rust` pass; `csp-check` has no findings;
+`tests/e2e/iwa.ts` 12 steps and `tests/e2e/away.ts` pass. For the owner:
+the update from 0.5.0 by itself (Chrome's schedule, no Update clicked), and
+`mount` with the real folder picker and its permission prompt.
