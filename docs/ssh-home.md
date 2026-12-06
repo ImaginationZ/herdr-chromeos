@@ -55,7 +55,65 @@ in the app's home. `help` lists its commands:
 - `ssh-copy-id [-p port] [user@]host`, which adds the device key there
   (*Logins*).
 - `ssh-keygen -lf` for a key's fingerprint, and `cat`, `ls`, `edit` (a small
-  editor), `cp`, `mv`, `rm`, `mkdir`, `clear` and `exit` over the home.
+  editor), `cp`, `mv`, `rm`, `mkdir`, `touch`, `clear` and `exit` over the
+  home and the picked folders.
+- `mount` and `umount` for folders picked in ChromeOS's picker, at
+  `/mnt/NAME` (*Folders picked in ChromeOS*).
+
+### Folders picked in ChromeOS
+
+Proposed, for the owner to agree (PLAN.md, *After M5: ChromeOS's own files
+in This computer*, step 1; docs/herdr-parity.md, deviation 9). A folder
+the person picks in ChromeOS's picker is mounted in the shell at
+`/mnt/NAME` (`app/folders.ts`, `go/shell/mount.go`):
+
+```
+~ $ mount /mnt/photos
+Photos on /mnt/photos (ChromeOS folder, rw)
+~ $ cd /mnt/photos && ls
+```
+
+- **`mount /mnt/NAME`** (or `mount NAME`) opens ChromeOS's folder picker
+  (`showDirectoryPicker`) and mounts the folder chosen there at
+  `/mnt/NAME`. For a mount there already, it asks Chrome for the folder's
+  permission again. `mount` alone lists the mounts, as mount(8) does, with
+  how each stands: `rw`, Chrome asks again, permission revoked, or the
+  folder no longer in ChromeOS's files.
+- **`umount /mnt/NAME`** forgets the mount. The folder stays in ChromeOS's
+  files.
+- **herdr-app's `pickFolder()` and `pickFiles()`** open the same pickers. A
+  folder picked there is mounted at `/mnt/<its name>` (`-2`, `-3` where
+  that is taken), a picked file at `/mnt/<its name>` too, and the call
+  resolves those paths. A folder mounted already resolves its mount.
+- The mounts are kept in IndexedDB (the core's store, key `folders`; no new
+  database version), so a reload keeps them. Chrome keeps each folder's
+  permission while the person lets it ("Allow on every visit"); otherwise
+  it asks again. A command typed in a terminal asks Chrome where it needs
+  to; a mod's read or Files never asks, and says the permission is gone.
+- `ls`, `cat`, `cp`, `mv`, `rm` (`-r`), `mkdir` (`-p`), `touch`, `edit` and
+  redirections (`>`, `>>`, `<`) work in a mount. Files are bytes, not only
+  text; the shell reads a file whole, up to 64 MiB. A write replaces the
+  file whole (`createWritable`: Chrome writes a swap file and moves it into
+  place), with the compare-and-swap the home's writes have. `mv` within one
+  mount moves the file in place (`FileSystemFileHandle.move`); elsewhere it
+  copies, then removes. `rm` and `mv` refuse a mount's own folder: `umount`
+  forgets it.
+- No Unix modes, owners, times or symbolic links: File System Access has
+  none. `ls -l` shows `rw-r--r--` for each file.
+- When Chrome no longer lets the app at the folder, or the folder was
+  deleted or moved in ChromeOS's files, the shell says so and what to type:
+
+  ```
+  ls: cannot access '/mnt/photos': permission to the folder was revoked; type mount /mnt/photos to allow it again
+  cat: /mnt/old/x: the folder is no longer in ChromeOS's files; type umount /mnt/old, then mount /mnt/old to pick it again
+  ```
+
+- Chrome opens a picker or a permission prompt only right after a key or a
+  click. A typed command reaches it within that time; where it does not,
+  the app shows a button that opens it (`app/questions.ts`, `activate`).
+
+The home and the device key stay where they are (step 2 of that plan,
+not done).
 
 ### Logins
 

@@ -402,3 +402,36 @@ On the Dragonfly (the owner, 2026-12-05): the installed 0.4.0 did not update
 by itself within the session; Update in `chrome://iwa-dev` took it to 0.5.0.
 Chrome looks for IWA updates on its own schedule and applies one when the
 app's windows are closed, so an update by itself is still to be seen.
+
+## After M5: ChromeOS's folders, step 1
+
+Automated, 2026-12-05, in `devbox` (branch `chromeos-folders`, not merged
+or installed; version not bumped). PLAN.md, *After M5: ChromeOS's own files
+in This computer*, step 1; its choices proposed in docs/herdr-parity.md,
+*Proposed: ChromeOS's folders*.
+
+- `bun run test`: 281 tests pass. New in `tests/core/local.test.ts`: the
+  folder a program says with OSC 7 becomes its record's `foreground.cwd`,
+  with hc's `foreground` event.
+- `bun test tests/kit tests/herdr tests/workspace`: 161 tests pass.
+- `bun run test:go`: passes; `go/shell` has 19 tests, 3 new in
+  `mount_test.go` over a fake host: `mount`, `ls`, `cat`, redirections,
+  `cp` both ways, `mv` in place, `mkdir -p`, `touch`, `rm` and `rm -r`, a
+  mount's own folder refused, a cancelled picker, `umount`; a revoked
+  permission, one Chrome asks for again, and a folder gone; and `Exec`
+  running herdr-app's Files listing script over a mount.
+- `node scripts/csp-check.mjs dist/iwa`: no findings.
+- `bun tests/e2e/iwa.ts`: 12 steps pass. Step 6, new: an OPFS folder (a
+  real `FileSystemDirectoryHandle`) handed in as the pick, mounted with
+  `mount /mnt/picked`; its files read, written, moved and removed in the
+  shell, checked in OPFS; Files browsing it after `cd`, a file in the
+  viewer; herdr-app's `pickFolder`, `readTextFile` and `exec` on this
+  computer; a reload keeping both mounts; a revoked permission and a
+  deleted folder, each said with what to type; `umount`.
+- The wasm: 11,561,751 bytes (3,083,171 gzipped).
+
+Not tried, for want of a Chromebook: ChromeOS's real picker, Chrome's
+permission prompt and "Allow on every visit" across a restart, a key typed
+in the terminal counting as the gesture the picker needs (else the app's
+button), `FileSystemFileHandle.move` and `FileSystemObserver` on a folder
+in ChromeOS's files (My files, Google Drive, a USB drive).

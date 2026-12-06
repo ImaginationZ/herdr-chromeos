@@ -15,8 +15,12 @@
 // relaunch with no question; a second machine from the sidebar's Add
 // machine, each terminal on its own machine; Settings' machines, its
 // ~/.ssh/config editor and a live font size; herdr-app's Files and Changes
-// panels and New worktree on a git repository there; both connections let go
-// while hidden and back when shown; a machine that stops accepting the key
+// panels and New worktree on a git repository there; a folder picked in
+// ChromeOS (an OPFS folder in its place) mounted at /mnt in This computer's
+// shell, its files read, written, moved and removed there, browsed in Files,
+// kept across a reload, its permission revoked, a picked folder deleted,
+// and herdr-app's pickFolder, readTextFile and exec on it; both connections
+// let go while hidden and back when shown; a machine that stops accepting the key
 // (herdr-app's "needs login" with `hc machine login`, run in This computer's
 // terminal); an update from 0.3.0's saved data (one machine and its pin in
 // localStorage, the key in IndexedDB v1); an update from version 2's
@@ -252,6 +256,95 @@ try {
     if (!(await Bun.$`git -C ${repo} worktree list`.quiet().text()).includes(checkout)) problems.push("git does not list the new worktree");
     await shot(page, "3c-worktree-space");
     step("panels: Files' tree and viewer, Changes' list and diff, and New worktree from new-menu, on m1 over the in-app core");
+  }
+
+  // 3d. ChromeOS's own files: a folder picked in ChromeOS's picker, mounted at /mnt in This computer's shell. The picker
+  //     cannot be driven, so an OPFS folder (a real FileSystemDirectoryHandle) is handed in as the pick.
+  {
+    const id = (gk: string) => page.locator(`[data-gk-id="${gk}"]`).first();
+    const until = async (probe: () => Promise<boolean>, what: string) => {
+      for (const end = Date.now() + STEP; !(await probe().catch(() => false)); await page.waitForTimeout(150)) {
+        if (Date.now() > end) throw new Error(`${what}: not within ${STEP} ms`);
+      }
+    };
+    const opfs = (folder: string, files: Record<string, string>) =>
+      page.evaluate(async ([folder, files]) => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder, { create: true });
+        for (const [name, text] of Object.entries(files)) {
+          const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+          await w.write(text);
+          await w.close();
+        }
+        (Reflect.get(window, "herdrFolderTest") as { next?: () => Promise<unknown> }).next = async () => dir;
+      }, [folder, files] as const);
+    /** What a file of the OPFS folder holds, or null. */
+    const opfsText = (path: string[]) =>
+      page.evaluate(async (path) => {
+        try {
+          let d = await (await navigator.storage.getDirectory()).getDirectoryHandle("Picked");
+          for (const p of path.slice(0, -1)) d = await d.getDirectoryHandle(p);
+          return await (await (await d.getFileHandle(path.at(-1)!)).getFile()).text();
+        } catch {
+          return null;
+        }
+      }, path);
+    await opfs("Picked", { "hello.txt": "hello from ChromeOS\n" });
+    const here = await spaceHere(page);
+    await typeIn(page, here, "mount /mnt/picked && ls /mnt && cat /mnt/picked/hello.txt\n");
+    await screenShows(page, here, "hello from ChromeOS");
+    if (!(await screenOf(page, here)).includes("Picked on /mnt/picked (ChromeOS folder, rw)")) problems.push("mount did not say where the folder is mounted");
+    await typeIn(page, here, "cd /mnt/picked && echo written > new.txt && mkdir -p docs/a && mv new.txt docs/a/moved.txt && cp hello.txt copy.txt && rm copy.txt && echo more >> hello.txt && ls docs/a && printf '%s-%s\\n' mount ok\n");
+    await screenShows(page, here, "mount-ok");
+    if ((await opfsText(["docs", "a", "moved.txt"])) !== "written\n") problems.push(`docs/a/moved.txt holds ${JSON.stringify(await opfsText(["docs", "a", "moved.txt"]))}`);
+    if ((await opfsText(["new.txt"])) !== null || (await opfsText(["copy.txt"])) !== null) problems.push("mv or rm left a file in the picked folder");
+    if ((await opfsText(["hello.txt"])) !== "hello from ChromeOS\nmore\n") problems.push(`hello.txt holds ${JSON.stringify(await opfsText(["hello.txt"]))}`);
+    await shot(page, "3d-mount");
+    // Files on This computer: the pane's folder (/mnt/picked, as the shell's OSC 7 says it), its tree and a file in the viewer.
+    await id("panel-files").click();
+    await until(async () => (await id("file-hello.txt").count()) === 1 && (await id("file-docs").count()) === 1, "Files lists /mnt/picked");
+    await id("file-hello.txt").click();
+    await until(async () => (await page.locator('[data-gk-id="files"] .gk-editor').innerText()).includes("hello from ChromeOS"), "hello.txt in the viewer");
+    await shot(page, "3d-files");
+    await id("files-back").click();
+    // herdr-app's pickFolder, readTextFile and exec on this computer, as a mod calls them.
+    await opfs("Other", { "x.txt": "other\n" });
+    const api = await page.evaluate(async () => {
+      const h = (Reflect.get(window, "herdrWindow") as any).ws.o.herdr;
+      const folder = await h.pickFolder();
+      const text = await h.readTextFile(`${folder}/x.txt`);
+      const ls = await h.exec("ls", ["/mnt"]);
+      const git = await h.exec("git", ["status"]).then(() => "ran", (e: Error) => e.message);
+      return { folder, text, ls, git };
+    });
+    if (api.folder !== "/mnt/Other" || api.text !== "other\n" || api.ls.stdout !== "Other\npicked\n" || !api.git.includes('cannot start "git"')) problems.push(`the mod API on this computer: ${JSON.stringify(api)}`);
+    await page.evaluate(() => delete (Reflect.get(window, "herdrFolderTest") as { next?: unknown }).next);
+    // A reload keeps the mounts (their handles in IndexedDB).
+    await page.reload();
+    await page.waitForSelector("body[data-ready]", { timeout: STEP });
+    const again = await spaceHere(page);
+    await typeIn(page, again, "mount; printf '%s:' read; cat /mnt/picked/docs/a/moved.txt\n");
+    await screenShows(page, again, "read:written");
+    const listed = await screenOf(page, again);
+    if (!listed.includes("Other on /mnt/Other (ChromeOS folder, rw)") || !listed.includes("Picked on /mnt/picked (ChromeOS folder, rw)")) problems.push("after a reload, mount does not list both folders");
+    // A revoked permission: the shell says so and what to type; allowed again, the folder reads.
+    await page.evaluate(() => (Reflect.get(window, "herdrFolderTest") as { revoked: Set<string> }).revoked.add("picked"));
+    await typeIn(page, again, "ls /mnt/picked\n");
+    // The line wraps at the pane's width: the words, then what to type.
+    await screenShows(page, again, "ls: cannot access '/mnt/picked': permission to the folder was revoked");
+    if (!(await screenOf(page, again)).replace(/\n/g, "").includes("type mount /mnt/picked to allow it again")) problems.push("a revoked folder's error does not say what to type");
+    await shot(page, "3d-revoked");
+    await page.evaluate(() => (Reflect.get(window, "herdrFolderTest") as { revoked: Set<string> }).revoked.delete("picked"));
+    // A picked folder deleted in ChromeOS's files: mount says it is gone, and what to type.
+    await page.evaluate(async () => (await navigator.storage.getDirectory()).removeEntry("Other", { recursive: true }));
+    await typeIn(page, again, "cat /mnt/Other/x.txt\n");
+    await screenShows(page, again, "cat: /mnt/Other/x.txt: the folder is no longer in ChromeOS's files");
+    if (!(await screenOf(page, again)).replace(/\n/g, "").includes("type umount /mnt/Other, then mount /mnt/Other to pick it again")) problems.push("a gone folder's error does not say what to type");
+    await typeIn(page, again, "mount /mnt/picked && umount /mnt/Other && ls /mnt && printf '%s-%s\\n' umount ok\n");
+    await screenShows(page, again, "umount-ok");
+    const mounts = await page.evaluate(async () => ((await (Reflect.get(window, "herdrFolders") as any).list()) as { name: string }[]).map((m) => m.name));
+    if (JSON.stringify(mounts) !== '["picked"]') problems.push(`after umount the mounts are ${JSON.stringify(mounts)}`);
+    await typeIn(page, again, "cd\n");
+    step("ChromeOS's folders: an OPFS folder mounted at /mnt/picked, its files read, written, moved and removed in the shell, browsed in Files, kept across a reload, a revoked permission and a deleted folder said, pickFolder, readTextFile and exec there");
   }
 
   // 4. Hidden for long: both machines' connections are let go, and come back when shown.

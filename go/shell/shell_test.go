@@ -34,6 +34,7 @@ type fakeHost struct {
 	calls   []string
 	adopted []string
 	core    func(method string, params map[string]any) (any, error)
+	mnt     *fakeMounts
 }
 
 func newHost(t *testing.T) *fakeHost {
@@ -145,6 +146,12 @@ func (h *fakeHost) Adopt(address string, c *sshlink.Client) {
 	h.adopted = append(h.adopted, address)
 }
 func (h *fakeHost) Installer() string { return "install-hc" }
+func (h *fakeHost) Mounts() Mounts {
+	if h.mnt == nil {
+		return nil
+	}
+	return h.mnt
+}
 
 // screen collects what the shell writes.
 type screen struct {

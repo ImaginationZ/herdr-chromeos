@@ -16,7 +16,8 @@
 //	const ch = await client.exec("hc connect", { onData(bytes), onClose(error, status) });
 //	ch.write(bytes); ch.closeWrite(); ch.close();
 //
-// herdrSsh.shell runs This computer's shell for one terminal (shell.go).
+// herdrSsh.shell runs This computer's shell for one terminal (shell.go), and
+// herdrSsh.exec one command in it with no terminal (mounts.go).
 package main
 
 import (
@@ -35,6 +36,7 @@ func main() {
 	js.Global().Set("herdrSsh", js.ValueOf(map[string]any{
 		"open":    js.FuncOf(open),
 		"shell":   js.FuncOf(startShell),
+		"exec":    js.FuncOf(runExec),
 		"version": "1",
 	}))
 	select {} // keep the runtime alive for callbacks

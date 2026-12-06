@@ -17,6 +17,9 @@
 //   (`holder_lost`).
 // - No status reports (OSC 7501), notes, parents or templates: no agent
 //   runs on this computer.
+// - The live folder (`foreground.cwd`, which hc reads from the foreground
+//   process) is the one the program last said with OSC 7, as the app's shell
+//   says it at each prompt; Files follows it.
 // herdr-core is Apache-2.0, by its authors; this port is part of herdr-chromeos.
 
 import { address as addressOf, checkName, local, parseId } from "./addr.ts";
@@ -212,6 +215,7 @@ export class LocalTerminals {
     }
     t.program = program;
     Object.assign(rec, { state: "live", pid: null, exit_code: null, signal: null, reason: null, finished_ms: null, program_started_ms: Date.now() });
+    delete rec["foreground"];
     if (restarted) this.#emit(t, "restarted", LocalTerminals.public(rec));
   }
 
@@ -316,6 +320,7 @@ export class LocalTerminals {
       t.logBytes = t.log[0].byteLength;
     }
     this.#title(t, text);
+    this.#folder(t, text);
     for (const v of t.viewers) v.conn.with((out) => out.data(v.channel, bytes));
     for (const w of [...t.waiters]) w();
   }
@@ -329,6 +334,34 @@ export class LocalTerminals {
     if (title === undefined || title === t.record["title"]) return;
     t.record["title"] = new TextDecoder().decode(Uint8Array.from(title, (c) => c.charCodeAt(0)));
     this.#emit(t, "title", { title: t.record["title"] });
+  }
+
+  /**
+   * OSC 7 (`file://host/path`) says the program's folder: the record's
+   * `foreground`, with the event hc sends when the foreground process moves
+   * (`foreground`, {pid, name, argv, cwd}).
+   */
+  #folder(t: Term, text: string): void {
+    const re = /\x1b\]7;([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
+    let m: RegExpExecArray | null;
+    let said: string | undefined;
+    while ((m = re.exec(text))) said = m[1];
+    if (said === undefined) return;
+    let cwd: string;
+    try {
+      const url = new URL(said);
+      if (url.protocol !== "file:") return;
+      cwd = decodeURIComponent(url.pathname);
+    } catch {
+      return;
+    }
+    const was = t.record["foreground"] as JsonObject | undefined;
+    if (!cwd.startsWith("/") || was?.["cwd"] === cwd) return;
+    const argv = (t.record["argv"] as string[]) ?? [];
+    // No process, so no pid: 0, since hc's event carries a number there (Doriterm checks it).
+    const fg: JsonObject = { pid: 0, name: (argv[0] ?? "").split("/").pop() ?? "", argv: [...argv], cwd };
+    t.record["foreground"] = fg;
+    this.#emit(t, "foreground", structuredClone(fg));
   }
 
   #finish(t: Term, code: number | null, signal: number | null, reason: string): void {

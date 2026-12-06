@@ -365,6 +365,14 @@ Agreed with the owner, 2026-12-05; after *This computer, terminal only*.
    folder is gone or its permission revoked, the app says so and offers to
    pick it again or to use the copy inside the app.
 
+Step 1 is built in `devbox` on the branch `chromeos-folders`, 2026-12-05,
+not merged or installed: `mount /mnt/NAME` in This computer's shell, and
+herdr-app's `pickFolder` and `pickFiles`, mount a picked folder; Files
+browses it (docs/ssh-home.md, *Folders picked in ChromeOS*). Its choices
+are proposed in docs/herdr-parity.md, *Proposed: ChromeOS's folders*, for
+the owner to agree. Not yet tried on a Chromebook: the real picker, Chrome's
+permission prompt and its persistence. Step 2 is not started.
+
 ### Spike: herdr-core and OpenSSH in Wasmer
 
 Proposed by the owner, 2026-12-05: This computer as a real small Linux in
