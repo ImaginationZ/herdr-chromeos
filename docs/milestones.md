@@ -377,3 +377,23 @@ computer, terminal only*, steps 1 to 4.
 - The wasm: 6,910,422 bytes (1,880,063 gzipped) before the shell,
   11,405,283 (3,006,044) after.
 
+
+## 0.5.0: released
+
+Released 2026-12-05 as `v0.5.0` on GitHub, with `update.json`
+(`herdr-chromeos-0.5.0.swbn`, 17,806,680 bytes, the same Web Bundle ID).
+Beside *After M5: This computer, terminal only*, it brings:
+
+- The owner's decisions of 2026-12-05 (DESIGN.md, *Logins*): after a typed
+  login nothing is offered, as OpenSSH; `ssh-copy-id` adds the device key.
+  The welcome keeps herdr-app's words, This computer marked "terminal
+  only" (patch 0011).
+- herdr-app's syntect highlighter in WebAssembly (`rust/syntax`,
+  1,492,783 bytes, 751,352 gzipped) in place of the tokenizer. The reference
+  screenshots agree with it pixel by pixel where checked.
+- Terminals that went blank after a sleep attach again (`tests/e2e/away.ts`).
+
+Checked in `devbox`: `bun run test` 280 pass; the window's tests 161 pass;
+`bun run test:go` and `bun run test:rust` pass; `csp-check` has no findings;
+`tests/e2e/iwa.ts` 11 steps and `tests/e2e/away.ts` pass. For the owner: the
+update from 0.4.0 to 0.5.0 on the Dragonfly, by itself from the manifest.
