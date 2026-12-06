@@ -342,6 +342,13 @@ computer, terminal only*), not yet installed. The owner confirmed
 password and code logins, 2026-12-05; after one the shell offers nothing,
 and `ssh-copy-id` adds the device key (docs/ssh-home.md, *Logins*).
 
+Follow-up, proposed 2026-12-05 after the owner accepted the replay "for
+now": the in-app core keeps a screen per terminal on the window's ghostty
+engine, so an attach is painted as hc paints its own terminals, the 512 KiB
+replay kept only for when the engine is not there. Done in `devbox`
+(branch `screen-emulation`; docs/milestones.md, *After M5: the core's
+screens*), not yet installed.
+
 ### After M5: ChromeOS's own files in This computer
 
 Agreed with the owner, 2026-12-05; after *This computer, terminal only*.
@@ -397,8 +404,9 @@ fails: WASIX has no pty pairs and herdr-core does not build for it. So:
   demand (OpenSSH and bash, the home in the page or in ChromeOS files), for
   later. Should herdr-core itself have to run in the page, v86 is the one
   base with a real pty, its power not yet measured.
-- The choices of *This computer, terminal only* (logins, the replay in place
-  of a screen, where the shell writes) are revisited if that path is taken.
+- The choices of *This computer, terminal only* (logins, the core's screen
+  on the window's engine, where the shell writes) are revisited if that
+  path is taken.
 
 ### After M5: networks and personal mods
 

@@ -22,7 +22,8 @@ import { loadSsh } from "../src/ssh/ssh.ts";
 import { firstAvailable, type CarrierKind } from "../src/carrier/carrier.ts";
 import { directSockets } from "../src/carrier/direct-sockets.ts";
 import { websocketRelay } from "../src/carrier/websocket-relay.ts";
-import { startCore, type InAppCore } from "../src/core/index.ts";
+import { loadGhosttyCore } from "@doriface/ghostty-wasm";
+import { SCREEN_HISTORY_BYTES, startCore, type InAppCore } from "../src/core/index.ts";
 import { deviceKey } from "./device-key.ts";
 import { AppHome, HOME, homeReader } from "./home.ts";
 import { KnownHosts } from "./known-hosts.ts";
@@ -133,7 +134,9 @@ async function main(): Promise<void> {
   });
   let inApp: InAppCore | undefined;
   const host = shellHost({ core: () => inApp!, lines, home, knownHosts, device, openCarrier });
-  const core = await startCore({ storage: coreStorage(store), openLink: lines.openLink, name: CORE_NAME, spawn: shellSpawn(() => host), shell: ["sh"], home: HOME });
+  // Each of This computer's terminals keeps a screen on the engine the views use (docs/in-app-core.md).
+  const screens = () => loadGhosttyCore({ scrollbackLimit: SCREEN_HISTORY_BYTES });
+  const core = await startCore({ storage: coreStorage(store), openLink: lines.openLink, name: CORE_NAME, spawn: shellSpawn(() => host), shell: ["sh"], home: HOME, screens });
   inApp = core;
   const app = new AppCore(core, lines);
 
