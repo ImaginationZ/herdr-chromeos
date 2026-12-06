@@ -76,6 +76,8 @@ writeFileSync(
       background_color: "#16181b",
       theme_color: "#16181b",
       icons: [{ src: "/icons/herdr.png", sizes: "1024x1024", type: "image/png" }],
+      // Chrome checks a user-installed IWA for updates in the background only when its manifest names the update manifest.
+      ...(test ? {} : { update_manifest_url: "https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update.json" }),
       permissions_policy: {
         "cross-origin-isolated": ["self"],
         "direct-sockets": ["self"],

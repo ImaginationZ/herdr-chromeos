@@ -4,6 +4,12 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
+## [0.5.2] - 2026-12-06
+
+### Fixed
+
+- **Updates by themselves.** The app now names its update manifest, so Chrome looks for new versions on its own and installs one when the app's windows are closed. Before, an update came only with Update in chrome://iwa-dev.
+
 ## [0.5.1] - 2026-12-05
 <!-- spotlight -->
 
