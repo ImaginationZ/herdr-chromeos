@@ -8,11 +8,13 @@
 // one) and queues the command, which lands after the caller returns.
 //
 // What the app has no counterpart for is cut as docs/herdr-parity.md says:
-// This computer runs terminals only (exec without `on` fails; knownAgents
-// without `on` lists every agent, none installed; its files are the app's
-// home, deviation 9), the
-// system's pickers, fonts beyond the app's (deviation 8), telemetry and
-// feedback (11), and the updater (10: this project's versions and notes).
+// This computer runs terminals only (exec without `on` runs in the app's
+// shell, with its own programs only, where the app gives `thisComputer`, and
+// fails otherwise; knownAgents without `on` lists every agent, none
+// installed; its files are the app's home and the folders picked in
+// ChromeOS's picker at /mnt, deviation 9), fonts beyond the app's (deviation
+// 8), telemetry and feedback (11), and the updater (10: this project's
+// versions and notes).
 // herdr-app is Apache-2.0, by its authors; this port is part of herdr-chromeos.
 
 // deno-lint-ignore-file no-explicit-any
@@ -67,6 +69,8 @@ export interface HerdrOptions {
   homeWriter?: { writeTextFile(path: string, text: string, expected: string | null): Promise<void> };
   /** The mods the build bundles, as `mods/` lists them (src/herdr/fs.ts). */
   mods?: string[];
+  /** This computer's exec, pickers and folder watches; without it, exec without `on` fails and the pickers resolve null. */
+  thisComputer?: ThisComputer;
   /** This app's version (package.json) and its CHANGELOG.md text (deviation 10); by default, the repository's. */
   version?: string;
   changelog?: string;
@@ -78,6 +82,28 @@ export interface TerminalRows {
 }
 
 let rowsOf: HerdrOptions["terminalRows"] = undefined;
+let computer: ThisComputer | null = null;
+
+/** What exec resolves on this computer, as on a machine. */
+export interface ThisComputerExec {
+  code: number;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+}
+
+/**
+ * This computer beyond its terminals (docs/herdr-parity.md, deviations 2 and
+ * 9): exec in the app's shell, ChromeOS's pickers (the picked folders mount
+ * at /mnt), and a watch on a picked folder where Chrome has
+ * FileSystemObserver.
+ */
+export interface ThisComputer {
+  exec(argv: string[], cwd: string | null, timeoutMs: number): Promise<ThisComputerExec>;
+  pickFolder(options: { prompt?: string }): Promise<string | null>;
+  pickFiles(options: { prompt?: string; multiple?: boolean }): Promise<string[] | null>;
+  watchFolder?(path: string): { done: Promise<string[]>; cancel(): void } | undefined;
+}
 
 /** Starts the module's window over the core. The mods' readers serve it from then on. */
 export function startHerdr(o: HerdrOptions): AppWindow {
@@ -86,6 +112,7 @@ export function startHerdr(o: HerdrOptions): AppWindow {
   files = new AppHome(kv);
   homeFiles = o.home ?? null;
   rowsOf = o.terminalRows;
+  computer = o.thisComputer ?? null;
   homeWriter = o.homeWriter ?? null;
   modNames = o.mods ?? [];
   const hooks = o.hooks ?? {};
@@ -164,8 +191,15 @@ function execNow(command: string, args: string[] = [], options: { cwd?: string; 
   } catch (e) {
     return Promise.reject(e);
   }
-  if (!options?.on) return noComputer("exec");
+  if (!options?.on) return computer ? local(command, args, options?.cwd ?? null, limit) : noComputer("exec");
   return remote(options.on, command, args, options.cwd ?? null, limit);
+}
+
+/** exec on this computer: in the app's shell, with its own programs only (deviation 2). */
+async function local(command: string, args: string[], cwd: string | null, limitMs: number): Promise<ExecResult> {
+  const r = await computer!.exec([command, ...args], cwd, limitMs);
+  if (r.timedOut) throw new Error(`${command} took longer than ${limitMs / 1000} s on this computer and was stopped`);
+  return { code: r.code, stdout: r.stdout, stderr: r.stderr };
 }
 
 // What a mod awaits settles as its copy (src/kit/host.js asCopy), so props() and live reads work after the await.
@@ -248,8 +282,11 @@ async function knownNow(options: { on?: string | null } = {}) {
   return list.map((a) => ({ ...a, installed: found.includes(a.run[0]!) }));
 }
 
-export const pickFolder = (_o?: unknown): Promise<string | null> => asCopy(Promise.resolve(null));
-export const pickFiles = (_o?: unknown): Promise<string[] | null> => asCopy(Promise.resolve(null));
+// ChromeOS's pickers: what is picked is mounted at /mnt/<name> on this computer (deviation 9).
+export const pickFolder = (o?: { prompt?: string }): Promise<string | null> =>
+  asCopy(computer ? computer.pickFolder({ prompt: typeof o?.prompt === "string" ? o.prompt : undefined }) : Promise.resolve(null));
+export const pickFiles = (o?: { prompt?: string; multiple?: boolean }): Promise<string[] | null> =>
+  asCopy(computer ? computer.pickFiles({ prompt: typeof o?.prompt === "string" ? o.prompt : undefined, multiple: o?.multiple === true }) : Promise.resolve(null));
 export const playSound = (_sound: string): null => null;
 
 // ---- commands -----------------------------------------------------------------
@@ -422,10 +459,19 @@ export function deliverCommand(copy: object, command: string): boolean {
 /** A copy that closed takes no more commands. */
 export const forgetCopy = (copy: object): boolean => commandQueues.delete(copy);
 
-/** No folder watch here: it resolves with [] when cancelled (mods poll on a timer too). */
-export function watchFolder(_path: string) {
+/**
+ * A watch on a folder picked in ChromeOS where Chrome has FileSystemObserver;
+ * elsewhere no watch: it resolves with [] when cancelled (mods poll on a
+ * timer too).
+ */
+export function watchFolder(path: string) {
   let done: (v: string[]) => void = () => {};
   const p = new Promise<string[]>((ok) => (done = ok)) as Promise<string[]> & { cancel(): void };
-  p.cancel = () => done([]);
+  const watch = typeof path === "string" ? computer?.watchFolder?.(path) : undefined;
+  watch?.done.then((paths) => done(paths));
+  p.cancel = () => {
+    watch?.cancel();
+    done([]);
+  };
   return asCopy(p) as typeof p;
 }

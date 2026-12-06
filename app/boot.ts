@@ -9,8 +9,10 @@
 //      an SSH connection with the device key that asks nothing, as hc's ssh
 //      with BatchMode (app/machine.ts, app/session.ts), and This computer's
 //      terminals, each running the app's shell (go/shell, app/shell-host.ts),
-//      where `hc machine add` and `hc machine login` ask what ssh asks;
-//      0.3.0's one saved machine carries over, with no question;
+//      where `hc machine add` and `hc machine login` ask what ssh asks, and
+//      where the folders picked in ChromeOS are mounted at /mnt
+//      (app/folders.ts); 0.3.0's one saved machine carries over, with no
+//      question;
 //   4. draws the window: herdr-app's interface over the in-app core
 //      (app/workspace.ts). With no machine (the first run), herdr-app's Add
 //      machine opens, as its sidebar's Add machine does;
@@ -24,12 +26,13 @@ import { directSockets } from "../src/carrier/direct-sockets.ts";
 import { websocketRelay } from "../src/carrier/websocket-relay.ts";
 import { startCore, type InAppCore } from "../src/core/index.ts";
 import { deviceKey } from "./device-key.ts";
+import { chromePickers, Folders, kvMountStore, type Pickers } from "./folders.ts";
 import { AppHome, HOME, homeReader } from "./home.ts";
 import { KnownHosts } from "./known-hosts.ts";
 import { addressOf, legacyConfig, legacyPins, SshLines } from "./machine.ts";
 import { Questions, RELAY_KEY } from "./questions.ts";
 import { addMachine, AppCore } from "./session.ts";
-import { shellHost, shellSpawn } from "./shell-host.ts";
+import { shellExec, shellHost, shellSpawn } from "./shell-host.ts";
 import { resolveTarget } from "./ssh-config.ts";
 import { coreKv, coreStorage, homeStore, savedPins } from "./store.ts";
 import { startWindow, type AppWindowHandle } from "./workspace.ts";
@@ -50,6 +53,27 @@ function meta(name: string): string {
   const value = document.querySelector(`meta[name="${name}"]`)?.getAttribute("content");
   if (!value) throw new Error(`the page has no ${name}`);
   return value;
+}
+
+/**
+ * ChromeOS's pickers; in a test build, a picker cannot be driven, so a test
+ * may hand the next pick in (`herdrFolderTest.next`, an OPFS folder) and
+ * revoke a mount's permission (`herdrFolderTest.revoked`).
+ */
+function folders(store: ReturnType<typeof coreKv>, questions: Questions): Folders {
+  if (!HERDR_CARRIERS.includes("websocket-relay")) return new Folders(kvMountStore(store), { activate: (why, act) => questions.activate(why, act) });
+  // deno-lint-ignore no-explicit-any
+  const hooks: { next?: () => Promise<any>; revoked: Set<string> } = { revoked: new Set() };
+  Reflect.set(globalThis, "herdrFolderTest", hooks);
+  const pickers: Pickers = {
+    directory: (prompt) => (hooks.next ? hooks.next() : chromePickers.directory(prompt)),
+    files: async (multiple, prompt) => (hooks.next ? [await hooks.next()] : chromePickers.files(multiple, prompt)),
+  };
+  return new Folders(kvMountStore(store), {
+    pickers,
+    activate: (why, act) => (hooks.next ? act() : questions.activate(why, act)),
+    permission: async (name) => (hooks.revoked.has(name) ? "denied" : undefined),
+  });
 }
 
 /** How long the window stays hidden before its connections are let go (?hiddenReleaseMs= in a test build). */
@@ -132,7 +156,11 @@ async function main(): Promise<void> {
     openCarrier,
   });
   let inApp: InAppCore | undefined;
-  const host = shellHost({ core: () => inApp!, lines, home, knownHosts, device, openCarrier });
+  const picked = folders(store, questions);
+  const hostOptions = { core: () => inApp!, lines, home, knownHosts, device, openCarrier, folders: picked };
+  const host = shellHost(hostOptions);
+  // The mods' exec on this computer: no terminal, so Chrome is not asked again for a folder.
+  const execHost = shellHost(hostOptions, false);
   const core = await startCore({ storage: coreStorage(store), openLink: lines.openLink, name: CORE_NAME, spawn: shellSpawn(() => host), shell: ["sh"], home: HOME });
   inApp = core;
   const app = new AppCore(core, lines);
@@ -152,7 +180,7 @@ async function main(): Promise<void> {
   const root = document.createElement("div");
   root.id = "herdr";
   document.body.append(root);
-  const win = await startWindow({ core: app, home, questions, root });
+  const win = await startWindow({ core: app, home, questions, root, folders: picked, exec: shellExec(() => execHost) });
   // As herdr-app at start (window.rs:926): the welcome on a first install,
   // whose second page adds machines, else What's new for a spotlight not
   // shown yet. Welcomed before but with no machine (every one removed):
@@ -165,6 +193,7 @@ async function main(): Promise<void> {
     Reflect.set(globalThis, "herdrApp", app);
     Reflect.set(globalThis, "herdrHome", homeReader(home));
     Reflect.set(globalThis, "herdrWindow", win);
+    Reflect.set(globalThis, "herdrFolders", picked);
   }
   watchVisibility(app, win);
   document.body.dataset.ready = "1";

@@ -83,8 +83,9 @@ window (docs/power.md).
   connects first, asks as ssh would, and then calls `machine.add`.
 - **This computer's terminals.** `spawn` is `shellSpawn`
   (`app/shell-host.ts`): it starts the app's shell (`go/shell/`, in the same
-  wasm as the SSH layer) with a host object for the app's home, the core's
-  calls, the SSH layer and the device key.
+  wasm as the SSH layer) with a host object for the app's home, the folders
+  picked in ChromeOS (`app/folders.ts`, at `/mnt`), the core's calls, the
+  SSH layer and the device key.
 - **Clients.** The window's connection (`app/core-link.ts`) opens a link
   with `openHcLink`, which returns `core.connect()` after waiting at most
   6 s for machines still `connecting`, so the window's first
@@ -130,6 +131,12 @@ terminal method with a bare address, or this core's own prefix, and
   after its holder was lost); others are finished with `holder_lost`.
 - No status reports (OSC 7501), notes, parents or templates: no agent runs
   on this computer.
+- The live folder, which hc reads from the foreground process, is the one
+  the program last said with OSC 7 (`file://host/path`): the app's shell
+  says it at each prompt. The record's `foreground` becomes `{pid: 0, name,
+  argv, cwd}`, and the core sends hc's `foreground` event, so the window's
+  folder for the pane, and Files, follow `cd`. `pid` is 0, not null:
+  Doriterm's event check wants a number.
 
 ## Wire
 
