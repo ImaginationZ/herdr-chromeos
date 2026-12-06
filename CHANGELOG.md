@@ -4,8 +4,19 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
-## [0.5.0] - 2026-12-05
+## [0.5.1] - 2026-12-05
 <!-- spotlight -->
+
+### New
+
+- **ChromeOS folders in This computer.** In This computer's terminal, mount /mnt/NAME picks a ChromeOS folder and puts it at /mnt/NAME. Files browses it too. mount alone lists the folders, and umount /mnt/NAME forgets one.
+
+### Changed
+
+- **Terminals keep their screens.** The app's core keeps each terminal's screen and its history as the Herdr app's core does, in place of replaying the last output. A terminal you come back to shows what it showed, all at once.
+- This computer's spaces follow the folder its shell is in.
+
+## [0.5.0] - 2026-12-05
 
 ### New
 

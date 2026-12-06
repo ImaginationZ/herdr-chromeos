@@ -637,7 +637,7 @@ describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
     await e2e(c, `s.herdr.run("app.whats_new", {})`);
     await shown(c, "whatsnew");
     const n = c.locator('[data-gk-id="whatsnew"]');
-    await until(async () => (await n.innerText()).includes("This computer, terminal only"), "the newest version's notes (CHANGELOG.md)");
+    await until(async () => (await n.innerText()).includes("ChromeOS folders in This computer"), "the newest version's notes (CHANGELOG.md)");
     expect(await n.innerText()).not.toContain("Send feedback");
     await c.screenshot({ path: join(SHOTS, "whatsnew.png") });
     await click(c, "wn-done");
