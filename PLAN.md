@@ -62,6 +62,21 @@ Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
   variant takes each network component as it lands. Anyone may build
   another set from the source (README, *Build your own*). Glossary:
   *variant*, *network component*.
+- **The device key as a file; mount gone; export and import** (the owner,
+  2026-12-07): the device key becomes an ordinary `~/.ssh/id_ed25519` in the
+  app's home, as on a laptop, so the home travels whole; the WebCrypto key
+  it replaces keeps working until `ssh-copy-id` puts the new key on each
+  machine. Settings exports the home as plain files and imports them in
+  another install or variant (who exports looks after the file). The home
+  gets no encryption of the app's own: Chrome keeps even a non-extractable
+  key's bytes in the profile (tested 2026-12-07), so only ChromeOS's own
+  disk encryption guards a copied profile. `mount` and `umount` go, and
+  ChromeOS's folders step 2 is dropped (the owner: too niche).
+- **Next, a spike: components downloaded at run time** (the owner,
+  2026-12-07): one public app, Tailscale (and, unlisted, Xray) installed
+  from the shell. GitHub's release assets send no CORS headers, so the
+  download would be Go's HTTPS over Direct Sockets; each component its own
+  wasm, run only if its SHA-256 is the one the signed bundle names.
 - **Target machines.** The first is `crosbox` itself. The second is `devbox`,
   which needs only sshd and hc, both already there.
 - **Tools in `crosbox`.** Node 26 is there. Add **bun** from its official
