@@ -1,3 +1,5 @@
+//go:build herdr_tailscale
+
 package shell
 
 import (

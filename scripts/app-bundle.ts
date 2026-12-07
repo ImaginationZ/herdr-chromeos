@@ -12,7 +12,7 @@
 // asks for it, and herdr-app's fonts are copied next to the bundle.
 // Used by scripts/build-iwa.mjs (the app) and tests/herdr/build.ts.
 
-import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { patchedDefaults, patches } from "./herdr-app-defaults.mjs";
 
@@ -127,6 +127,8 @@ export function licenses(out: string): void {
     [join(root, "dist/herdr-ssh-notices.txt"), "THIRD-PARTY-go.txt"],
   ];
   for (const [from, to] of files) cpSync(from, join(dir, to));
+  // Tailscale is in the wasm only in builds with it (scripts/variants.mjs); its notices say which.
+  const tailscale = readFileSync(join(root, "dist/herdr-ssh-notices.txt"), "utf8").includes("\ntailscale.com ");
   writeFileSync(join(dir, "NOTICE"), [
     "Herdr for ChromeOS",
     "",
@@ -149,10 +151,18 @@ export function licenses(out: string): void {
     "its bundled grammars), built from rust/syntax; its crates and their",
     "licenses are in THIRD-PARTY-rust-syntax.txt.",
     "",
-    "herdr-ssh.wasm is this app's SSH, its shell and its tailnet device,",
-    "built from go with Go's standard library, golang.org/x/crypto,",
-    "mvdan.cc/sh and Tailscale (tailscale.com, BSD-3-Clause, with gVisor and",
-    "wireguard-go); the modules and their licenses are in THIRD-PARTY-go.txt.",
+    ...(tailscale
+      ? [
+          "herdr-ssh.wasm is this app's SSH, its shell and its tailnet device,",
+          "built from go with Go's standard library, golang.org/x/crypto,",
+          "mvdan.cc/sh and Tailscale (tailscale.com, BSD-3-Clause, with gVisor and",
+          "wireguard-go); the modules and their licenses are in THIRD-PARTY-go.txt.",
+        ]
+      : [
+          "herdr-ssh.wasm is this app's SSH and its shell, built from go with Go's",
+          "standard library, golang.org/x/crypto and mvdan.cc/sh; the modules and",
+          "their licenses are in THIRD-PARTY-go.txt.",
+        ]),
     "",
     "The fonts Geist and Geist Mono (OFL-Geist.txt) and JetBrains Mono",
     "(OFL-JetBrainsMono.txt) are under the SIL Open Font License, version 1.1.",
