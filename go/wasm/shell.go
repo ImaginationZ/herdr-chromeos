@@ -10,8 +10,7 @@ package main
 //	  write(bytes) {...}, exit(status) {...},
 //	  host: { home, readFile, writeFile, remove, files, mkdir, call,
 //	          updateMachine, resolve, openCarrier, knownHost, addKnownHost,
-//	          signer, deviceLine, deviceFingerprint, adopt, installer,
-//	          mounts },          // mounts: the picked folders (mounts.go), optional
+//	          signer, deviceLine, deviceFingerprint, adopt, installer },
 //	});                       // {error: "cannot start …"} for a program it lacks
 //	p.input(bytes); p.resize(cols, rows); p.kill();
 

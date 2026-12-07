@@ -83,9 +83,8 @@ window (docs/power.md).
   connects first, asks as ssh would, and then calls `machine.add`.
 - **This computer's terminals.** `spawn` is `shellSpawn`
   (`app/shell-host.ts`): it starts the app's shell (`go/shell/`, in the same
-  wasm as the SSH layer) with a host object for the app's home, the folders
-  picked in ChromeOS (`app/folders.ts`, at `/mnt`), the core's calls, the
-  SSH layer and the device key.
+  wasm as the SSH layer) with a host object for the app's home, the core's
+  calls, the SSH layer and the device key.
 - **Clients.** The window's connection (`app/core-link.ts`) opens a link
   with `openHcLink`, which returns `core.connect()` after waiting at most
   6 s for machines still `connecting`, so the window's first

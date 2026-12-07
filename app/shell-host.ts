@@ -5,15 +5,14 @@
 // is the in-app core; its `ssh` dials with the app's carrier, resolves with
 // the app's ~/.ssh/config and checks ~/.ssh/known_hosts; a login it makes for
 // `hc machine add` or `hc machine login` is handed to the machine's lines
-// (app/machine.ts `adopt`). Its /mnt is the folders picked in ChromeOS
-// (app/folders.ts). `shellExec` runs one command in it with no terminal, for
-// the mods' exec on this computer (src/herdr `exec` without `on`).
+// (app/machine.ts `adopt`). `shellExec` runs one command in it with no
+// terminal, for the mods' exec on this computer (src/herdr `exec` without
+// `on`).
 
 import type { InAppCore, Program, ProgramIo, ProgramSpec, Spawn } from "../src/core/index.ts";
 import type { HostKeyInfo, KeySigner, TcpCarrier, WasmClient } from "../src/ssh/ssh.ts";
 import { INSTALLER, updateMachine } from "../src/herdr/hc-cli.ts";
 import { aliasFor } from "./add.ts";
-import type { Folders } from "./folders.ts";
 import type { AppHome } from "./home.ts";
 import type { KnownHosts } from "./known-hosts.ts";
 import type { SshLines } from "./machine.ts";
@@ -37,8 +36,6 @@ export interface ShellHostOptions {
   knownHosts: KnownHosts;
   device: KeySigner & { line: string; fingerprint: string };
   openCarrier(host: string, port: number): Promise<TcpCarrier>;
-  /** The folders picked in ChromeOS, at /mnt. */
-  folders?: Folders;
 }
 
 type Reply = { result: unknown } | { error: { kind: string; message: string; hint: string } };
@@ -74,12 +71,8 @@ const failed = (e: unknown, kind = "internal"): Reply => {
   return { error: { kind: err?.kind ?? kind, message: String(err?.message ?? e).replace(/^[a-z]+\.[a-z_]+: /, ""), hint: "" } };
 };
 
-/**
- * The host object go/wasm/shell.go reads. `ask`: a terminal the person types
- * in, where Chrome may ask again for a picked folder's permission; not for
- * the mods' exec.
- */
-export function shellHost(opts: ShellHostOptions, ask = true): object {
+/** The host object go/wasm/shell.go reads. */
+export function shellHost(opts: ShellHostOptions): object {
   const { home, knownHosts, device } = opts;
   const plain = {
     call: (method: string, params?: object) =>
@@ -133,7 +126,6 @@ export function shellHost(opts: ShellHostOptions, ask = true): object {
     deviceFingerprint: device.fingerprint,
     adopt: (address: string, client: WasmClient) => opts.lines.adopt(address, client),
     installer: INSTALLER,
-    ...(opts.folders ? { mounts: opts.folders.shellMounts(ask) } : {}),
   };
 }
 

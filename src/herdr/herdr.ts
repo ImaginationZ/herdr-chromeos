@@ -11,10 +11,9 @@
 // This computer runs terminals only (exec without `on` runs in the app's
 // shell, with its own programs only, where the app gives `thisComputer`, and
 // fails otherwise; knownAgents without `on` lists every agent, none
-// installed; its files are the app's home and the folders picked in
-// ChromeOS's picker at /mnt, deviation 9), fonts beyond the app's (deviation
-// 8), telemetry and feedback (11), and the updater (10: this project's
-// versions and notes).
+// installed; its files are the app's home, deviation 9), the system's
+// pickers, fonts beyond the app's (deviation 8), telemetry and feedback (11),
+// and the updater (10: this project's versions and notes).
 // herdr-app is Apache-2.0, by its authors; this port is part of herdr-chromeos.
 
 // deno-lint-ignore-file no-explicit-any
@@ -69,7 +68,7 @@ export interface HerdrOptions {
   homeWriter?: { writeTextFile(path: string, text: string, expected: string | null): Promise<void> };
   /** The mods the build bundles, as `mods/` lists them (src/herdr/fs.ts). */
   mods?: string[];
-  /** This computer's exec, pickers and folder watches; without it, exec without `on` fails and the pickers resolve null. */
+  /** This computer's exec; without it, exec without `on` fails. */
   thisComputer?: ThisComputer;
   /** This app's version (package.json) and its CHANGELOG.md text (deviation 10); by default, the repository's. */
   version?: string;
@@ -92,17 +91,9 @@ export interface ThisComputerExec {
   timedOut: boolean;
 }
 
-/**
- * This computer beyond its terminals (docs/herdr-parity.md, deviations 2 and
- * 9): exec in the app's shell, ChromeOS's pickers (the picked folders mount
- * at /mnt), and a watch on a picked folder where Chrome has
- * FileSystemObserver.
- */
+/** This computer beyond its terminals (docs/herdr-parity.md, deviation 2): exec in the app's shell. */
 export interface ThisComputer {
   exec(argv: string[], cwd: string | null, timeoutMs: number): Promise<ThisComputerExec>;
-  pickFolder(options: { prompt?: string }): Promise<string | null>;
-  pickFiles(options: { prompt?: string; multiple?: boolean }): Promise<string[] | null>;
-  watchFolder?(path: string): { done: Promise<string[]>; cancel(): void } | undefined;
 }
 
 /** Starts the module's window over the core. The mods' readers serve it from then on. */
@@ -282,11 +273,8 @@ async function knownNow(options: { on?: string | null } = {}) {
   return list.map((a) => ({ ...a, installed: found.includes(a.run[0]!) }));
 }
 
-// ChromeOS's pickers: what is picked is mounted at /mnt/<name> on this computer (deviation 9).
-export const pickFolder = (o?: { prompt?: string }): Promise<string | null> =>
-  asCopy(computer ? computer.pickFolder({ prompt: typeof o?.prompt === "string" ? o.prompt : undefined }) : Promise.resolve(null));
-export const pickFiles = (o?: { prompt?: string; multiple?: boolean }): Promise<string[] | null> =>
-  asCopy(computer ? computer.pickFiles({ prompt: typeof o?.prompt === "string" ? o.prompt : undefined, multiple: o?.multiple === true }) : Promise.resolve(null));
+export const pickFolder = (_o?: unknown): Promise<string | null> => asCopy(Promise.resolve(null));
+export const pickFiles = (_o?: unknown): Promise<string[] | null> => asCopy(Promise.resolve(null));
 export const playSound = (_sound: string): null => null;
 
 // ---- commands -----------------------------------------------------------------
@@ -459,19 +447,10 @@ export function deliverCommand(copy: object, command: string): boolean {
 /** A copy that closed takes no more commands. */
 export const forgetCopy = (copy: object): boolean => commandQueues.delete(copy);
 
-/**
- * A watch on a folder picked in ChromeOS where Chrome has FileSystemObserver;
- * elsewhere no watch: it resolves with [] when cancelled (mods poll on a
- * timer too).
- */
-export function watchFolder(path: string) {
+/** No folder watch here: it resolves with [] when cancelled (mods poll on a timer too). */
+export function watchFolder(_path: string) {
   let done: (v: string[]) => void = () => {};
   const p = new Promise<string[]>((ok) => (done = ok)) as Promise<string[]> & { cancel(): void };
-  const watch = typeof path === "string" ? computer?.watchFolder?.(path) : undefined;
-  watch?.done.then((paths) => done(paths));
-  p.cancel = () => {
-    watch?.cancel();
-    done([]);
-  };
+  p.cancel = () => done([]);
   return asCopy(p) as typeof p;
 }

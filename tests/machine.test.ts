@@ -29,7 +29,7 @@ afterAll(async () => f?.stop());
 
 function memoryKv(): Kv & { m: Map<string, unknown> } {
   const m = new Map<string, unknown>();
-  return { m, get: async (k) => structuredClone(m.get(k)), put: async (k, v) => void m.set(k, structuredClone(v)) };
+  return { m, get: async (k) => structuredClone(m.get(k)), put: async (k, v) => void m.set(k, structuredClone(v)), delete: async (k) => void m.delete(k) };
 }
 
 const knownHostsName = () => `[${config.host}]:${config.port}`;

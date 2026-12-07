@@ -152,16 +152,16 @@ describe("This computer's terminals", () => {
     feed.onEvent((e: any) => events.push(e));
     await hc.call("terminal.run", { size: { cols: 80, rows: 24 } });
     const stream = await hc.attach({ terminal: "t1", cols: 80, rows: 24 });
-    stream.write("cd /mnt/My Photos\r");
+    stream.write("cd /home/herdr-chromeos/My Photos\r");
     await eventually(() => events.some((e) => e.type === "foreground" && e.terminal === "t1"), 3000, "the foreground event");
-    expect(events.find((e) => e.type === "foreground")!.data).toMatchObject({ pid: 0, name: "sh", argv: ["sh"], cwd: "/mnt/My Photos" });
+    expect(events.find((e) => e.type === "foreground")!.data).toMatchObject({ pid: 0, name: "sh", argv: ["sh"], cwd: "/home/herdr-chromeos/My Photos" });
     const [rec] = (await hc.call("terminal.list", {})).terminals;
-    expect(rec.foreground.cwd).toBe("/mnt/My Photos");
+    expect(rec.foreground.cwd).toBe("/home/herdr-chromeos/My Photos");
     // The same folder again says nothing.
-    stream.write("cd /mnt/My Photos\r");
+    stream.write("cd /home/herdr-chromeos/My Photos\r");
     stream.write("cd /home\r");
     await eventually(() => events.filter((e) => e.type === "foreground").length === 2, 3000, "the second move");
-    expect(events.filter((e) => e.type === "foreground").map((e) => e.data.cwd)).toEqual(["/mnt/My Photos", "/home"]);
+    expect(events.filter((e) => e.type === "foreground").map((e) => e.data.cwd)).toEqual(["/home/herdr-chromeos/My Photos", "/home"]);
     hc.close();
   });
 
