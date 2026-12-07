@@ -14,14 +14,12 @@ import (
 	"time"
 
 	"mvdan.cc/sh/v3/interp"
-	"mvdan.cc/sh/v3/syntax"
 )
 
-// The shell's files are the app's home, a tree of text files in the app's
-// storage, its folders implied by the files in them; and, at /mnt, the
-// folders the person picked in ChromeOS's picker (Mounts). `/` and `/home`
-// exist so that `cd /` and `ls /home` mean what they do on a laptop;
-// nothing else lives outside the home and /mnt.
+// The shell's files are the app's home and nothing else: a tree of text
+// files in the app's storage, its folders implied by the files in them.
+// `/` and `/home` exist so that `cd /` and `ls /home` mean what they do on
+// a laptop; nothing else lives outside the home.
 
 type fileFS struct{ host Host }
 
@@ -44,103 +42,21 @@ func (f fileFS) inHome(p string) bool {
 	return p == home || strings.HasPrefix(p, home+"/")
 }
 
-// mounts is the picked folders, nil where the host has none.
-func (f fileFS) mounts() Mounts { return f.host.Mounts() }
-
-// inMnt: p is /mnt or in it, and the host mounts picked folders.
-func (f fileFS) inMnt(p string) bool {
-	return f.mounts() != nil && (p == MountRoot || strings.HasPrefix(p, MountRoot+"/"))
-}
-
-// mountOf is the name of the mount p is in ("" for /mnt itself), and
-// whether p is that mount's root, /mnt/<name>.
-func mountOf(p string) (name string, root bool) {
-	rest := strings.TrimPrefix(strings.TrimPrefix(p, MountRoot), "/")
-	name, deeper, _ := strings.Cut(rest, "/")
-	return name, name != "" && deeper == ""
-}
-
-// writable: a write may land at p (the home's, or inside a mount).
-func (f fileFS) writable(p string) bool {
-	if f.inHome(p) {
-		return true
-	}
-	name, _ := mountOf(p)
-	return f.inMnt(p) && name != ""
-}
-
-// mountError is a mount's error with what to type about it.
-type mountError struct {
-	name string
-	err  error
-}
-
-func (e *mountError) Error() string {
-	at, _ := syntax.Quote(MountRoot+"/"+e.name, syntax.LangPOSIX)
-	switch {
-	case errors.Is(e.err, ErrRevoked):
-		return fmt.Sprintf("%v; type mount %s to allow it again", e.err, at)
-	case errors.Is(e.err, ErrGone):
-		return fmt.Sprintf("%v; type umount %s, then mount %s to pick it again", e.err, at, at)
-	}
-	return e.err.Error()
-}
-
-func (e *mountError) Unwrap() error { return e.err }
-
-// mountErr adds to a mount's error what to type about it.
-func mountErr(p string, err error) error {
-	if errors.Is(err, ErrRevoked) || errors.Is(err, ErrGone) {
-		name, _ := mountOf(p)
-		return &mountError{name: name, err: err}
-	}
-	return err
-}
-
-// read reads a file: ok is false when there is none (or it is a folder).
+// read reads a file of the home: ok is false when there is none (or it is a folder).
 func (f fileFS) read(p string) (text string, ok bool, err error) {
-	if !f.inMnt(p) {
-		return f.host.ReadFile(p)
-	}
-	if p == MountRoot {
-		return "", false, nil
-	}
-	data, err := f.mounts().ReadFile(p)
-	switch {
-	case errors.Is(err, fs.ErrNotExist), errors.Is(err, ErrIsDir):
-		return "", false, nil
-	case err != nil:
-		return "", false, mountErr(p, err)
-	}
-	return data, true, nil
+	return f.host.ReadFile(p)
 }
 
-// write writes a file if it still holds expected (nil: if there is none).
+// write writes a file of the home if it still holds expected (nil: if there is none).
 func (f fileFS) write(p, text string, expected *string) error {
-	if !f.inMnt(p) {
-		return f.host.WriteFile(p, text, expected)
-	}
-	if name, root := mountOf(p); name == "" || root {
-		if _, err := f.mounts().Stat(p); err != nil || name == "" {
-			return fmt.Errorf("only a folder picked in ChromeOS goes in %s: mount %s/NAME", MountRoot, MountRoot)
-		}
-	}
-	return mountErr(p, f.mounts().WriteFile(p, text, expected))
+	return f.host.WriteFile(p, text, expected)
 }
 
 // remove removes a file, or an empty folder the shell made.
-func (f fileFS) remove(p string) error {
-	if !f.inMnt(p) {
-		return f.host.Remove(p)
-	}
-	return mountErr(p, f.mounts().Remove(p, false))
-}
+func (f fileFS) remove(p string) error { return f.host.Remove(p) }
 
 // removeTree removes a folder and everything in it.
 func (f fileFS) removeTree(p string) error {
-	if f.inMnt(p) {
-		return mountErr(p, f.mounts().Remove(p, true))
-	}
 	files, err := f.host.Files()
 	if err != nil {
 		return err
@@ -155,53 +71,7 @@ func (f fileFS) removeTree(p string) error {
 	return nil
 }
 
-func (f fileFS) mkdir(p string) error {
-	if !f.inMnt(p) {
-		return f.host.Mkdir(p)
-	}
-	if name, root := mountOf(p); name == "" || root {
-		return fmt.Errorf("only a folder picked in ChromeOS goes in %s: mount %s/NAME", MountRoot, MountRoot)
-	}
-	return mountErr(p, f.mounts().Mkdir(p))
-}
-
-// mkdirAll makes a folder in a mount and each folder above it that is missing.
-func (f fileFS) mkdirAll(p string) error {
-	name, _ := mountOf(p)
-	at := MountRoot + "/" + name
-	for _, part := range strings.Split(strings.TrimPrefix(strings.TrimPrefix(p, at), "/"), "/") {
-		if part == "" {
-			continue
-		}
-		at += "/" + part
-		exists, dir, _, err := f.stat(at)
-		switch {
-		case err != nil:
-			return err
-		case exists && !dir:
-			return ErrNotDir
-		case !exists:
-			if err := f.mkdir(at); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// rename moves a file in place where both ends are in one mount;
-// ErrCrossMount anywhere else (the caller copies).
-func (f fileFS) rename(from, to string) error {
-	if !f.inMnt(from) || !f.inMnt(to) {
-		return ErrCrossMount
-	}
-	a, _ := mountOf(from)
-	b, _ := mountOf(to)
-	if a != b {
-		return ErrCrossMount
-	}
-	return mountErr(from, f.mounts().Rename(from, to))
-}
+func (f fileFS) mkdir(p string) error { return f.host.Mkdir(p) }
 
 // show writes a path as the shell shows it: ~ for the home.
 func (f fileFS) show(p string) string {
@@ -226,19 +96,6 @@ func (f fileFS) stat(p string) (exists, dir bool, size int, err error) {
 	home := f.host.Home()
 	if p == "/" || p == home || strings.HasPrefix(home, p+"/") {
 		return true, true, 0, nil
-	}
-	if f.inMnt(p) {
-		if p == MountRoot {
-			return true, true, 0, nil
-		}
-		e, err := f.mounts().Stat(p)
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, false, 0, nil
-		}
-		if err != nil {
-			return false, false, 0, mountErr(p, err)
-		}
-		return true, e.Dir, int(e.Size), nil
 	}
 	if !f.inHome(p) {
 		return false, false, 0, nil
@@ -265,38 +122,10 @@ func (f fileFS) stat(p string) (exists, dir bool, size int, err error) {
 // list is a folder's entries, sorted by name.
 func (f fileFS) list(p string) ([]entry, error) {
 	home := f.host.Home()
-	if f.inMnt(p) {
-		if p == MountRoot {
-			mounts, err := f.mounts().List()
-			if err != nil {
-				return nil, err
-			}
-			out := make([]entry, 0, len(mounts))
-			for _, m := range mounts {
-				out = append(out, entry{name: m.Name, dir: m.Dir})
-			}
-			return out, nil
-		}
-		entries, err := f.mounts().ReadDir(p)
-		if err != nil {
-			return nil, mountErr(p, err)
-		}
-		out := make([]entry, 0, len(entries))
-		for _, e := range entries {
-			out = append(out, entry{name: e.Name, dir: e.Dir, size: int(e.Size)})
-		}
-		sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
-		return out, nil
-	}
 	if !f.inHome(p) {
 		if p == "/" || strings.HasPrefix(home, p+"/") {
 			next := strings.SplitN(strings.TrimPrefix(home, strings.TrimSuffix(p, "/")+"/"), "/", 2)[0]
-			out := []entry{{name: next, dir: true}}
-			if p == "/" && f.mounts() != nil {
-				out = append(out, entry{name: strings.TrimPrefix(MountRoot, "/"), dir: true})
-				sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
-			}
-			return out, nil
+			return []entry{{name: next, dir: true}}, nil
 		}
 		return nil, nil
 	}
@@ -377,7 +206,7 @@ func (f fileFS) handlers() []interp.RunnerOption {
 			if !exists {
 				return notExist("access", p)
 			}
-			if mode&interp.AccessWrite != 0 && !f.writable(path.Clean(p)) {
+			if mode&interp.AccessWrite != 0 && !f.inHome(path.Clean(p)) {
 				return &fs.PathError{Op: "access", Path: p, Err: fs.ErrPermission}
 			}
 			if mode&interp.AccessExec != 0 && !dir {
@@ -419,7 +248,7 @@ func (devNull) Read([]byte) (int, error)    { return 0, io.EOF }
 func (devNull) Write(p []byte) (int, error) { return len(p), nil }
 func (devNull) Close() error                { return nil }
 
-// open opens a file of the home or a mount for a redirect: reading, or writing that
+// open opens a file of the home for a redirect: reading, or writing that
 // lands on Close with a compare-and-swap against what the file held at open.
 func (f fileFS) open(p string, flag int) (io.ReadWriteCloser, error) {
 	text, ok, err := f.read(p)
@@ -435,7 +264,7 @@ func (f fileFS) open(p string, flag int) (io.ReadWriteCloser, error) {
 		}
 		return &openFile{r: strings.NewReader(text)}, nil
 	}
-	if !f.writable(p) {
+	if !f.inHome(p) {
 		return nil, &fs.PathError{Op: "open", Path: p, Err: fs.ErrPermission}
 	}
 	if !ok && flag&os.O_CREATE == 0 {

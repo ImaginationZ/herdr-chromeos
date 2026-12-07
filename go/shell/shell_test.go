@@ -34,7 +34,6 @@ type fakeHost struct {
 	calls   []string
 	adopted []string
 	core    func(method string, params map[string]any) (any, error)
-	mnt     *fakeMounts
 	tn      Tailnet
 }
 
@@ -148,12 +147,6 @@ func (h *fakeHost) Adopt(address string, c *sshlink.Client) {
 }
 func (h *fakeHost) Installer() string { return "install-hc" }
 func (h *fakeHost) Tailnet() Tailnet  { return h.tn }
-func (h *fakeHost) Mounts() Mounts {
-	if h.mnt == nil {
-		return nil
-	}
-	return h.mnt
-}
 
 // screen collects what the shell writes.
 type screen struct {
@@ -275,6 +268,8 @@ func TestFilesOfTheHome(t *testing.T) {
 	r.wait("config\r\nHost box\r\n")
 	r.typed("mv notes/config notes/c2 && ls -a ~/notes; cd .ssh && pwd && ls\r")
 	r.wait("c2\r\n" + home + "/.ssh\r\nconfig\r\nid_ed25519.pub\r\n")
+	// The terminal's folder, as OSC 7 for the in-app core.
+	r.wait("\x1b]7;file://herdr-chromeos" + home + "/.ssh\x1b\\")
 	r.typed("echo more >> config; cat config; rm -r ~/notes; ls ~\r")
 	r.wait("Host box\r\nmore\r\n")
 	if h.files[home+"/.ssh/config"] != "Host box\nmore\n" {
@@ -282,6 +277,12 @@ func TestFilesOfTheHome(t *testing.T) {
 	}
 	if _, ok := h.files[home+"/notes/c2"]; ok {
 		t.Fatal("rm -r left notes/c2")
+	}
+	r.typed("touch ~/t && ls /; mkdir ~/a/b; echo end\r")
+	r.wait("\x1b[1;34mhome\x1b[0m\r\n")
+	r.wait("mkdir: cannot create directory '/home/herdr-chromeos/a/b': No such file or directory\r\nend\r\n")
+	if text, ok := h.files[home+"/t"]; !ok || text != "" {
+		t.Fatalf("touch: %q %v", text, ok)
 	}
 	r.typed("cat nope; cd /nowhere\r")
 	r.wait("cat: nope: No such file or directory")

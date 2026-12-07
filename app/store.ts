@@ -40,9 +40,23 @@ export function openDb(factory: IDBFactory = indexedDB): Promise<IDBDatabase> {
 export interface Kv {
   get(key: string): Promise<unknown>;
   put(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<void>;
 }
 
 export function kv(store: string, factory: IDBFactory = indexedDB): Kv {
+  const write = async (change: (s: IDBObjectStore) => void) => {
+    const db = await openDb(factory);
+    try {
+      const tx = db.transaction(store, "readwrite");
+      change(tx.objectStore(store));
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  };
   return {
     async get(key) {
       const db = await openDb(factory);
@@ -52,19 +66,8 @@ export function kv(store: string, factory: IDBFactory = indexedDB): Kv {
         db.close();
       }
     },
-    async put(key, value) {
-      const db = await openDb(factory);
-      try {
-        const tx = db.transaction(store, "readwrite");
-        tx.objectStore(store).put(value, key);
-        await new Promise<void>((resolve, reject) => {
-          tx.oncomplete = () => resolve();
-          tx.onerror = tx.onabort = () => reject(tx.error);
-        });
-      } finally {
-        db.close();
-      }
-    },
+    put: (key, value) => write((s) => s.put(value, key)),
+    delete: (key) => write((s) => s.delete(key)),
   };
 }
 
