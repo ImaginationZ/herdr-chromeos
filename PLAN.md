@@ -54,11 +54,14 @@ Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
 - **Variants** (the owner, 2026-12-07): people should not have to carry
   network components they do not want. Each release has a public base
   variant with no network component and one public variant per network
-  component (Tailscale, then Xray, then WireGuard); the owner's variant has
+  component (Tailscale, then WireGuard); the owner's variant has
   the owner's choice of them, keeps the key, Web Bundle ID and update
   manifest 0.5.x were released with, and is published but not advertised
-  (it carries Xray). Anyone may build another set from the source
-  (README, *Build your own*). Glossary: *variant*, *network component*.
+  (it carries Xray). Xray has no public variant: it is in the owner's
+  variant, and anyone may build it in (the owner, 2026-12-07). The owner's
+  variant takes each network component as it lands. Anyone may build
+  another set from the source (README, *Build your own*). Glossary:
+  *variant*, *network component*.
 - **Target machines.** The first is `crosbox` itself. The second is `devbox`,
   which needs only sshd and hc, both already there.
 - **Tools in `crosbox`.** Node 26 is there. Add **bun** from its official

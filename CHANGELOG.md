@@ -4,6 +4,14 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
+## [0.6.0] - 2026-12-07
+<!-- spotlight -->
+
+### New
+
+- **Tailscale, in the Tailscale variant.** In This computer's terminal, tailscale up joins the app to a tailnet as a device of its own, by a login link or an auth key. ssh and hc machine add then reach the tailnet's machines by address or MagicDNS name, and the device stays in the tailnet across reloads and updates.
+- **Variants.** Herdr now comes as a base variant with no network tool and a variant per network tool, so you install only what you use. Each is an app of its own, with its own data and device key. Anyone may build another set from the source.
+
 ## [0.5.2] - 2026-12-06
 
 ### Fixed

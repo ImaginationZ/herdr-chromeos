@@ -9,7 +9,7 @@
 //   bun test tests/herdr/e2e.test.ts
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
@@ -637,7 +637,10 @@ describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
     await e2e(c, `s.herdr.run("app.whats_new", {})`);
     await shown(c, "whatsnew");
     const n = c.locator('[data-gk-id="whatsnew"]');
-    await until(async () => (await n.innerText()).includes("Updates by themselves"), "the newest version's notes (CHANGELOG.md)");
+    // The newest version's first headline, as CHANGELOG.md has it.
+    const changelog = readFileSync(join(import.meta.dir, "../../CHANGELOG.md"), "utf8");
+    const headline = /\*\*(.+?)\*\*/.exec(changelog.slice(changelog.indexOf("\n## [")))![1]!;
+    await until(async () => (await n.innerText()).includes(headline), `the newest version's notes (CHANGELOG.md: ${headline})`);
     expect(await n.innerText()).not.toContain("Send feedback");
     await c.screenshot({ path: join(SHOTS, "whatsnew.png") });
     await click(c, "wn-done");
