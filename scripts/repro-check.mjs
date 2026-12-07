@@ -87,7 +87,7 @@ try {
     if (/^\t=>/m.test(info)) problems.push(`${name}: `+"the binary's build info shows a replaced module");
     for (const [, path, version, sum] of mods) if (!sums.has(`${path} ${version} ${sum}`)) problems.push(`${name}: ${path} ${version}: hash ${sum} is not the one in ${tag}'s go.sum`);
     const ts = mods.find((m) => m[1] === "tailscale.com");
-    console.log(`repro-check: ${name} (${build.variant ?? "one variant"}, components ${build.components?.join(", ") ?? "as built then"}): herdr-ssh.wasm ${released.length} bytes, ${goVersion}, ${mods.length} modules${ts ? `, tailscale.com ${ts[2]}` : ""}, built from ${(setting("vcs.revision") ?? "an unknown commit").slice(0, 12)}`);
+    console.log(`repro-check: ${name} (${build.variant ?? "one variant"}, components ${build.components ? build.components.join(", ") || "none" : "as built then"}): herdr-ssh.wasm ${released.length} bytes, ${goVersion}, ${mods.length} modules${ts ? `, tailscale.com ${ts[2]}` : ""}, built from ${(setting("vcs.revision") ?? "an unknown commit").slice(0, 12)}`);
 
     // 2. A fresh build of the tag.
     // A clone, not a worktree: Go stamps the commit only under a .git folder.
