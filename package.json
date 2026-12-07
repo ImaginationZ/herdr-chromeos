@@ -9,7 +9,7 @@
     "wbn-sign": "0.3.3"
   },
   "scripts": {
-    "build:ssh": "cd go && GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w' -o ../dist/herdr-ssh.wasm ./wasm && install -m 644 \"$(go env GOROOT)/lib/wasm/wasm_exec.js\" ../dist/wasm_exec.js && go build -o ../dist/testsshd ./cmd/testsshd",
+    "build:ssh": "cd go && GOOS=js GOARCH=wasm go build -tags \"$(go run ./cmd/tstags)\" -trimpath -ldflags='-s -w' -o ../dist/herdr-ssh.wasm ./wasm && install -m 644 \"$(go env GOROOT)/lib/wasm/wasm_exec.js\" ../dist/wasm_exec.js && go build -o ../dist/testsshd ./cmd/testsshd && go build -o ../dist/testtailnet ./cmd/testtailnet && node ../scripts/go-notices.mjs ../dist/herdr-ssh-notices.txt",
     "build:syntax": "cd rust/syntax && cargo build --locked --release --target wasm32-unknown-unknown && mkdir -p ../../dist && wasm-opt -Oz target/wasm32-unknown-unknown/release/herdr_syntax.wasm -o ../../dist/herdr-syntax.wasm && node ../../scripts/rust-notices.mjs ../../dist/herdr-syntax-notices.txt",
     "test:rust": "cd rust/syntax && cargo test --locked --release",
     "test:go": "cd go && go vet ./... && go test -race ./...",

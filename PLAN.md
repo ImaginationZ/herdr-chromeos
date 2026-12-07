@@ -435,7 +435,10 @@ storage, never in `~/.ssh/config`. Each transport is Go compiled into the
 same WebAssembly as the SSH layer (`go/sshlink`), handing it a `net.Conn`;
 the in-app core is unchanged. In order:
 
-1. **Tailscale**, relayed: Tailscale's own WebAssembly build
+1. **Tailscale**, relayed (in, 2026-12-06: the owner chose Go 1.27.4 and
+   Tailscale's latest release; This computer's `tailscale up` joins the
+   app's device, and tailnet hosts route as on a laptop, with no
+   `ProxyCommand`: docs/herdr-parity.md, *Tailscale*): Tailscale's own WebAssembly build
    (`cmd/tsconnect`, BSD-3), with gVisor's netstack and DERP over
    WebSocket. The app becomes a tailnet device of its own (a tag and ACL in
    fleet's `tailnet/`; `from=` in each machine's `authorized_keys`). Its

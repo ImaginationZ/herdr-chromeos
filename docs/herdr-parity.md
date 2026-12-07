@@ -74,6 +74,40 @@ in; the owner agreed these choices, 2026-12-05:
 - **This computer's live folder** is what its shell says with OSC 7, as hc
   reads a terminal's folder from its process.
 
+### Tailscale (agreed by the owner, 2026-12-06)
+
+Step 1 of PLAN.md, *After M5: networks and personal mods*: the app is a
+tailnet device of its own, Tailscale's node compiled into the app's
+WebAssembly with its SSH (go/tailnet; docs/spike-networks.md). The owner
+chose Go 1.27.4 and Tailscale's latest release (v1.106.4), following
+upstream, and Tailscale first.
+
+- **As on a laptop running Tailscale**: This computer's shell has
+  `tailscale up|down|status|ip|logout`, with the CLI's words (`To
+  authenticate, visit:`, `Success.`, `Tailscale is stopped.`). `up` signs
+  in at a URL, or takes `--auth-key`; `--hostname` and `--login-server` as
+  the CLI. Once the device is up, the app's ssh reaches a tailnet address
+  (100.64.0.0/10, fd7a:115c:a1e0::/48) or a device's MagicDNS name, short or
+  full, through the tailnet, and every other host with the carrier as
+  before. So `hc machine add devbox`, Add machine's `Host`s and `ssh` work
+  unchanged: no `ProxyCommand`, as a laptop needs none. PLAN.md's
+  `ProxyCommand tailscale nc %h %p` is not needed for this, and stays
+  unread (docs/ssh-home.md).
+- **Its state** (machine key, node key, prefs) is a secret of the device
+  key's kind: in IndexedDB beside it (`keys`, key `tailnet`), never in the
+  app's home, kept across updates. A device that was up joins again when
+  the app starts; `down` keeps it but stops it starting by itself;
+  `logout` forgets it.
+- **Power**: its node lets go with the other connections after the window
+  has been hidden for a while, and starts again on the next connection
+  (docs/power.md).
+- **What it lacks**, as Tailscale's own WebAssembly build: no UDP, so every
+  connection goes through DERP over WebSocket (direct paths later, over
+  Direct Sockets UDP in the IWA); no Tailscale SSH server, Taildrop, exit
+  nodes or subnet routes. Over WebAssembly, a `--login-server` over HTTPS
+  must be on port 443 (tailscale's controlhttp/client_js.go drops another
+  port), as Tailscale's own server is.
+
 ## Deviations
 
 Agreed with the owner on 2026-12-04.

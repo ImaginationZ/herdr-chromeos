@@ -160,6 +160,13 @@ Add machine's list of hosts reads the same file (`configHosts`): the named
 `Host` entries of the file and its Includes, as herdr-app's `machine-add`
 lists them.
 
+Once This computer's `tailscale up` has joined the app's own tailnet device
+(docs/herdr-parity.md, *Tailscale*), the resolved host goes through it when
+it is a tailnet address or a device's MagicDNS name (short or full), as a
+laptop's routes and MagicDNS would send it, and anything else through the
+carrier (`app/tailnet.ts`, `viaTailnet`). Nothing in `~/.ssh/config` names
+the tailnet.
+
 ### A Host for a typed target
 
 When a machine is added by a typed `user@host:port`, the app writes a `Host`
@@ -248,7 +255,7 @@ A version 3 database cannot be opened by an older version of the app.
 | `IdentityFile` names keys to try; a missing one is skipped | Any path but `~/.ssh/id_ed25519` is an error | The device key is the app's only key (DESIGN.md, *Credentials*); a quiet skip would hide why a login fails. |
 | An unknown keyword or bad value stops ssh (`Bad configuration option`) | Skipped; a bad value or an unclosed quote is skipped with a warning | A line the app does not use must not stop a connection; laptop configs carry many such lines. |
 | `Match` evaluates its criteria | Only `Match all`; another `Match` block is skipped with a warning | Not needed yet; skipping is the safe reading. |
-| `ProxyJump`, `ProxyCommand`, `HostKeyAlias`, `CanonicalizeHostname` and the rest | Ignored | The app's carrier connects directly (Direct Sockets); the app's SSH does only what hc needs. |
+| `ProxyJump`, `ProxyCommand`, `HostKeyAlias`, `CanonicalizeHostname` and the rest | Ignored | The app's carrier connects directly (Direct Sockets), or the app's tailnet device for a tailnet host, as a laptop's Tailscale needs no `ProxyCommand`; the app's SSH does only what hc needs. |
 | `Host` patterns compared byte for byte (`match_pattern`) | Compared without case | A pattern written in another case than the target still matches; for lowercase configs nothing changes. |
 | Tokens and environment variables in many keywords | `%h` and `%%` in `HostName`; `~`, `%d` and `%%` in paths | Those the files the app writes use. |
 | `Include` of any file, `glob(3)` | Files of the app's home only | The app has no other files. |

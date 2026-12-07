@@ -103,6 +103,8 @@ type Host interface {
 	Installer() string
 	// Mounts is the folders picked in ChromeOS, at /mnt; nil where there are none to pick.
 	Mounts() Mounts
+	// Tailnet is the app's own tailnet device; nil where there is none.
+	Tailnet() Tailnet
 }
 
 // MountRoot is where the folders picked in ChromeOS's picker are mounted:
