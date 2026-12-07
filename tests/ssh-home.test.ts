@@ -5,18 +5,18 @@
 
 import { describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import { deviceKey } from "../app/device-key.ts";
-import { AppHome, CHANGED_OUTSIDE, CONFIG, DEVICE_KEY, DEVICE_KEY_PUB, HOME, homePath, homeReader, KNOWN_HOSTS, memoryHomeStore } from "../app/home.ts";
+import { deviceKey, olderKey } from "../app/device-key.ts";
+import { AppHome, CHANGED_OUTSIDE, CONFIG, DEVICE_KEY, DEVICE_KEY_PUB, HOME, OLDER_KEY, OLDER_KEY_PUB, homePath, homeReader, KNOWN_HOSTS, memoryHomeStore } from "../app/home.ts";
 import { fingerprint, KnownHosts, knownHostsName, nameOfAddress, PIN_MARK } from "../app/known-hosts.ts";
 import { addHost, configHosts, matchHost, parseTarget, resolveTarget, words } from "../app/ssh-config.ts";
 import type { HostKeyInfo } from "../src/ssh/ssh.ts";
 
-const device = { line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOx5 herdr-chromeos", fingerprint: "SHA256:abc" };
+
 
 function homeWith(files: Record<string, string> = {}): AppHome {
   const full: Record<string, string> = {};
   for (const [p, t] of Object.entries(files)) full[homePath(p)!] = t;
-  return new AppHome(memoryHomeStore(full), device);
+  return new AppHome(memoryHomeStore(full));
 }
 
 const resolve = (home: AppHome, target: string) => resolveTarget(home, target).then(({ host, port, user }) => ({ host, port, user }));
@@ -54,30 +54,41 @@ describe("the home", () => {
     expect(Object.isFrozen(r)).toBe(true);
   });
 
-  test("id_ed25519.pub is the device key's line; neither key file can be written", async () => {
+  test("the device key's two files are files: the shell writes them, the app's writes do not", async () => {
     const home = homeWith();
-    expect(await home.readTextFile("~/.ssh/id_ed25519.pub")).toBe(`${device.line}\n`);
-    await expect(home.writeTextFile(DEVICE_KEY_PUB, "x", null)).rejects.toThrow(/device key/);
-    await expect(home.writeTextFile(DEVICE_KEY, "x", null)).rejects.toThrow(/device key/);
+    const key = await deviceKey(home);
+    expect(await home.readTextFile("~/.ssh/id_ed25519.pub")).toBe(`${key.line}\n`);
+    expect(await home.readTextFile("~/.ssh/id_ed25519")).toStartWith("-----BEGIN OPENSSH PRIVATE KEY-----\n");
+    await expect(home.writeTextFile(DEVICE_KEY_PUB, "x", null)).rejects.toThrow(/only This computer's shell/);
+    await expect(home.writeTextFile(DEVICE_KEY, "x", null)).rejects.toThrow(/only This computer's shell/);
     expect(await home.files()).toEqual([DEVICE_KEY, DEVICE_KEY_PUB]);
+    // A second start keeps the key; a person may remove it in the shell, and the next start makes another.
+    expect((await deviceKey(home)).line).toBe(key.line);
+    await home.shellWrite(DEVICE_KEY, null, await home.readTextFile(DEVICE_KEY));
+    expect((await deviceKey(home)).line).not.toBe(key.line);
   });
 
-  test("id_ed25519 is a handle: no byte of the private key, in any encoding", async () => {
-    // An extractable key, only so the test can know its bytes; the app's is not extractable.
-    const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-    const key = await deviceKey({ get: async () => pair, put: async () => {} });
-    const home = new AppHome(memoryHomeStore(), key);
-    const text = (await home.readTextFile("~/.ssh/id_ed25519"))!;
+  test("the older WebCrypto key: a handle with no byte of it, offered until rm forgets it", async () => {
+    // An extractable key, only so the test can know its bytes; 0.6.0's was not extractable.
+    let pair: CryptoKeyPair | undefined = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    const store = { get: async () => pair, put: async () => {}, remove: async () => void (pair = undefined) };
+    const older = (await olderKey(store))!;
+    const home = new AppHome(memoryHomeStore(), { line: older.line, fingerprint: older.fingerprint, forget: () => store.remove() });
+    expect(await home.readTextFile(OLDER_KEY_PUB)).toBe(`${older.line}\n`);
+    const text = (await home.readTextFile(OLDER_KEY))!;
     expect(text).toContain("a handle, not a key");
-    expect(text).toContain(key.fingerprint);
+    expect(text).toContain(older.fingerprint);
     expect(text).not.toMatch(/PRIVATE KEY|BEGIN/);
-    const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+    const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair!.privateKey));
     const seed = pkcs8.slice(-32);
     const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
-    const forms = [b64(pkcs8), b64(seed), Buffer.from(seed).toString("hex"), b64(seed).slice(0, 16), Buffer.from(seed).toString("hex").slice(0, 16)];
-    for (const f of forms) expect(text).not.toContain(f);
-    // Nothing longer than the fingerprint that looks like key material.
+    for (const f of [b64(pkcs8), b64(seed), Buffer.from(seed).toString("hex"), b64(seed).slice(0, 16)]) expect(text).not.toContain(f);
     expect(text.match(/[A-Za-z0-9+/=]{44,}/g) ?? []).toEqual([]);
+    await expect(home.shellWrite(OLDER_KEY_PUB, "x", null)).rejects.toThrow(/older WebCrypto key/);
+    expect(await home.files()).toEqual([OLDER_KEY, OLDER_KEY_PUB]);
+    await home.shellWrite(OLDER_KEY, null, text);
+    expect(await home.files()).toEqual([]);
+    expect(await olderKey(store)).toBeUndefined();
   });
 });
 

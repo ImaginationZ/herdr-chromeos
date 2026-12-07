@@ -565,3 +565,24 @@ For the owner: back up `keys/base.pem` and `keys/tailscale.pem` as
 `signing-key.pem` is; on the Dragonfly, the update to 0.6.0 arriving by
 itself (the first since 0.5.2's `update_manifest_url`), then `tailscale up`
 against the real tailnet and `hc machine add` of a tailnet machine.
+
+## After M5: the device key as a file, export and import, mount gone
+
+Done on the branch `key-file`, 2026-12-07 (the owner, 2026-12-07). ChromeOS's
+folders are gone (`mount`, `umount`, `/mnt`, `pickFolder`'s mounts; the
+general file commands and exec stay). The device key is `~/.ssh/id_ed25519`
+and its `.pub` in the home, made with WebCrypto as an extractable key and
+written in OpenSSH's format (`ssh-keygen -y` reads it); the app's SSH reads
+it at each connection and offers the older WebCrypto key after it, so an
+update keeps every machine; `ssh-copy-id` adds the file's key where only
+the older one got in (it records which key signed), and
+`rm ~/.ssh/id_ed25519_webcrypto` forgets the older one. Settings > Machines
+gains a Backup group (patch 0012, deviation 16): export to a picked folder,
+import from one, then a reload (`app/backup.ts`).
+
+Checked in `devbox`: `bun run test:go`; `bun run test` 294 pass (with
+`tests/backup.test.ts` and the device key's new tests); `tests/e2e/iwa.ts`
+13 steps, with step 12: after the update from 0.4.0 the older key gets in,
+`ssh-copy-id` adds the file's key, `rm` forgets the older one, the file's
+key gets in alone, and Settings' export, imported in another window, gets
+in asking nothing; `csp-check` no findings.

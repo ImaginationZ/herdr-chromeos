@@ -91,8 +91,10 @@ type Host interface {
 	// KnownHost and AddKnownHost read and write ~/.ssh/known_hosts.
 	KnownHost(name string, key sshlink.HostKey) (Known, error)
 	AddKnownHost(name string, key sshlink.HostKey) error
-	// Signer is the device key; DeviceKey its authorized_keys line and fingerprint.
-	Signer() ssh.Signer
+	// Keys are what ssh offers, in order: the device key's file
+	// (~/.ssh/id_ed25519) and keys held elsewhere (the older WebCrypto key).
+	Keys() (privateKey []byte, signers []ssh.Signer, err error)
+	// DeviceKey is the device key's authorized_keys line and fingerprint.
 	DeviceKey() (line, fingerprint string)
 	// Adopt hands a login a person typed to the in-app core: its lines to
 	// that address ride it, as hc's ControlPersist=600 shared login.

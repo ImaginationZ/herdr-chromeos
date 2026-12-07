@@ -10,7 +10,7 @@ package main
 //	  write(bytes) {...}, exit(status) {...},
 //	  host: { home, readFile, writeFile, remove, files, mkdir, call,
 //	          updateMachine, resolve, openCarrier, knownHost, addKnownHost,
-//	          signer, deviceLine, deviceFingerprint, adopt, installer },
+//	          keys, deviceKey, adopt, installer },
 //	});                       // {error: "cannot start …"} for a program it lacks
 //	p.input(bytes); p.resize(cols, rows); p.kill();
 
@@ -102,21 +102,12 @@ func startShell(_ js.Value, args []js.Value) any {
 
 // jsHost is shell.Host over the app's host object.
 type jsHost struct {
-	o      js.Value
-	home   string
-	signer ssh.Signer
+	o    js.Value
+	home string
 }
 
 func newJSHost(o js.Value) (*jsHost, error) {
-	h := &jsHost{o: o, home: o.Get("home").String()}
-	if s := o.Get("signer"); s.Type() == js.TypeObject {
-		signer, err := newJSSigner(s)
-		if err != nil {
-			return nil, err
-		}
-		h.signer = signer
-	}
-	return h, nil
+	return &jsHost{o: o, home: o.Get("home").String()}, nil
 }
 
 func (h *jsHost) Home() string { return h.home }
@@ -245,15 +236,30 @@ func (h *jsHost) AddKnownHost(name string, k sshlink.HostKey) error {
 	return err
 }
 
-func (h *jsHost) Signer() ssh.Signer {
-	if h.signer == nil {
-		return nil
+func (h *jsHost) Keys() ([]byte, []ssh.Signer, error) {
+	v, err := await(h.o.Call("keys"))
+	if err != nil {
+		return nil, nil, err
 	}
-	return h.signer
+	var signers []ssh.Signer
+	if list := v.Get("signers"); list.Type() == js.TypeObject {
+		for i := 0; i < list.Length(); i++ {
+			s, err := newJSSigner(list.Index(i))
+			if err != nil {
+				return nil, nil, err
+			}
+			signers = append(signers, s)
+		}
+	}
+	return bytesOf(v.Get("privateKey")), signers, nil
 }
 
 func (h *jsHost) DeviceKey() (string, string) {
-	return jsString(h.o.Get("deviceLine")), jsString(h.o.Get("deviceFingerprint"))
+	v, err := await(h.o.Call("deviceKey"))
+	if err != nil {
+		return "", ""
+	}
+	return jsString(v.Get("line")), jsString(v.Get("fingerprint"))
 }
 
 func (h *jsHost) Adopt(address string, c *sshlink.Client) {

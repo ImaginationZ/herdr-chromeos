@@ -16,8 +16,17 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
 - **Deviation**: a way the app differs from the Herdr app on purpose, listed
   in [herdr-parity.md](herdr-parity.md). Avoid *difference* or *gap* for
   one that is agreed.
-- **Device key**: the Ed25519 key the app makes on the Chromebook and keeps
-  as a non-extractable WebCrypto key (DESIGN.md, *Credentials*).
+- **Device key**: the Ed25519 key the app makes on the Chromebook, an
+  ordinary OpenSSH key pair in the app's home, `~/.ssh/id_ed25519` and its
+  `.pub` (DESIGN.md, *Credentials*; the owner, 2026-12-07). An export
+  carries it to another install or variant.
+- **Older key**: the device key as 0.6.0 and before made it, a
+  non-extractable WebCrypto key in IndexedDB. The app offers it after the
+  device key until `rm ~/.ssh/id_ed25519_webcrypto` forgets it. Say *older
+  key*, not *old device key*: the device key is the file.
+- **Export** and **import**: Settings' Backup group (`app/backup.ts`):
+  the home, the machines and the layouts as plain files in a folder picked
+  in ChromeOS's picker, and back. Avoid *sync*: nothing is kept in step.
 - **In-app core**: the part of hc (herdr-core) that the app runs itself: it
   adds machines, holds an SSH connection to each and routes calls by
   `machine/…`, and runs This computer's terminals, each in the app's shell

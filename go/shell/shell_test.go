@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -29,7 +30,9 @@ type fakeHost struct {
 	files   map[string]string
 	known   map[string]string // known_hosts name → fingerprint
 	signer  ssh.Signer
-	addr    string // the test sshd's host:port
+	keyFile []byte     // the device key's file; the signer's key
+	older   ssh.Signer // the older WebCrypto key, offered after it
+	addr    string     // the test sshd's host:port
 	user    string
 	calls   []string
 	adopted []string
@@ -40,7 +43,8 @@ type fakeHost struct {
 func newHost(t *testing.T) *fakeHost {
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	signer, _ := ssh.NewSignerFromKey(priv)
-	return &fakeHost{files: map[string]string{}, known: map[string]string{}, signer: signer, user: "tester"}
+	block, _ := ssh.MarshalPrivateKey(priv, "herdr-chromeos")
+	return &fakeHost{files: map[string]string{}, known: map[string]string{}, signer: signer, keyFile: pem.EncodeToMemory(block), user: "tester"}
 }
 
 func (h *fakeHost) Home() string { return home }
@@ -136,7 +140,12 @@ func (h *fakeHost) AddKnownHost(name string, k sshlink.HostKey) error {
 	h.known[name] = k.Fingerprint
 	return nil
 }
-func (h *fakeHost) Signer() ssh.Signer { return h.signer }
+func (h *fakeHost) Keys() ([]byte, []ssh.Signer, error) {
+	if h.older != nil {
+		return h.keyFile, []ssh.Signer{h.older}, nil
+	}
+	return h.keyFile, nil, nil
+}
 func (h *fakeHost) DeviceKey() (string, string) {
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(h.signer.PublicKey()))) + " herdr-chromeos", sshlink.Fingerprint(h.signer.PublicKey())
 }
@@ -607,6 +616,22 @@ func TestSshCopyIDKeyAlreadyThere(t *testing.T) {
 	r := run(t, h, "ssh-copy-id", "box")
 	r.wait("ssh-copy-id: WARNING: All keys were skipped because they already exist on the remote system.")
 	if s := r.exited(); s != 0 {
+		t.Fatalf("status %d", s)
+	}
+}
+
+func TestSshCopyIDOverTheOlderKey(t *testing.T) {
+	// The machine knows only the older WebCrypto key: it logs in, and the
+	// device key's file is added all the same.
+	h := newHost(t)
+	_, op, _ := ed25519.GenerateKey(rand.Reader)
+	h.older, _ = ssh.NewSignerFromKey(op)
+	d := startSshd(t, "", "", h.older.PublicKey())
+	h.addr = d.addr
+	h.known["[127.0.0.1]:"+d.addr[strings.LastIndex(d.addr, ":")+1:]] = sshlink.Fingerprint(d.hostKey.PublicKey())
+	r := run(t, h, "ssh-copy-id", "box")
+	r.wait("ssh-copy-id: ERROR: Process exited with status 7") // it ran the script: the test sshd only says what it would run
+	if s := r.exited(); s != 1 {
 		t.Fatalf("status %d", s)
 	}
 }

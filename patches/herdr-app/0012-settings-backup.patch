@@ -1,0 +1,83 @@
+Deviation 16 (docs/herdr-parity.md): Settings exports and imports a backup.
+
+Each install or variant of this app keeps its own data, so Settings >
+Machines gains a "Backup" group under ssh config: Export writes the home
+(the device key among it), the machines and the layouts as plain files into
+a folder picked in ChromeOS's picker; Import, after a line saying what it
+replaces, picks such a folder and brings them back, then the window
+reloads (app/backup.ts). Nothing else changes.
+
+--- a/defaults/frame/settings/main.js
++++ b/defaults/frame/settings/main.js
+@@ -2,7 +2,7 @@
+ 
+ import { View, div, svg, image } from "gpui-kit";
+ import { v_flex, h_flex, Scrollbar, InputState, Input, Popup, TextareaState, Textarea } from "gpui-base";
+-import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, unavailableLayoutOptions, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window, home } from "herdr";
++import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, unavailableLayoutOptions, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window, home, exportBackup, importBackup } from "herdr";
+ 
+ const I = (name) => `frame/settings/${name}.svg`;
+ 
+@@ -54,6 +54,7 @@
+     this.machineResults = {};
+     this.machineEdit = null;
+     this.machineNotice = null;
++    this.backup = { busy: null, confirming: false, message: null, error: null };
+     this.wslDistros = [];
+     this.wslListError = null;
+     this.ssh = { raw: null, editing: false, saving: false, error: null, saved: false };
+@@ -991,6 +992,44 @@
+     return this.group(t, "ssh config", [editor], "Saved as you see it. Reload drops your draft for the file as it is now.");
+   }
+ 
++  runBackup(cx, kind) {
++    const b = this.backup;
++    if (b.busy) return;
++    b.busy = kind;
++    b.error = null;
++    b.message = null;
++    b.confirming = false;
++    cx.notify();
++    cx.spawn(async (cx) => {
++      try {
++        b.message = await (kind === "export" ? exportBackup() : importBackup());
++      } catch (e) {
++        b.error = String(e?.message ?? e);
++      } finally {
++        b.busy = null;
++        cx.notify();
++      }
++    });
++  }
++
++  backupGroup(t) {
++    const b = this.backup;
++    const row = (title, about, control) => this.row(t, title, about, control);
++    const exp = row("Export a backup", "Your home (~/.ssh with the device key, its config and known_hosts), your machines and layouts, as plain files in a folder you pick.",
++      this.button(t, "st-backup-export", b.busy === "export" ? "Exporting\u2026" : "Export\u2026", (_e, cx) => this.runBackup(cx, "export")));
++    const imp = b.confirming
++      ? v_flex().w_full().px(16).py(12).gap(8)
++        .child(div().text_size(12.5).line_height("17px").text_color(t.foreground).child("Importing replaces this app's home, device key, machines and layouts with the backup's. Machines that know only this app's key will need the backup's key."))
++        .child(h_flex().gap(6)
++          .child(this.button(t, "st-backup-cancel", "Cancel", (_e, cx) => { b.confirming = false; cx.notify(); }))
++          .child(this.button(t, "st-backup-pick", "Pick the backup\u2026", (_e, cx) => this.runBackup(cx, "import"))))
++      : row("Import a backup", "From another install or variant of this app: the folder an export made.",
++        this.button(t, "st-backup-import", b.busy === "import" ? "Importing\u2026" : "Import\u2026", (_e, cx) => { b.confirming = true; b.message = null; b.error = null; cx.notify(); }));
++    const rows = [exp, imp];
++    if (b.message || b.error) rows.push(div().id("st-backup-status").px(16).py(10).text_size(12.5).line_height("17px").text_color(b.error ? t.blocked : t.ansi2).child(b.error ?? b.message));
++    return this.group(t, "Backup", rows, "The files are not encrypted: who has the folder has the key.");
++  }
++
+   machines(t) {
+     const version = updates().core.version;
+     const activeWsl = settings()?.wsl ?? null;
+@@ -1034,7 +1073,8 @@
+       .child(h_flex().child(this.button(t, "st-m-add", "Add a machine", () => run("mod.open", { name: "machine-add" }))));
+     return v_flex().w_full().gap(26)
+       .child(this.group(t, "Machines", [...rows, footer], "Your computers, reached over ssh. Their terminals keep running when you disconnect."))
+-      .child(this.sshConfig(t));
++      .child(this.sshConfig(t))
++      .child(this.backupGroup(t));
+   }
+ 
+   // Alerts ---------------------------------------------------------------

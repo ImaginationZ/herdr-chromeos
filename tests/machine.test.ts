@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { HcConnection } from "../upstream/doriterm/packages/client/src/connection.ts";
 import { configOf, HostKeyChangedError, SshLines, targetOf, type MachineConfig } from "../app/machine.ts";
-import { deviceKey } from "../app/device-key.ts";
+import { newKeyPair } from "../app/device-key.ts";
 import { AppHome, CONFIG, KNOWN_HOSTS, memoryHomeStore } from "../app/home.ts";
 import { KnownHosts } from "../app/known-hosts.ts";
 import { addMachine, AppCore, call } from "../app/session.ts";
@@ -249,8 +249,8 @@ describe("AppCore", () => {
     await addMachine(s, config, a.home);
     const saved = s.core.core.machines.map((m) => ({ ...m }));
     await s.core.stop();
-    const key = await deviceKey({ get: async () => undefined, put: async () => {} });
-    const other = new SshLines({ ...a.l.opts, privateKey: undefined, signer: key });
+    const key = new TextEncoder().encode((await newKeyPair()).privateText);
+    const other = new SshLines({ ...a.l.opts, privateKey: key });
     const t = await app(other);
     await expect(addMachine(t, config, a.home)).rejects.toThrow(/unable to authenticate/);
     await t.core.stop();

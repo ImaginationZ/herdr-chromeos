@@ -12,7 +12,7 @@ const UPSTREAM = new URL("../../upstream/herdr-app/defaults/", import.meta.url).
 test("the patches apply to a copy and leave the submodule as it is", () => {
   expect(patches()).toEqual([
     "0002-search-key-name.patch", "0004-frames-search-key-name.patch", "0007-settings-ssh-config.patch", "0008-settings-own-updates.patch", "0009-frames-no-feedback-telemetry.patch",
-    "0010-welcome-main-layout-only.patch", "0011-welcome-this-computer-terminal-only.patch",
+    "0010-welcome-main-layout-only.patch", "0011-welcome-this-computer-terminal-only.patch", "0012-settings-backup.patch",
   ]);
   const out = mkdtempSync(join(tmpdir(), "herdr-app-"));
   try {
@@ -33,6 +33,9 @@ test("the patches apply to a copy and leave the submodule as it is", () => {
     expect(read(dir, "mods/toast/main.js")).toBe(read(UPSTREAM, "mods/toast/main.js"));
     // The frames (0004 to 0011).
     const settings = read(dir, "frame/settings/main.js");
+    // 16: Settings' Backup group, over the app's export and import.
+    expect(settings).toContain("exportBackup, importBackup } from \"herdr\"");
+    expect(settings).toContain('this.group(t, "Backup"');
     const welcome = read(dir, "frame/welcome/main.js");
     const whatsnew = read(dir, "frame/whatsnew/main.js");
     // 13: Search in the palette and the welcome.

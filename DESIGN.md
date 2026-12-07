@@ -190,15 +190,23 @@ The SSH key is the only credential. hc's protocol arrives through the
 authenticated SSH channel, with no token of its own.
 
 Use a revocable SSH key dedicated to the Chromebook on the target machines.
-**The device key** (the owner, 2026-12-03: as Herdr's own apps add a server):
-the app makes an Ed25519 key on first use and shows its public key as one
-`authorized_keys` line, which the owner adds on each machine
-(`app/device-key.ts`). It is a non-extractable WebCrypto key stored as a
-`CryptoKey` in IndexedDB, as Doriterm keeps its own device key: the page signs
-with it (Go's `ssh.Signer` calls into WebCrypto) but can never read it, so it
-is in no file, clipboard or log, and needs no passphrase or unlock. It has no
-backup: if the app's data is cleared, the app makes a new key, which is
-authorized again, and the old line is removed on each machine. The app takes
+**The device key** (the owner, 2026-12-03: as Herdr's own apps add a server;
+as a file, the owner, 2026-12-07): the app makes an Ed25519 key on first use
+and shows its public key as one `authorized_keys` line, which the owner adds
+on each machine (`app/device-key.ts`). It is an ordinary OpenSSH key pair in
+the app's home, `~/.ssh/id_ed25519` and its `.pub`, as on a laptop, so it
+travels with the home: Settings exports it with the machines and layouts as
+plain files, and an import in another install or variant brings it back
+(`app/backup.ts`). Up to 0.6.0 it was a non-extractable WebCrypto key: the
+page could sign with it but not read it. That guarded the key against code
+in the page only; Chrome keeps even a non-extractable key's bytes in the
+profile's files (tested 2026-12-07), so a copied profile carried it all the
+same, and only ChromeOS's encrypted user data guards a profile at rest. The
+page runs only this project's code under the IWA's policy, so the file is no
+weaker in practice, as `~/.ssh` is readable by every program of the person
+on a laptop. That older key stays usable after the update, offered after
+the file's, until `rm ~/.ssh/id_ed25519_webcrypto` forgets it
+(docs/ssh-home.md). The app takes
 no other key: pasting a private key was dropped the same day. Bind SSH
 host-key verification to each
 configured host and port. Ask for confirmation of the initial fingerprint
@@ -218,9 +226,8 @@ source control.
 - `~/.ssh/known_hosts`: written once a first-use host key is confirmed in
   This computer's terminal, as ssh asks there; a changed key is refused, as
   ssh refuses it. It replaces the pins kept in `localStorage` until then.
-- `~/.ssh/id_ed25519` and `id_ed25519.pub`: the device key. The public file
-  is its `authorized_keys` line. The private file is a handle: the key stays
-  a non-extractable WebCrypto key, so reading the file gives no key bytes.
+- `~/.ssh/id_ed25519` and `id_ed25519.pub`: the device key, as ssh-keygen
+  writes it. The public file is its `authorized_keys` line.
 - Logins in This computer's terminal (the owner, 2026-12-05; it replaces
   "no password login"): the device key first, then a password or a code
   where the machine asks, never stored. The connection is shared with the

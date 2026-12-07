@@ -145,7 +145,7 @@ export async function deviceKey(home: AppHome): Promise<DeviceKey> {
   if (privateText === null) {
     const made = await newKeyPair();
     // Only where there is none: a second window making one at the same time keeps the first.
-    if (await home.createFile(KEY_FILE, made.privateText)) await home.createFile(`${KEY_FILE}.pub`, `${made.line}\n`);
+    await home.createDeviceKey(made.privateText, made.line);
     privateText = (await home.readTextFile(KEY_FILE)) ?? made.privateText;
     // Ask Chrome not to evict the home under storage pressure; best effort.
     await navigator.storage?.persist?.().catch(() => false);
