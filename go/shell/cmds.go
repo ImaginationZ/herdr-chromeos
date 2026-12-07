@@ -2,7 +2,6 @@ package shell
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -198,10 +197,6 @@ func (s *Shell) copyFile(io *stdio, name string, args []string, remove bool) int
 		return 1
 	}
 	from := s.fs.abs(io.dir, args[0])
-	if _, root := mountOf(from); remove && root && s.fs.inMnt(from) {
-		io.errorf("%s: cannot move '%s': it is a folder picked in ChromeOS; umount forgets it\n", name, args[0])
-		return 1
-	}
 	text, ok, err := s.fs.read(from)
 	if err != nil {
 		io.errorf("%s: cannot stat '%s': %v\n", name, args[0], err)
@@ -224,17 +219,6 @@ func (s *Shell) copyFile(io *stdio, name string, args []string, remove bool) int
 		}
 		io.errorf("%s: '%s' and '%s' are the same file\n", name, args[0], args[1])
 		return 1
-	}
-	if remove {
-		// In one mount, ChromeOS moves the file itself.
-		err := s.fs.rename(from, to)
-		if err == nil {
-			return 0
-		}
-		if !errors.Is(err, ErrCrossMount) {
-			io.errorf("%s: cannot move '%s' to '%s': %v\n", name, args[0], s.fs.show(to), err)
-			return 1
-		}
 	}
 	now, had, err := s.fs.read(to)
 	if err != nil {
@@ -295,11 +279,6 @@ func cmdRm(_ context.Context, s *Shell, io *stdio, args []string) int {
 			}
 			continue
 		}
-		if _, root := mountOf(p); s.fs.inMnt(p) && (root || p == MountRoot) {
-			io.errorf("rm: refusing to remove '%s': it is a folder picked in ChromeOS; umount forgets it\n", a)
-			status = 1
-			continue
-		}
 		if !dir {
 			if err := s.fs.remove(p); err != nil {
 				io.errorf("rm: cannot remove '%s': %v\n", a, err)
@@ -312,7 +291,7 @@ func cmdRm(_ context.Context, s *Shell, io *stdio, args []string) int {
 			status = 1
 			continue
 		}
-		if !s.fs.writable(p) || p == s.host.Home() {
+		if !s.fs.inHome(p) || p == s.host.Home() {
 			io.errorf("rm: refusing to remove '%s'\n", a)
 			status = 1
 			continue
@@ -347,14 +326,6 @@ func cmdMkdir(_ context.Context, s *Shell, io *stdio, args []string) int {
 		if exists {
 			if !set['p'] {
 				io.errorf("mkdir: cannot create directory '%s': File exists\n", a)
-				status = 1
-			}
-			continue
-		}
-		if set['p'] && s.fs.inMnt(p) {
-			// A mount's folders are real ones: each that is missing is made.
-			if err := s.fs.mkdirAll(p); err != nil {
-				io.errorf("mkdir: cannot create directory '%s': %v\n", a, err)
 				status = 1
 			}
 			continue

@@ -42,9 +42,9 @@ type HostKeyCheck func(HostKey) error
 type Config struct {
 	Address      string // host:port, for host-key binding and messages
 	User         string
-	PrivateKey   []byte     // OpenSSH or PEM; ignored when Signer is set
-	Passphrase   []byte     // empty when the key is not encrypted
-	Signer       ssh.Signer // a key held elsewhere (the app's device key in WebCrypto)
+	PrivateKey   []byte       // OpenSSH or PEM; offered first
+	Passphrase   []byte       // empty when the key is not encrypted
+	Signers      []ssh.Signer // keys held elsewhere (a WebCrypto key), offered after it in order
 	CheckHostKey HostKeyCheck
 	KeepAlive    time.Duration // how often to probe; 0 disables
 
@@ -58,16 +58,16 @@ type Config struct {
 	Tries int
 }
 
-// methods are the authentication methods in OpenSSH's order: the key first,
+// methods are the authentication methods in OpenSSH's order: the keys first,
 // then keyboard-interactive, then password.
-func (cfg Config) methods(signer ssh.Signer) []ssh.AuthMethod {
+func (cfg Config) methods(signers []ssh.Signer) []ssh.AuthMethod {
 	tries := cfg.Tries
 	if tries <= 0 {
 		tries = 3
 	}
 	var m []ssh.AuthMethod
-	if signer != nil {
-		m = append(m, ssh.PublicKeys(signer))
+	if len(signers) > 0 {
+		m = append(m, ssh.PublicKeys(signers...))
 	}
 	if cfg.Challenge != nil {
 		m = append(m, ssh.RetryableAuthMethod(ssh.KeyboardInteractive(cfg.Challenge), tries))
@@ -115,18 +115,23 @@ func Open(ctx context.Context, conn net.Conn, cfg Config) (*Client, error) {
 		conn.Close()
 		return nil, errors.New("sshlink: no host key check")
 	}
-	signer := cfg.Signer
-	var err error
-	if signer == nil && (len(cfg.PrivateKey) > 0 || (cfg.Password == nil && cfg.Challenge == nil)) {
-		signer, err = parseKey(cfg.PrivateKey, cfg.Passphrase)
+	var signers []ssh.Signer
+	if len(cfg.PrivateKey) > 0 || (len(cfg.Signers) == 0 && cfg.Password == nil && cfg.Challenge == nil) {
+		signer, err := parseKey(cfg.PrivateKey, cfg.Passphrase)
+		if err != nil {
+			conn.Close()
+			return nil, err
+		}
+		signers = append(signers, signer)
 	}
-	if err != nil {
-		conn.Close()
-		return nil, err
+	for _, s := range cfg.Signers {
+		if s != nil {
+			signers = append(signers, s)
+		}
 	}
 	sc := &ssh.ClientConfig{
 		User: cfg.User,
-		Auth: cfg.methods(signer),
+		Auth: cfg.methods(signers),
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			hk := HostKey{Address: cfg.Address, Type: key.Type(), Fingerprint: Fingerprint(key), Key: key.Marshal()}
 			if err := cfg.CheckHostKey(hk); err != nil {

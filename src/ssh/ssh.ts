@@ -28,10 +28,11 @@ export interface MachineOptions {
   carrier: TcpCarrier;
   address: string;
   user: string;
-  /** An OpenSSH or PEM private key; or `signer` instead. */
+  /** An OpenSSH or PEM private key, offered first. */
   privateKey?: Uint8Array;
   passphrase?: Uint8Array;
-  signer?: KeySigner;
+  /** Keys held elsewhere (a WebCrypto key), offered after it in order. */
+  signers?: KeySigner[];
   /** Resolve true to trust the key. Called once per connection. */
   checkHostKey(info: HostKeyInfo): Promise<boolean>;
   keepAliveMs?: number;
@@ -120,7 +121,7 @@ export class SshMachine {
       user: options.user,
       privateKey: options.privateKey,
       passphrase: options.passphrase,
-      signer: options.signer && { publicKey: options.signer.publicKey, sign: (data: Uint8Array) => options.signer!.sign(data) },
+      signers: (options.signers ?? []).map((k) => ({ publicKey: k.publicKey, sign: (data: Uint8Array) => k.sign(data) })),
       keepAliveMs: options.keepAliveMs,
       timeoutMs: options.timeoutMs,
       write: (bytes: Uint8Array) => carrier.write(bytes),

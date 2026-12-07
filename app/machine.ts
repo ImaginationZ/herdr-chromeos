@@ -134,9 +134,10 @@ function keyKind(type: string): string {
 }
 
 export interface LinesOptions {
-  /** A private key (tests); or `signer`, the device key. */
+  /** The keys, read at each connection: the device key's file, then the older WebCrypto key (app/device-key.ts). */
+  keys?(): Promise<{ privateKey?: Uint8Array; signers?: KeySigner[] }>;
+  /** A fixed private key (tests), where there is no `keys`. */
   privateKey?: Uint8Array;
-  signer?: KeySigner;
   hostKeys: HostKeys;
   /** How ssh reaches a target (app/ssh-config.ts over the app's home); without it, `ssh://user@host:port` only. */
   resolve?(target: string): Promise<MachineConfig>;
@@ -307,7 +308,8 @@ export class SshLines {
   }
 
   async #connect(config: MachineConfig): Promise<Conn> {
-    const { privateKey, signer, openCarrier, hostKeys } = this.opts;
+    const { openCarrier, hostKeys } = this.opts;
+    const { privateKey, signers } = this.opts.keys ? await this.opts.keys() : { privateKey: this.opts.privateKey, signers: [] };
     const address = addressOf(config);
     const name = knownHostsName(config.host, config.port);
     const attempt = async (): Promise<{ machine?: SshMachine; unknown?: HostKeyInfo }> => {
@@ -320,7 +322,7 @@ export class SshLines {
           address,
           user: config.user,
           privateKey,
-          signer,
+          signers,
           keepAliveMs: 15_000,
           timeoutMs: 20_000,
           checkHostKey: async (info) => {

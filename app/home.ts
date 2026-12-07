@@ -1,14 +1,18 @@
 // The app's own home (DESIGN.md, *Credentials*; docs/ssh-home.md): a small
 // file tree in IndexedDB (app/store.ts, store `home`) under HOME, where the
 // app's SSH finds `~/.ssh/config` and `~/.ssh/known_hosts` as ssh finds them
-// on a laptop. Two files are not stored but made from the device key:
-// `~/.ssh/id_ed25519.pub`, its authorized_keys line, and `~/.ssh/id_ed25519`,
-// a handle that says where the key is and holds none of it.
+// on a laptop, and the device key's two files, `~/.ssh/id_ed25519` and its
+// `.pub` (app/device-key.ts). Two more are not stored but made from the
+// older WebCrypto key, where 0.6.0 or before made one:
+// `~/.ssh/id_ed25519_webcrypto.pub`, its authorized_keys line, and
+// `~/.ssh/id_ed25519_webcrypto`, a handle that holds none of it; removing
+// the handle forgets that key.
 //
 // Mods get `homeReader`: read only (docs/herdr-parity.md, 9). The app's SSH
 // and Settings get the AppHome itself, which also writes under ~/.ssh. This
-// computer's shell (app/shell-host.ts) writes anywhere in the home but the
-// device key's two files, and keeps an empty folder as a path ending in `/`.
+// computer's shell (app/shell-host.ts) writes anywhere in the home, the
+// device key's files among them, as a person can on a laptop, and keeps an
+// empty folder as a path ending in `/`.
 
 /** The home's path, as `home()` gives it to mods. */
 export const HOME = "/home/herdr-chromeos";
@@ -17,14 +21,17 @@ export const CONFIG = `${SSH_DIR}/config`;
 export const KNOWN_HOSTS = `${SSH_DIR}/known_hosts`;
 export const DEVICE_KEY = `${SSH_DIR}/id_ed25519`;
 export const DEVICE_KEY_PUB = `${DEVICE_KEY}.pub`;
+export const OLDER_KEY = `${SSH_DIR}/id_ed25519_webcrypto`;
+export const OLDER_KEY_PUB = `${OLDER_KEY}.pub`;
 
 /** As herdr-app's readTextFile and writeTextFile: text up to 1 MiB. */
 export const MAX_FILE = 1024 * 1024;
 
-/** What the device key's files are made from: its public line and fingerprint, never the private key. */
-export interface DeviceKeyFiles {
+/** What the older key's files are made from: its public line and fingerprint, never the private key; and how to forget it. */
+export interface OlderKeyFiles {
   line: string;
   fingerprint: string;
+  forget(): Promise<void>;
 }
 
 /** The stored files, by absolute path. IndexedDB in the app (app/store.ts), a map in tests. */
@@ -50,13 +57,15 @@ export function memoryHomeStore(initial: Record<string, string> = {}): HomeStore
   };
 }
 
-/** What the private key's file reads as: where the key is, and no byte of it. */
-export function deviceKeyHandle(key: DeviceKeyFiles): string {
+/** What the older key's handle reads as: where the key is, and no byte of it. */
+export function olderKeyHandle(key: Pick<OlderKeyFiles, "fingerprint">): string {
   return [
-    "# ~/.ssh/id_ed25519 in Herdr on ChromeOS is a handle, not a key.",
-    "# The device key is a non-extractable WebCrypto key in this app's storage:",
-    "# the app's SSH signs with it, and no page, mod or file can read it.",
-    `# Public key: ~/.ssh/id_ed25519.pub (${key.fingerprint})`,
+    "# ~/.ssh/id_ed25519_webcrypto is a handle, not a key: the device key",
+    "# Herdr on ChromeOS made up to 0.6.0, a non-extractable WebCrypto key in",
+    "# this app's storage. The app's SSH offers it after ~/.ssh/id_ed25519, so",
+    "# machines that know only it still let you in. Once ssh-copy-id has put",
+    "# ~/.ssh/id_ed25519.pub on each of them, rm this file to forget the key.",
+    `# Public key: ~/.ssh/id_ed25519_webcrypto.pub (${key.fingerprint})`,
     "",
   ].join("\n");
 }
@@ -95,11 +104,11 @@ export interface HomeReader {
 export class AppHome implements HomeReader {
   readonly home = HOME;
 
-  constructor(readonly store: HomeStore, readonly device?: DeviceKeyFiles) {}
+  constructor(readonly store: HomeStore, public older?: OlderKeyFiles) {}
 
   #virtual(path: string): string | null | undefined {
-    if (path === DEVICE_KEY_PUB) return this.device ? `${this.device.line}\n` : null;
-    if (path === DEVICE_KEY) return this.device ? deviceKeyHandle(this.device) : null;
+    if (path === OLDER_KEY_PUB) return this.older ? `${this.older.line}\n` : null;
+    if (path === OLDER_KEY) return this.older ? olderKeyHandle(this.older) : null;
     return undefined;
   }
 
@@ -111,7 +120,7 @@ export class AppHome implements HomeReader {
     return (await this.store.get(full)) ?? null;
   }
 
-  /** Every file's absolute path, the device key's two among them (for Include's patterns). */
+  /** Every file's absolute path, the older key's two among them (for Include's patterns). */
   async files(): Promise<string[]> {
     return (await this.entries()).filter((p) => !p.endsWith("/"));
   }
@@ -119,15 +128,15 @@ export class AppHome implements HomeReader {
   /** As `files`, with each empty folder the shell made, as its path ending in `/`. */
   async entries(): Promise<string[]> {
     const paths = new Set(await this.store.paths());
-    if (this.device) for (const p of [DEVICE_KEY, DEVICE_KEY_PUB]) paths.add(p);
+    if (this.older) for (const p of [OLDER_KEY, OLDER_KEY_PUB]) paths.add(p);
     return [...paths].sort();
   }
 
-  /** This computer's shell only: which paths take a write there: the home's, not the device key's two. */
+  /** This computer's shell only: which paths take a write there: the home's, not the older key's two. */
   #shellWritable(path: string): string {
     const full = homePath(path);
     if (!full || full === HOME) throw new Error(`${path}: not a file in the app's home`);
-    if (full === DEVICE_KEY || full === DEVICE_KEY_PUB) throw new Error(`${path} is the device key's: the app makes it, and it cannot be written`);
+    if (this.older && (full === OLDER_KEY || full === OLDER_KEY_PUB)) throw new Error(`${path} is the older WebCrypto key's: it cannot be written; rm ~/.ssh/id_ed25519_webcrypto forgets that key`);
     return full;
   }
 
@@ -137,6 +146,12 @@ export class AppHome implements HomeReader {
    * in the home. A folder the file is in no longer needs its `/` marker.
    */
   async shellWrite(path: string, text: string | null, expected: string | null): Promise<void> {
+    if (text === null && this.older && homePath(path) === OLDER_KEY) {
+      // rm of the handle: the older key is forgotten, and its .pub goes with it.
+      await this.older.forget();
+      this.older = undefined;
+      return;
+    }
     const full = this.#shellWritable(path);
     if (text !== null && new TextEncoder().encode(text).length > MAX_FILE) throw new Error("Text file exceeds 1 MiB");
     if (!(await this.store.swap(full, expected ?? undefined, text ?? undefined))) throw new Error(CHANGED_OUTSIDE);
@@ -155,12 +170,23 @@ export class AppHome implements HomeReader {
     await this.store.swap(`${full}/`, undefined, "");
   }
 
-  /** The app's SSH and Settings only. Which paths take a write: under `~/.ssh`, not the device key's two. */
+  /**
+   * The app's SSH and Settings only. Which paths take a write: under
+   * `~/.ssh`, not the device key's or the older key's files (only the shell,
+   * that is a person, changes those).
+   */
   #writable(path: string): string {
     const full = homePath(path);
     if (!full || !full.startsWith(`${SSH_DIR}/`)) throw new Error(`${path}: the app's home takes files under ~/.ssh only`);
-    if (full === DEVICE_KEY || full === DEVICE_KEY_PUB) throw new Error(`${path} is the device key's: the app makes it, and it cannot be written`);
+    if ([DEVICE_KEY, DEVICE_KEY_PUB, OLDER_KEY, OLDER_KEY_PUB].includes(full)) throw new Error(`${path} is a key's: only This computer's shell changes it`);
     return full;
+  }
+
+  /** The device key's files only (app/device-key.ts): writes one where there is none; false if one is there. */
+  async createFile(path: string, text: string): Promise<boolean> {
+    const full = homePath(path);
+    if (full !== DEVICE_KEY && full !== DEVICE_KEY_PUB) throw new Error(`${path}: only the device key's files are made this way`);
+    return this.store.swap(full, undefined, text);
   }
 
   /**

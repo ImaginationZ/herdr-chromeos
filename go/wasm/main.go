@@ -7,7 +7,7 @@
 //
 //	const s = herdrSsh.open({
 //	  address, user, privateKey, passphrase, keepAliveMs,
-//	  signer: { publicKey, sign(data) { return Promise<Uint8Array> } }, // instead of privateKey
+//	  signers: [{ publicKey, sign(data) { return Promise<Uint8Array> } }], // offered after privateKey
 //	  write(bytes) {...}, close() {...},       // the TCP socket, owned by JS
 //	  checkHostKey(info) { return Promise<boolean> },
 //	});
@@ -17,7 +17,7 @@
 //	ch.write(bytes); ch.closeWrite(); ch.close();
 //
 // herdrSsh.shell runs This computer's shell for one terminal (shell.go), and
-// herdrSsh.exec one command in it with no terminal (mounts.go);
+// herdrSsh.exec one command in it with no terminal (exec.go);
 // herdrSsh.tailnet is the app's own tailnet device (tailnet.go), in builds
 // with Tailscale; undefined in others (tailnet_none.go).
 package main
@@ -142,8 +142,13 @@ func open(_ js.Value, args []js.Value) any {
 		},
 	}
 	var signerErr error
-	if s := o.Get("signer"); s.Type() == js.TypeObject {
-		cfg.Signer, signerErr = newJSSigner(s)
+	if list := o.Get("signers"); list.Type() == js.TypeObject {
+		for i := 0; i < list.Length() && signerErr == nil; i++ {
+			var s ssh.Signer
+			if s, signerErr = newJSSigner(list.Index(i)); signerErr == nil {
+				cfg.Signers = append(cfg.Signers, s)
+			}
+		}
 	}
 	if ms := o.Get("keepAliveMs"); ms.Type() == js.TypeNumber {
 		cfg.KeepAlive = time.Duration(ms.Int()) * time.Millisecond
