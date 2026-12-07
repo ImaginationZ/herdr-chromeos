@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ImaginationZ/herdr-chromeos/go/sshlink"
 	"golang.org/x/crypto/ssh"
@@ -26,8 +27,41 @@ func knownHostsName(host string, port int) string {
 type loginResult struct {
 	client *sshlink.Client
 	to     Resolved
-	// typed: a password or a code got it in, not the device key.
+	// typed: a password or a code got it in, not a key.
 	typed bool
+	// byDeviceKey: the device key's file (~/.ssh/id_ed25519) signed the
+	// login, not the older WebCrypto key nor a typed answer.
+	byDeviceKey bool
+}
+
+// signed reports which key signed a login: x/crypto/ssh asks a key to sign
+// only once the server accepts it.
+type signed struct {
+	ssh.Signer
+	did *atomic.Bool
+}
+
+func (s signed) Sign(r io.Reader, data []byte) (*ssh.Signature, error) {
+	s.did.Store(true)
+	return s.Signer.Sign(r, data)
+}
+
+// signedAlg keeps an RSA key's choice of algorithm (rsa-sha2-256, -512).
+type signedAlg struct {
+	signed
+	alg ssh.AlgorithmSigner
+}
+
+func (s signedAlg) SignWithAlgorithm(r io.Reader, data []byte, algorithm string) (*ssh.Signature, error) {
+	s.did.Store(true)
+	return s.alg.SignWithAlgorithm(r, data, algorithm)
+}
+
+func watched(k ssh.Signer, did *atomic.Bool) ssh.Signer {
+	if a, ok := k.(ssh.AlgorithmSigner); ok {
+		return signedAlg{signed{k, did}, a}
+	}
+	return signed{k, did}
 }
 
 // errVerification is ssh's "Host key verification failed.", already printed.
@@ -71,10 +105,24 @@ func (s *Shell) login(ctx context.Context, target string, user string, port int)
 		}
 		tried = append(tried, m)
 	}
+	privateKey, others, err := s.host.Keys()
+	if err != nil {
+		return nil, fmt.Errorf("the device key: %w", err)
+	}
+	var byDeviceKey atomic.Bool
+	var signers []ssh.Signer
+	if len(privateKey) > 0 {
+		k, err := ssh.ParsePrivateKey(privateKey)
+		if err != nil {
+			return nil, fmt.Errorf("ssh: ~/.ssh/id_ed25519: %v", err)
+		}
+		signers = append(signers, watched(k, &byDeviceKey))
+	}
+	signers = append(signers, others...)
 	cfg := sshlink.Config{
 		Address: to.Address(),
 		User:    to.User,
-		Signer:  s.host.Signer(),
+		Signers: signers,
 		CheckHostKey: func(k sshlink.HostKey) error {
 			return s.checkHostKey(ctx, name, to, k)
 		},
@@ -109,7 +157,7 @@ func (s *Shell) login(ctx context.Context, target string, user string, port int)
 		},
 		KeepAlive: 15e9,
 	}
-	if cfg.Signer != nil {
+	if len(cfg.Signers) > 0 {
 		note("publickey")
 	}
 	// Questions run in cooked mode: Ctrl+C gives up.
@@ -125,7 +173,7 @@ func (s *Shell) login(ctx context.Context, target string, user string, port int)
 		}
 		return nil, fmt.Errorf("ssh: %s: %v", to.Host, err)
 	}
-	return &loginResult{client: c, to: to, typed: typed}, nil
+	return &loginResult{client: c, to: to, typed: typed, byDeviceKey: byDeviceKey.Load()}, nil
 }
 
 // checkHostKey is ssh's StrictHostKeyChecking=ask, in the terminal.
@@ -232,8 +280,8 @@ func (s *Shell) printLoginError(err error, target string) {
 
 // cmdSshCopyID is `ssh-copy-id [-f] [-i file] [-p port] [user@]host`: it logs
 // in as ssh does and adds the device key's line to ~/.ssh/authorized_keys
-// there, in OpenSSH's words. When the device key already gets in, it adds
-// nothing, unless -f.
+// there, in OpenSSH's words. When the device key's file already gets in, it
+// adds nothing, unless -f; the older WebCrypto key getting in still adds it.
 func cmdSshCopyID(ctx context.Context, s *Shell, sio *stdio, args []string) int {
 	const usage = "usage: ssh-copy-id [-f] [-i ~/.ssh/id_ed25519.pub] [-p port] [user@]host\n"
 	force, port := false, 0
@@ -279,7 +327,7 @@ func cmdSshCopyID(ctx context.Context, s *Shell, sio *stdio, args []string) int 
 		return 1
 	}
 	defer l.client.Close()
-	if !l.typed && !force {
+	if l.byDeviceKey && !force {
 		sio.errorf("ssh-copy-id: WARNING: All keys were skipped because they already exist on the remote system.\n\t\t(if you think this is a mistake, you may want to use -f option)\n\n")
 		return 0
 	}

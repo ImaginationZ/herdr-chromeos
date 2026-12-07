@@ -88,9 +88,9 @@ upstream, and Tailscale first.
   `ProxyCommand tailscale nc %h %p` is not needed for this, and stays
   unread (docs/ssh-home.md).
 - **Its state** (machine key, node key, prefs) is a secret of the device
-  key's kind: in IndexedDB beside it (`keys`, key `tailnet`), never in the
-  app's home, kept across updates. Unlike the device key, which WebCrypto
-  keeps non-extractable, it is plain bytes there, as `tailscaled` keeps its
+  key's kind: in IndexedDB (`keys`, key `tailnet`), never in the app's
+  home, so no export carries it; kept across updates. It is plain bytes
+  there, as the device key's file is in the home, as `tailscaled` keeps its
   state file on Linux by default (`--encrypt-state` is off unless a policy
   turns it on); ChromeOS's encrypted user data and the IWA's own origin
   guard it. A device that was up joins again when
@@ -132,13 +132,14 @@ through the in-app core.
 | 6 | Settings > Machines > Update, and Add machine's install | Copies this computer's hc to the machine (`hc machine update`, `--install`) | As the Herdr app, as far as the result goes: the in-app core has no hc binary to copy, so it has the machine update itself (`hc update` there) or run hc's own installer there |
 | 7 | Folders shown as `~/…` | Shortened with this computer's `home()` | As the Herdr app: `home()` is the app's own home, so a machine's folders show in full, as a remote machine's do on a laptop whose home differs |
 | 8 | Font choices (Settings > Look) | This computer's fonts (`fonts()`) | The fonts the app bundles, and the system's default monospace |
-| 9 | This computer's files: `home()`, `readTextFile`, `pickFolder`, `pickFiles`, Files | The real home and the system's pickers | This computer's files are the app's own home (4): the shell's commands write it (all but the device key's two files), Settings writes `~/.ssh/config` (4), Files browses it, and mods read it; no pickers for it: `pickFolder` and `pickFiles` resolve null. `appHome()` (settings, keys, layouts) stays writable. The owner dropped ChromeOS's folders at `/mnt`, 2026-12-07 (*ChromeOS's folders*) |
+| 9 | This computer's files: `home()`, `readTextFile`, `pickFolder`, `pickFiles`, Files | The real home and the system's pickers | This computer's files are the app's own home (4): the shell's commands write it (the device key's files among them), Settings writes `~/.ssh/config` (4), Files browses it, and mods read it; no pickers for it: `pickFolder` and `pickFiles` resolve null. `appHome()` (settings, keys, layouts) stays writable. The owner dropped ChromeOS's folders at `/mnt`, 2026-12-07 (*ChromeOS's folders*) |
 | 10 | Updates (Settings > Updates, the update dot, whatsnew) | The app's and the core's own updater, release notes | This project's versions and release notes, from its own commits; no core row. Later, perhaps an IWA update manifest at a public URL (where it is hosted: the owner's decision) |
 | 11 | Telemetry and feedback | Telemetry settings; feedback sent to Herdr's service | Not implemented: the app sends nothing |
 | 12 | Window chrome | macOS traffic lights, window buttons, zoom | ChromeOS's own window frame; the app also works as an ordinary web app outside the IWA |
 | 13 | Keys (help, Settings) | macOS and other desktop key names | ChromeOS key names (Search for Super) |
 | 14 | Layouts | Herdr, Terminals, Herdr 98 (`win98`) | Herdr's default layout (`layouts/main.json`) only |
 | 15 | Terminals of panes not shown (another tab or space) | Every tab's terminals stay attached while the window is open (`src/window.rs:1761`) | A terminal attaches when its pane is first drawn; one whose pane has not been drawn for 2 minutes lets go of its stream, and attaches again when its pane is drawn, the core repainting its screen and history. Its status and agent state come from the core's listing and events, so the sidebar and tab marks stay right; `terminalRows()` answers null meanwhile, as without a view. Agreed with the owner, 2026-12-05: a terminal printing in another space cost the main thread about 8% with nothing of it on screen, 3.5% once detached (docs/power.md) |
+| 16 | Backup (Settings > Machines) | None: a laptop's files are the person's to copy | Export writes the app's home (the device key among it), the machines and the layouts as plain files into a folder picked in ChromeOS's picker; Import brings such a folder back into another install or variant, replacing what is there, and reloads the window (`app/backup.ts`; the owner, 2026-12-07). Not encrypted: who has the folder has the key |
 
 `watchFolder` runs in the Herdr app only for spaces on this computer. In the
 app it never resolves, and Files polls, as remote spaces poll on a laptop.
@@ -165,6 +166,7 @@ nothing else.
 | `0009-frames-no-feedback-telemetry.patch` | 11 | Settings has no Privacy section and no Send feedback button; the welcome's last page and What's new drop their "Send feedback" lines |
 | `0010-welcome-main-layout-only.patch` | 14 | The welcome's last page drops its card on more layouts (Herdr 98) in Settings |
 | `0011-welcome-this-computer-terminal-only.patch` | 2, 9, 14 | The welcome keeps herdr-app's words; page two's row for This computer says "terminal only" in place of "here"; page one drops *Coming from herdr?*; the last page drops *Make it yours* (an agent editing `~/.config/herdr-app`) (the owner, 2026-12-05) |
+| `0012-settings-backup.patch` | 16 | Settings > Machines gains a "Backup" group under ssh config: Export, and Import after a line that says what it replaces (`exportBackup`, `importBackup`) |
 
 The palette and What's new carry no patch but 0004 and 0009: the commands the
 app does not run (deviations 10, 11, 12 and 14) are left out of `commands()`

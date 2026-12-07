@@ -70,6 +70,8 @@ export interface HerdrOptions {
   mods?: string[];
   /** This computer's exec; without it, exec without `on` fails. */
   thisComputer?: ThisComputer;
+  /** This app's export and import of its home, machines and layouts (deviation 16, app/backup.ts). */
+  backup?: Backup;
   /** This app's version (package.json) and its CHANGELOG.md text (deviation 10); by default, the repository's. */
   version?: string;
   changelog?: string;
@@ -82,6 +84,17 @@ export interface TerminalRows {
 
 let rowsOf: HerdrOptions["terminalRows"] = undefined;
 let computer: ThisComputer | null = null;
+let backup: Backup | null = null;
+
+/**
+ * Export and import (deviation 16): each opens ChromeOS's folder picker and
+ * resolves what it did, in words, or null when the picker was dismissed. An
+ * import reloads the window after it.
+ */
+export interface Backup {
+  exportTo(): Promise<string | null>;
+  importFrom(): Promise<string | null>;
+}
 
 /** What exec resolves on this computer, as on a machine. */
 export interface ThisComputerExec {
@@ -104,6 +117,7 @@ export function startHerdr(o: HerdrOptions): AppWindow {
   homeFiles = o.home ?? null;
   rowsOf = o.terminalRows;
   computer = o.thisComputer ?? null;
+  backup = o.backup ?? null;
   homeWriter = o.homeWriter ?? null;
   modNames = o.mods ?? [];
   const hooks = o.hooks ?? {};
@@ -273,6 +287,9 @@ async function knownNow(options: { on?: string | null } = {}) {
   return list.map((a) => ({ ...a, installed: found.includes(a.run[0]!) }));
 }
 
+// Settings' Backup group (deviation 16).
+export const exportBackup = (): Promise<string | null> => asCopy(backup ? backup.exportTo() : Promise.reject(new Error("This app has no export here.")));
+export const importBackup = (): Promise<string | null> => asCopy(backup ? backup.importFrom() : Promise.reject(new Error("This app has no import here.")));
 export const pickFolder = (_o?: unknown): Promise<string | null> => asCopy(Promise.resolve(null));
 export const pickFiles = (_o?: unknown): Promise<string[] | null> => asCopy(Promise.resolve(null));
 export const playSound = (_sound: string): null => null;

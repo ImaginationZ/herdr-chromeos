@@ -154,10 +154,11 @@ try {
   if (saved.machines.length !== 1 || saved.machines[0]?.target !== h1) problems.push(`after the first run the machines are ${JSON.stringify(saved.machines)}`);
   const files = await page.evaluate(async () => {
     const home = Reflect.get(window, "herdrHome") as { readTextFile(p: string): Promise<string | null>; writeTextFile?: unknown };
-    return { pub: await home.readTextFile("~/.ssh/id_ed25519.pub"), handle: await home.readTextFile("~/.ssh/id_ed25519"), writes: typeof home.writeTextFile };
+    return { pub: await home.readTextFile("~/.ssh/id_ed25519.pub"), key: await home.readTextFile("~/.ssh/id_ed25519"), writes: typeof home.writeTextFile };
   });
   if (files.pub !== `${first.line}\n`) problems.push(`~/.ssh/id_ed25519.pub is ${JSON.stringify(files.pub)}`);
-  if (!files.handle?.includes("a handle, not a key") || /PRIVATE KEY/.test(files.handle)) problems.push(`~/.ssh/id_ed25519 reads ${JSON.stringify(files.handle)}`);
+  // The device key is a file, as on a laptop (app/device-key.ts); its contents stay out of the test's output.
+  if (!files.key?.startsWith("-----BEGIN OPENSSH PRIVATE KEY-----\n")) problems.push("~/.ssh/id_ed25519 is not an OpenSSH private key");
   if (files.writes !== "undefined") problems.push("the home's reader can write");
   await echoOn(page, m1, rig.sshd);
   await shot(page, "1-first-run");
@@ -470,7 +471,9 @@ try {
 
   // 7b. An update from 0.4.0: IndexedDB v3 as it left it (the key; the core's identity, machines, documents and flags; the
   //     home's ~/.ssh), every store and key kept, This computer's terminal and layout added beside them.
-  const f6 = await newSshd();
+  // -sh: ssh-copy-id's script runs there (7c).
+  const f6 = await startTestSshd(["-sh"]);
+  extra.push(f6);
   const v4 = await rig.browser.newContext({ viewport: { width: 1280, height: 800 } });
   const four = await v4.newPage();
   watch(four, problems);
@@ -529,7 +532,85 @@ try {
   if (!from4.knownHosts.includes(`${knownName(f6.address)} ssh-ed25519 AAAA`)) problems.push(`after the update from 0.4.0 known_hosts is ${JSON.stringify(from4.knownHosts)}`);
   await shot(four, "7b-update-from-0.4.0");
   step("update from 0.4.0 (IndexedDB v3): the key, the core's identity, machines and documents, and ~/.ssh kept; This computer's terminal and layout beside them; nothing asked");
+
+  // 7c. The device key as a file (app/device-key.ts): after that update the older WebCrypto key still got in;
+  //     ssh-copy-id puts the file's key there over it, rm forgets the older key, and the file's key gets in alone.
+  //     Then Settings' export, imported in another window (another install or variant), gets in asking nothing.
+  const homeText = (page: Page, path: string) =>
+    page.evaluate((p) => (Reflect.get(window, "herdrHome") as { readTextFile(p: string): Promise<string | null> }).readTextFile(p), path);
+  if (!(await homeText(four, "~/.ssh/id_ed25519_webcrypto.pub"))?.startsWith(fourLine)) problems.push("after the update, ~/.ssh/id_ed25519_webcrypto.pub is not the older key's line");
+  await typeIn(four, here6, "ssh-copy-id e2e-v4-box\n");
+  await screenShows(four, here6, "Number of key(s) added: 1");
+  await typeIn(four, here6, "rm ~/.ssh/id_ed25519_webcrypto; ls ~/.ssh\n");
+  await four.waitForTimeout(500);
+  if ((await homeText(four, "~/.ssh/id_ed25519_webcrypto")) !== null) problems.push("rm ~/.ssh/id_ed25519_webcrypto did not forget the older key");
+  const fileLine = (await homeText(four, "~/.ssh/id_ed25519.pub"))!.trim();
+  // A picked folder, as ChromeOS's picker gives one: here the window's own private storage.
+  const pickOpfs = () => {
+    Reflect.set(window, "showDirectoryPicker", async () => (await navigator.storage.getDirectory()).getDirectoryHandle("pick", { create: true }));
+  };
+  await v4.addInitScript(pickOpfs);
+  await load(rig, four);
+  await skipWelcome(four, 1500);
+  await echoOn(four, "e2e-v4-box", f6);
+  await noQuestions(four, "the file's key alone");
+  await settingsMachines(four);
+  await four.locator('[data-gk-id="st-backup-export"]').click();
+  await four.locator('[data-gk-id="st-backup-status"]').filter({ hasText: "Exported" }).waitFor({ timeout: STEP });
+  await shot(four, "7c-export");
+  await closeSettings(four);
+  const exported = (await four.evaluate(async () => {
+    const out: Record<string, string> = {};
+    const walk = async (d: FileSystemDirectoryHandle, at: string) => {
+      for await (const [name, h] of d as unknown as AsyncIterable<[string, FileSystemHandle]>) {
+        if (h.kind === "directory") await walk(h as FileSystemDirectoryHandle, `${at}${name}/`);
+        else out[`${at}${name}`] = await (await (h as FileSystemFileHandle).getFile()).text();
+      }
+    };
+    await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle("pick"), "");
+    return out;
+  })) as Record<string, string>;
+  const folder = Object.keys(exported)[0]?.split("/")[0] ?? "";
+  for (const f of ["README.txt", "home/.ssh/config", "home/.ssh/id_ed25519", "home/.ssh/id_ed25519.pub", "core/machines.json", "core/docs.json"]) {
+    if (!(`${folder}/${f}` in exported)) problems.push(`the export has no ${f}: ${Object.keys(exported).join(", ")}`);
+  }
+  if (Object.keys(exported).some((f) => f.includes("webcrypto"))) problems.push("the export carries the older key's handle");
   await v4.close();
+
+  const v5 = await rig.browser.newContext({ viewport: { width: 1280, height: 800 } });
+  // The folder the export made, picked in the other window: the backup itself.
+  await v5.addInitScript((name: string) => {
+    Reflect.set(window, "showDirectoryPicker", async () => (await (await navigator.storage.getDirectory()).getDirectoryHandle("pick", { create: true })).getDirectoryHandle(name));
+  }, folder);
+  const five = await v5.newPage();
+  watch(five, problems);
+  await five.goto(`${rig.origin}/app/build.json`);
+  await five.evaluate(async (files: Record<string, string>) => {
+    const root = await (await navigator.storage.getDirectory()).getDirectoryHandle("pick", { create: true });
+    for (const [path, text] of Object.entries(files)) {
+      const parts = path.split("/");
+      let d = root;
+      for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
+      const w = await (await d.getFileHandle(parts.at(-1)!, { create: true })).createWritable();
+      await w.write(text);
+      await w.close();
+    }
+  }, exported);
+  await load(rig, five);
+  await skipWelcome(five, 3000);
+  if ((await homeText(five, "~/.ssh/id_ed25519.pub"))?.trim() === fileLine) problems.push("the other window had the same key before the import");
+  await settingsMachines(five);
+  await five.locator('[data-gk-id="st-backup-import"]').click();
+  await five.locator('[data-gk-id="st-backup-pick"]').click();
+  await five.waitForEvent("load", { timeout: STEP });
+  await five.waitForSelector("body[data-ready]", { timeout: STEP });
+  await skipWelcome(five, 1500);
+  if ((await homeText(five, "~/.ssh/id_ed25519.pub"))?.trim() !== fileLine) problems.push("after the import, the other window's device key is not the export's");
+  await echoOn(five, "e2e-v4-box", f6);
+  await noQuestions(five, "after the import");
+  await shot(five, "7c-imported");
+  step("the device key as a file: the older key gets in until ssh-copy-id, rm forgets it, then Settings' export, imported in another window, gets in asking nothing");
+  await v5.close();
 
   // 8. Two screens on one terminal: two app windows (two contexts, each its own device key and in-app core) on f5's shell.
   const f5 = await newSshd();

@@ -10,6 +10,7 @@
 // `on`).
 
 import type { InAppCore, Program, ProgramIo, ProgramSpec, Spawn } from "../src/core/index.ts";
+import { deviceKey } from "./device-key.ts";
 import type { HostKeyInfo, KeySigner, TcpCarrier, WasmClient } from "../src/ssh/ssh.ts";
 import { INSTALLER, updateMachine } from "../src/herdr/hc-cli.ts";
 import { aliasFor } from "./add.ts";
@@ -34,7 +35,8 @@ export interface ShellHostOptions {
   lines: SshLines;
   home: AppHome;
   knownHosts: KnownHosts;
-  device: KeySigner & { line: string; fingerprint: string };
+  /** The keys at this moment: the device key's file, then the older WebCrypto key (app/device-key.ts). */
+  keys(): Promise<{ privateKey: Uint8Array; signers: KeySigner[] }>;
   openCarrier(host: string, port: number): Promise<TcpCarrier>;
 }
 
@@ -73,7 +75,7 @@ const failed = (e: unknown, kind = "internal"): Reply => {
 
 /** The host object go/wasm/shell.go reads. */
 export function shellHost(opts: ShellHostOptions): object {
-  const { home, knownHosts, device } = opts;
+  const { home, knownHosts } = opts;
   const plain = {
     call: (method: string, params?: object) =>
       rawCall(opts.core(), method, params ?? {}).then((r) => {
@@ -121,9 +123,15 @@ export function shellHost(opts: ShellHostOptions): object {
       return known.status === "changed" ? { status: "changed", type: known.known.type, fingerprint: known.known.fingerprint } : { status: known.status };
     },
     addKnownHost: (name: string, info: HostKeyInfo) => knownHosts.add(name, info),
-    signer: { publicKey: device.publicKey, sign: (data: Uint8Array) => device.sign(data) },
-    deviceLine: device.line,
-    deviceFingerprint: device.fingerprint,
+    // The keys and the device key's line, read when the shell needs them.
+    async keys() {
+      const k = await opts.keys();
+      return { privateKey: k.privateKey, signers: k.signers.map((s) => ({ publicKey: s.publicKey, sign: (data: Uint8Array) => s.sign(data) })) };
+    },
+    async deviceKey() {
+      const k = await deviceKey(home);
+      return { line: k.line, fingerprint: k.fingerprint };
+    },
     adopt: (address: string, client: WasmClient) => opts.lines.adopt(address, client),
     installer: INSTALLER,
   };

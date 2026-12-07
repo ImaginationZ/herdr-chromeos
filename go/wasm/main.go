@@ -183,7 +183,7 @@ func open(_ js.Value, args []js.Value) any {
 	})
 }
 
-// jsSigner is a key the page holds (a non-extractable WebCrypto key): Go
+// jsSigner is a key the page holds (the older WebCrypto key): Go
 // sees its public half and asks the page for each signature.
 type jsSigner struct {
 	public ssh.PublicKey

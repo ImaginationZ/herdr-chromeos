@@ -4,6 +4,18 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
+## [0.7.0] - 2026-12-07
+<!-- spotlight -->
+
+### New
+
+- **Backups.** Settings > Machines > Backup exports your home, your device key, your machines and your layouts as plain files into a folder you pick. Import brings them into another install or variant, so no machine needs a new key line. The files are not encrypted: keep the folder as you keep SSH keys.
+- **The device key is a file.** It is ~/.ssh/id_ed25519 and its .pub, as on a laptop. The key from before still gets you in where it is authorized: run ssh-copy-id <machine> in This computer's terminal for each machine, then rm ~/.ssh/id_ed25519_webcrypto to forget it.
+
+### Changed
+
+- **No more mount.** This computer's shell no longer mounts ChromeOS folders: mount and umount are gone.
+
 ## [0.6.0] - 2026-12-07
 <!-- spotlight -->
 

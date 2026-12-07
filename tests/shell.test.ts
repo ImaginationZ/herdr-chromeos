@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { HcConnection } from "../upstream/doriterm/packages/client/src/connection.ts";
 import { memoryStorage, startCore, type InAppCore } from "../src/core/index.ts";
-import { deviceKey, type KeyStore } from "../app/device-key.ts";
+import { deviceKey } from "../app/device-key.ts";
 import { AppHome, HOME, memoryHomeStore } from "../app/home.ts";
 import { KnownHosts } from "../app/known-hosts.ts";
 import { SshLines } from "../app/machine.ts";
@@ -17,11 +17,6 @@ import { loadWasm, nodeCarrier, startTestSshd, within, type Fixture } from "./su
 
 const STEP = 20_000;
 const PROMPT = "\x1b[0m $ ";
-
-function memoryKeys(): KeyStore {
-  let pair: CryptoKeyPair | undefined;
-  return { get: async () => pair, put: async (p) => void (pair = p) };
-}
 
 /** A terminal of This computer, attached: what it printed, and typing. */
 class Term {
@@ -73,13 +68,14 @@ describe("This computer's shell", () => {
       startTestSshd(["-sh", "-code", "424242"]),
       startTestSshd(["-sh"]),
     ]);
-    device = await deviceKey(memoryKeys());
-    home = new AppHome(memoryHomeStore(), device);
+    home = new AppHome(memoryHomeStore());
+    device = await deviceKey(home);
     const knownHosts = new KnownHosts(home);
     const openCarrier = (host: string, port: number) => (dials.push(`${host}:${port}`), nodeCarrier(host, port));
-    lines = new SshLines({ signer: device, hostKeys: knownHosts, resolve: (target) => resolveTarget(home, target), openCarrier });
+    const keys = async () => ({ privateKey: (await deviceKey(home)).privateKey, signers: [] });
+    lines = new SshLines({ keys, hostKeys: knownHosts, resolve: (target) => resolveTarget(home, target), openCarrier });
     let inApp: InAppCore | undefined;
-    const host = shellHost({ core: () => inApp!, lines, home, knownHosts, device, openCarrier });
+    const host = shellHost({ core: () => inApp!, lines, home, knownHosts, keys, openCarrier });
     core = await startCore({ storage: memoryStorage(), openLink: lines.openLink, name: "herdr-chromeos", log: () => {}, spawn: shellSpawn(() => host), shell: ["sh"], home: HOME });
     inApp = core;
     hc = await within(HcConnection.open(core.connect()), STEP, "hello");

@@ -38,9 +38,10 @@ beside it on this repository's
 | Base | none: SSH and This computer's shell | `https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update-base.json` |
 | Tailscale | Tailscale: the app joins a tailnet as its own device (`tailscale up` in This computer) | `https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update-tailscale.json` |
 
-Each variant is an app of its own, with its own data and device key: they
-can be installed side by side, and moving from one to another means adding
-the new device key to each machine. Installed from its manifest, Chrome
+Each variant is an app of its own, with its own data: they can be
+installed side by side. To move from one to another, or to a new install,
+export a backup in Settings > Machines > Backup and import it there: the
+device key comes along, so no machine needs a new line. Installed from its manifest, Chrome
 checks a variant for newer versions and updates it in place, keeping its
 data:
 
@@ -53,8 +54,15 @@ data:
    Add the device key's line, which Add machine shows, to that machine's
    `~/.ssh/authorized_keys`.
 
-Uninstalling deletes the app's data and its device key, which each machine
-must then authorize again.
+Uninstalling deletes the app's data and its device key; export a backup
+first to keep them. The backup's files are not encrypted, the device key
+among them: keep the folder as you keep SSH keys.
+
+Updating from 0.6.0 or before: the device key becomes a file,
+`~/.ssh/id_ed25519`, made new by the update. The older key still gets the
+app in where it is authorized. In This computer's terminal, run
+`ssh-copy-id <machine>` for each machine, then `rm ~/.ssh/id_ed25519_webcrypto`
+to forget the older key.
 
 ### Build your own
 

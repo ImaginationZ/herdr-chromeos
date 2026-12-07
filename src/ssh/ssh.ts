@@ -16,7 +16,7 @@ export interface HostKeyInfo {
   key: Uint8Array;
 }
 
-/** A key whose private half stays elsewhere (a non-extractable WebCrypto key): Go asks it for each signature. */
+/** A key whose private half stays elsewhere (the older, non-extractable WebCrypto key): Go asks it for each signature. */
 export interface KeySigner {
   /** The SSH wire-format public key (ssh-ed25519). */
   publicKey: Uint8Array;

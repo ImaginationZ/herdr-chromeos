@@ -144,7 +144,7 @@ func sshRun(t *testing.T, ctx context.Context, d *Device, host string, w *world)
 	if err != nil {
 		t.Fatalf("dial %s: %v", host, err)
 	}
-	c, err := sshlink.Open(ctx, conn, sshlink.Config{Address: host + ":22", User: "tester", Signer: w.signer, CheckHostKey: func(sshlink.HostKey) error { return nil }})
+	c, err := sshlink.Open(ctx, conn, sshlink.Config{Address: host + ":22", User: "tester", Signers: []ssh.Signer{w.signer}, CheckHostKey: func(sshlink.HostKey) error { return nil }})
 	if err != nil {
 		t.Fatalf("ssh %s: %v", host, err)
 	}

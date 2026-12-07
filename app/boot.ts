@@ -24,7 +24,8 @@ import { directSockets } from "../src/carrier/direct-sockets.ts";
 import { websocketRelay } from "../src/carrier/websocket-relay.ts";
 import { loadGhosttyCore } from "@doriface/ghostty-wasm";
 import { SCREEN_HISTORY_BYTES, startCore, type InAppCore } from "../src/core/index.ts";
-import { deviceKey } from "./device-key.ts";
+import { exportTo, importFrom } from "./backup.ts";
+import { deviceKey, indexedDbStore, olderKey } from "./device-key.ts";
 import { AppHome, HOME, homeReader } from "./home.ts";
 import { KnownHosts } from "./known-hosts.ts";
 import { addressOf, legacyConfig, legacyPins, SshLines } from "./machine.ts";
@@ -32,7 +33,7 @@ import { Questions, RELAY_KEY } from "./questions.ts";
 import { addMachine, AppCore } from "./session.ts";
 import { shellExec, shellHost, shellSpawn } from "./shell-host.ts";
 import { resolveTarget } from "./ssh-config.ts";
-import { coreKv, coreStorage, homeStore, KEYS, kv, savedPins } from "./store.ts";
+import { coreKv, coreStorage, homeStore, KEYS, kv, savedPins, type Kv } from "./store.ts";
 import { releaseTailnet, startTailnet, viaTailnet } from "./tailnet.ts";
 import { startWindow, type AppWindowHandle } from "./workspace.ts";
 /** The carriers this build may use, in order of preference (scripts/build-iwa.mjs --carriers). */
@@ -109,9 +110,43 @@ function watchVisibility(app: AppCore, win: AppWindowHandle): void {
   document.addEventListener("resume", () => document.visibilityState === "visible" && !app.paused && revalidate());
 }
 
+/** ChromeOS's folder picker; null when the person dismissed it. */
+async function pickDirectory(mode: "read" | "readwrite"): Promise<FileSystemDirectoryHandle | null> {
+  const pick = Reflect.get(globalThis, "showDirectoryPicker") as ((o: object) => Promise<FileSystemDirectoryHandle>) | undefined;
+  if (!pick) throw new Error("This Chrome has no folder picker (File System Access).");
+  try {
+    return await pick({ id: "herdr-backup", mode, startIn: "documents" });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") return null;
+    throw e;
+  }
+}
+
+/** Settings' export and import (app/backup.ts): the folder picked in ChromeOS's picker. */
+function backupIn(home: AppHome, core: Kv) {
+  return {
+    async exportTo() {
+      const dir = await pickDirectory("readwrite");
+      if (!dir) return null;
+      const r = await exportTo(dir, home, core);
+      return `Exported ${r.files} files to ${dir.name}/${r.folder}. It holds the device key unencrypted: keep it as you keep SSH keys.`;
+    },
+    async importFrom() {
+      const dir = await pickDirectory("read");
+      if (!dir) return null;
+      const r = await importFrom(dir, home, core);
+      // The core reads its machines and layouts at start: a reload, before it saves its own over them.
+      location.reload();
+      return `Imported ${r.files} files from ${r.folder}. Reloading.`;
+    },
+  };
+}
+
 async function main(): Promise<void> {
   await loadSsh(meta("herdr-ssh-wasm"));
-  const device = await deviceKey();
+  // The WebCrypto key 0.6.0 and before made, where there is one: offered after the device key's file (app/device-key.ts).
+  const olderStore = indexedDbStore();
+  const older = await olderKey(olderStore);
   const questions = new Questions();
 
   const carrier = firstAvailable(carriers);
@@ -122,7 +157,10 @@ async function main(): Promise<void> {
     if (saved) relay.relayUrl = saved;
     else Object.assign(relay, await questions.relay(undefined));
   }
-  const home = new AppHome(homeStore(), device);
+  const home = new AppHome(homeStore(), older && { line: older.line, fingerprint: older.fingerprint, forget: () => olderStore.remove() });
+  await deviceKey(home);
+  // Read at each connection, so a key changed in This computer's shell, or the older one forgotten there, holds at once.
+  const keys = async () => ({ privateKey: (await deviceKey(home)).privateKey, signers: older && home.older ? [older] : [] });
 
   const store = coreKv();
   const migrated = (await store.get(MIGRATED)) === true;
@@ -141,13 +179,13 @@ async function main(): Promise<void> {
   await startTailnet(kv(KEYS), tailnetLog ? (line) => console.debug(`tailnet: ${line}`) : undefined);
   const openCarrier = viaTailnet((host: string, port: number) => carrier.open(host, port, relay));
   const lines = new SshLines({
-    signer: device,
+    keys,
     hostKeys: knownHosts,
     resolve: (target) => resolveTarget(home, target),
     openCarrier,
   });
   let inApp: InAppCore | undefined;
-  const host = shellHost({ core: () => inApp!, lines, home, knownHosts, device, openCarrier });
+  const host = shellHost({ core: () => inApp!, lines, home, knownHosts, keys, openCarrier });
   // Each of This computer's terminals keeps a screen on the engine the views use (docs/in-app-core.md).
   const screens = () => loadGhosttyCore({ scrollbackLimit: SCREEN_HISTORY_BYTES });
   const core = await startCore({ storage: coreStorage(store), openLink: lines.openLink, name: CORE_NAME, spawn: shellSpawn(() => host), shell: ["sh"], home: HOME, screens });
@@ -169,7 +207,7 @@ async function main(): Promise<void> {
   const root = document.createElement("div");
   root.id = "herdr";
   document.body.append(root);
-  const win = await startWindow({ core: app, home, questions, root, exec: shellExec(() => host) });
+  const win = await startWindow({ core: app, home, questions, root, exec: shellExec(() => host), backup: backupIn(home, store) });
   // As herdr-app at start (window.rs:926): the welcome on a first install,
   // whose second page adds machines, else What's new for a spotlight not
   // shown yet. Welcomed before but with no machine (every one removed):

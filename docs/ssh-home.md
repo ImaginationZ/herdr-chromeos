@@ -16,8 +16,10 @@ The app's home is `/home/herdr-chromeos`: files kept in IndexedDB (database
 | --- | --- |
 | `~/.ssh/config` | Stored. Read as ssh reads it (*Resolving a target*). Add machine writes a `Host` for each typed target. |
 | `~/.ssh/known_hosts` | Stored. OpenSSH's format (*Host keys*). |
-| `~/.ssh/id_ed25519.pub` | Made from the device key: its `authorized_keys` line. |
-| `~/.ssh/id_ed25519` | Made from the device key: a handle. It reads as four comment lines that say the key is a non-extractable WebCrypto key, with its fingerprint. No byte of the private key is in it, because the app cannot read the key either. |
+| `~/.ssh/id_ed25519` | Stored: the device key, an unencrypted OpenSSH private key, made on first use as `ssh-keygen -t ed25519 -N ''` makes one (`app/device-key.ts`). The app's SSH reads it at each connection. The shell may replace or remove it, as on a laptop; a start with none makes a new one. |
+| `~/.ssh/id_ed25519.pub` | Stored: the device key's `authorized_keys` line, written with it. |
+| `~/.ssh/id_ed25519_webcrypto` | Only where 0.6.0 or before made the device key: a handle for that older WebCrypto key, which no page can read. Four comment lines with its fingerprint, no byte of the key. The app's SSH offers that key after `~/.ssh/id_ed25519`, so machines that know only it still let the app in; once `ssh-copy-id` has added the new line to each, `rm ~/.ssh/id_ed25519_webcrypto` forgets it. No export carries it. |
+| `~/.ssh/id_ed25519_webcrypto.pub` | With the handle: the older key's `authorized_keys` line. |
 
 Other files under `~/.ssh` (an `Include`'s, for example) are stored like
 `config`, and so is any file the shell writes elsewhere in the home. An

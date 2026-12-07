@@ -1,6 +1,6 @@
 // The SSH side of the in-app core: one SSH connection per machine, with the
-// device key (app/device-key.ts: generated here, its private half never
-// leaves WebCrypto; tests may pass a private key instead), and on it the exec
+// device key's file, then the older WebCrypto key where there is one
+// (app/device-key.ts; tests may pass a private key instead), and on it the exec
 // channels running `hc connect` that the core uses as its lines
 // (docs/in-app-core.md, *What the app supplies*). A target resolves as ssh
 // resolves it, with the app's ~/.ssh/config (app/ssh-config.ts); host keys

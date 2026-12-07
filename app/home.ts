@@ -182,11 +182,17 @@ export class AppHome implements HomeReader {
     return full;
   }
 
-  /** The device key's files only (app/device-key.ts): writes one where there is none; false if one is there. */
-  async createFile(path: string, text: string): Promise<boolean> {
-    const full = homePath(path);
-    if (full !== DEVICE_KEY && full !== DEVICE_KEY_PUB) throw new Error(`${path}: only the device key's files are made this way`);
-    return this.store.swap(full, undefined, text);
+  /**
+   * A new device key (app/device-key.ts): its private file where there is
+   * none, then its `.pub` over whatever is there; false, and nothing
+   * written, if a private file is there already.
+   */
+  async createDeviceKey(privateText: string, line: string): Promise<boolean> {
+    if (!(await this.store.swap(DEVICE_KEY, undefined, privateText))) return false;
+    for (;;) {
+      const now = await this.store.get(DEVICE_KEY_PUB);
+      if (await this.store.swap(DEVICE_KEY_PUB, now, `${line}\n`)) return true;
+    }
   }
 
   /**
