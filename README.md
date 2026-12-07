@@ -112,8 +112,9 @@ To release a version: bump `package.json`'s version, add its notes to
 `CHANGELOG.md`, and sign every variant from a clean tree at the commit the
 tag will name (`--sign --variant=all`). Each variant (`scripts/variants.mjs`)
 has its own key in `~/.config/herdr-chromeos/` and writes its bundle and
-update manifest to `dist/`; publish all of them as one release tagged
-`v<version>` (`gh release create`). Then check the release:
+update manifest to `dist/`, and the base variant's manifest also as
+`dist/update.json`; publish `dist/`'s bundles and manifests as one release
+tagged `v<version>` (`gh release create`). Then check the release:
 `node scripts/repro-check.mjs v<version>` rebuilds each bundle's
 `herdr-ssh.wasm` from the tag with that bundle's network components and
 compares the bytes. Installed apps then update themselves and keep their

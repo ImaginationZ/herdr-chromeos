@@ -4,6 +4,12 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
+## [0.7.1] - 2026-12-07
+
+### Changed
+
+- **update.json is the base variant's.** The release's update.json now installs the base variant, with no network tool. An app installed from update.json before 0.7.1 no longer updates: export a backup in Settings > Machines > Backup, install a variant, and import it there.
+
 ## [0.7.0] - 2026-12-07
 <!-- spotlight -->
 
