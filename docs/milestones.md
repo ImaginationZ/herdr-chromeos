@@ -549,3 +549,19 @@ the base wasm links no Tailscale, gVisor or wireguard-go package); `bun run
 test` 292 pass; `tests/e2e/iwa.ts` passes on the base test build and on the
 full one, `tests/e2e/tailnet.ts` on the full one; `csp-check` no findings;
 `repro-check v0.5.2` still passes (the path before variants).
+
+## 0.6.0: released
+
+Released 2026-12-07 (`v0.6.0`, main at 9904b8b): Tailscale and the
+variants. One release carries the three variants' bundles and update
+manifests: `herdr-chromeos-base-0.6.0.swbn` with `update-base.json`,
+`herdr-chromeos-tailscale-0.6.0.swbn` with `update-tailscale.json`, and the
+owner's `herdr-chromeos-0.6.0.swbn` with `update.json` (the Web Bundle ID
+0.5.x had). The base and Tailscale keys were made at signing, in
+`~/.config/herdr-chromeos/keys/`. `repro-check v0.6.0`: each of the three
+bundles' `herdr-ssh.wasm` rebuilds byte for byte from the tag.
+
+For the owner: back up `keys/base.pem` and `keys/tailscale.pem` as
+`signing-key.pem` is; on the Dragonfly, the update to 0.6.0 arriving by
+itself (the first since 0.5.2's `update_manifest_url`), then `tailscale up`
+against the real tailnet and `hc machine add` of a tailnet machine.
