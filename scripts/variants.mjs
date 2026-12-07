@@ -7,8 +7,9 @@
 // with a set of components: its own signing key, so its own Web Bundle ID,
 // data and update manifest. Variants install side by side and share nothing.
 //
-// The public variants are the base (no network tool) and one per tool. The
-// owner's variant has the owner's choice of them and keeps the signing key,
+// The public variants are the base (no network tool) and one per tool, but
+// for Xray, which has none (the owner, 2026-12-07). The owner's variant has
+// every tool as it lands, and keeps the signing key,
 // the Web Bundle ID and the update manifest that 0.5.x was released with; it
 // is published, not advertised. Anyone may build another set (README, *Build
 // your own*): node scripts/build-iwa.mjs --with=<ids> --sign.
