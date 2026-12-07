@@ -95,7 +95,11 @@ upstream, and Tailscale first.
   unread (docs/ssh-home.md).
 - **Its state** (machine key, node key, prefs) is a secret of the device
   key's kind: in IndexedDB beside it (`keys`, key `tailnet`), never in the
-  app's home, kept across updates. A device that was up joins again when
+  app's home, kept across updates. Unlike the device key, which WebCrypto
+  keeps non-extractable, it is plain bytes there, as `tailscaled` keeps its
+  state file on Linux by default (`--encrypt-state` is off unless a policy
+  turns it on); ChromeOS's encrypted user data and the IWA's own origin
+  guard it. A device that was up joins again when
   the app starts; `down` keeps it but stops it starting by itself;
   `logout` forgets it.
 - **Power**: its node lets go with the other connections after the window
@@ -107,6 +111,16 @@ upstream, and Tailscale first.
   nodes or subnet routes. Over WebAssembly, a `--login-server` over HTTPS
   must be on port 443 (tailscale's controlhttp/client_js.go drops another
   port), as Tailscale's own server is.
+- **Tailscale's code as published**: it is a module in `go/go.mod`, never
+  copied or patched here; this repository has only the glue (`go/tailnet`,
+  `go/wasm/tailnet.go`, `app/tailnet.ts`) and its own `tailscale` command
+  (`go/shell/tailscale.go`), which calls Tailscale's exported API only.
+  `scripts/upstream-check.mjs` (run by `bun run test:go`) fails on a
+  replaced, vendored or unverified module, a loosened checksum database,
+  `unsafe` or `//go:linkname` in our Go, tags other than `cmd/tsconnect`'s,
+  or a test-only Tailscale package in the wasm. `scripts/repro-check.mjs`
+  checks a release: its `herdr-ssh.wasm` was built from the tag's clean
+  commit with go.sum's modules, and rebuilds to the same bytes.
 
 ## Deviations
 

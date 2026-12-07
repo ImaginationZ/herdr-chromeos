@@ -19,7 +19,8 @@ Run on 2026-12-05 in `devbox`. Each transport ran end to end against
 servers on loopback, in-process and from the transport's own module: no
 real tailnet, no VPN server, no sign-in, no real keys. The experiments are
 in `spike/networks/`, each a Go module of its own; `go/go.mod` is
-unchanged.
+unchanged. The two Tailscale modules were removed once Tailscale went into
+`go/tailnet` (2026-12-07); they are in git at 0ffeafa.
 
 ## Answers
 
@@ -440,8 +441,8 @@ cipher choice, and the size of a REALITY client of our own.
 
 | Folder | What |
 | :--- | :--- |
-| `spike/networks/tailscale` | Go 1.27.4 module on `tailscale.com` `5bab2a0052e0`: `tsnode`, the page side (`wasm`), the e2e tests, `build.sh`, and `tags` (prints `cmd/tsconnect`'s tags) |
-| `spike/networks/tailscale-go126` | Go 1.26.11 module on v1.102.4: builds `cmd/tsconnect/wasm` without `tailscale_go` |
+| `spike/networks/tailscale` (removed; in git at 0ffeafa) | Go 1.27.4 module on `tailscale.com` `5bab2a0052e0`: `tsnode`, the page side (`wasm`), the e2e tests, `build.sh`, and `tags` (prints `cmd/tsconnect`'s tags) |
+| `spike/networks/tailscale-go126` (removed; in git at 0ffeafa) | Go 1.26.11 module on v1.102.4: builds `cmd/tsconnect/wasm` without `tailscale_go` |
 | `spike/networks/xray` | `xclient` (Xray-core), `minivless`, `bench`, the page side, the e2e tests, size probes, `build.sh`, and `jsport/` (the `js` patches; `jsport/build/` is made by `apply.sh` and not committed) |
 | `spike/networks/wireguard` | `wgnode`, `wsdgram` (the stand-in for Direct Sockets UDP), the page side, the e2e tests, `build.sh` |
 

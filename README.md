@@ -57,7 +57,7 @@ syntax highlighter, bun, Node, Playwright's Chromium; fleet
 git submodule update --init
 npm install
 bun run test                          # every bun test: SSH, the in-app core, the window
-bun run test:go                       # go/sshlink and go/shell
+bun run test:go                       # go/sshlink, go/shell, go/tailnet; then scripts/upstream-check.mjs
 bun run test:rust                     # rust/syntax, herdr-app's syntect highlighter
 bun test tests/kit tests/herdr tests/workspace   # the window alone (after bun run build:syntax)
 node scripts/build-iwa.mjs --test     # the test build in dist/iwa/
@@ -78,7 +78,9 @@ To release a version: bump `package.json`'s version, add its notes to
 `CHANGELOG.md`, sign, then publish the bundle and an update manifest that
 names it as a release tagged `v<version>` (`gh release create`, with
 `dist/herdr-chromeos-<version>.swbn` and `dist/update.json`, which
-`--sign` writes). Installed apps then update themselves and keep their
+`--sign` writes). Sign from a clean tree at the commit the tag names, then
+check the release: `node scripts/repro-check.mjs v<version>` rebuilds its
+`herdr-ssh.wasm` from the tag and compares the bytes. Installed apps then update themselves and keep their
 data, the device key among it. `--sign` refuses a version not above every one signed before
 (`~/.config/herdr-chromeos/signed-versions`), since Chrome takes only a
 higher version as an update.
