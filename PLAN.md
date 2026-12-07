@@ -435,17 +435,19 @@ storage, never in `~/.ssh/config`. Each transport is Go compiled into the
 same WebAssembly as the SSH layer (`go/sshlink`), handing it a `net.Conn`;
 the in-app core is unchanged. In order:
 
-1. **Tailscale**, relayed (in, 2026-12-06: the owner chose Go 1.27.4 and
-   Tailscale's latest release; This computer's `tailscale up` joins the
-   app's device, and tailnet hosts route as on a laptop, with no
-   `ProxyCommand`: docs/herdr-parity.md, *Tailscale*): Tailscale's own WebAssembly build
-   (`cmd/tsconnect`, BSD-3), with gVisor's netstack and DERP over
-   WebSocket. The app becomes a tailnet device of its own (a tag and ACL in
-   fleet's `tailnet/`; `from=` in each machine's `authorized_keys`). Its
-   node state is kept across updates, as the device key is; released when
-   the window is hidden (docs/power.md). Later, direct paths over Direct
-   Sockets UDP, in the IWA only. Check `cmd/tsconnect` at its current
-   commit before starting.
+1. **Tailscale**, relayed: done on `herdr-interface` 2026-12-06, not yet
+   released (docs/milestones.md, *After M5: Tailscale*). The owner chose
+   Go 1.27.4 and Tailscale's latest release (v1.106.4, built as
+   `cmd/tsconnect` builds its wasm: gVisor's netstack, DERP over
+   WebSocket). This computer's `tailscale up` joins the app's own device
+   with a login URL or `--auth-key`; tailnet addresses and MagicDNS names
+   then route as on a laptop, with no `ProxyCommand` (docs/herdr-parity.md,
+   *Tailscale*). The node state is kept in IndexedDB beside the device key
+   and released when the window is hidden (docs/power.md). A tag and ACL
+   in fleet's `tailnet/` and `from=` in `authorized_keys` are optional now,
+   the owner's choice. Left: the owner's try on the Dragonfly against the
+   real tailnet; later, direct paths over Direct Sockets UDP, in the IWA
+   only.
 2. **Xray**, client outbound only: first a build check of the packages
    needed for VLESS over TLS to `js/wasm` (size, what fails), else a
    VLESS client of our own on Go's TLS libraries. Over TCP by Direct

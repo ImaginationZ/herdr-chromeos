@@ -500,3 +500,30 @@ checks a user-installed IWA in the background only when its manifest has
 0.4.0 to 0.5.1 had none. 0.5.2's manifest names the release's
 `update.json`. For the owner: Update in `chrome://iwa-dev` once more to
 0.5.2; after that, the next version should arrive by itself.
+
+
+## After M5: Tailscale
+
+Done on `herdr-interface` 2026-12-06 (7b5439c), not yet released. Go
+1.27.4 and Tailscale v1.106.4 (the owner, 2026-12-06: follow upstream's
+latest). `go/tailnet` is the node as `cmd/tsconnect`'s wasm builds one
+(userspace WireGuard, gVisor netstack, DERP over WebSocket, no UDP); This
+computer's shell has `tailscale up|down|status|ip|logout`. Once up, the
+app's ssh reaches tailnet addresses and MagicDNS names through it and every
+other host with the carrier. The device's state lives in IndexedDB (store
+`keys`, key `tailnet`) and survives reloads and updates. The Go modules'
+licenses are now in the bundle (`THIRD-PARTY-go.txt`).
+
+Checked in `devbox`: `bun run test:go` with `-race`; `bun run test` 292
+pass; the window's tests 161 pass; `csp-check` has no findings;
+`tests/e2e/iwa.ts` 12 steps, `tests/e2e/away.ts` and `tests/e2e/tailnet.ts`
+(login, `hc machine add` by MagicDNS name, hidden and released, reload with
+no login, `down` and `up`) pass.
+
+Limits: DERP relay only; no Tailscale SSH, Taildrop or exit nodes; a
+custom login server must listen on 443 (the wasm drops the port over
+https). The SSH wasm grows from 12.6 MB to 32.5 MB (7.4 MB gzip).
+
+For the owner, after the release: `tailscale up` on the Dragonfly against
+the real tailnet, then `hc machine add` of a tailnet machine; and the
+update arriving by itself (the first since 0.5.2's `update_manifest_url`).
