@@ -18,7 +18,8 @@
 //
 // herdrSsh.shell runs This computer's shell for one terminal (shell.go), and
 // herdrSsh.exec one command in it with no terminal (mounts.go);
-// herdrSsh.tailnet is the app's own tailnet device (tailnet.go).
+// herdrSsh.tailnet is the app's own tailnet device (tailnet.go), in builds
+// with Tailscale; undefined in others (tailnet_none.go).
 package main
 
 import (

@@ -527,3 +527,25 @@ https). The SSH wasm grows from 12.6 MB to 32.5 MB (7.4 MB gzip).
 For the owner, after the release: `tailscale up` on the Dragonfly against
 the real tailnet, then `hc machine add` of a tailnet machine; and the
 update arriving by itself (the first since 0.5.2's `update_manifest_url`).
+
+## After M5: variants
+
+Done on the branch `variants`, 2026-12-07 (the owner, 2026-12-07: one
+public variant per network component, the owner's variant not advertised,
+custom builds for anyone). `scripts/variants.mjs` lists the network
+components (Tailscale, Go tag `herdr_tailscale`) and the variants: `base`
+(none, new key), `tailscale` (new key) and `owner` (Tailscale for now; the
+key, Web Bundle ID and `update.json` of 0.5.x). `go/shell/tailscale.go`
+and `go/wasm/tailnet.go` build only under the tag; without it the shell has
+no `tailscale` and `herdrSsh.tailnet` is undefined. `scripts/build-ssh.mjs`
+replaces `build:ssh`'s inline command; `build-iwa.mjs --sign --variant=all`
+signs every variant, `--with=<ids>` builds any set; each bundle's
+`app/build.json` names its variant and components, which
+`scripts/repro-check.mjs` rebuilds with.
+
+Checked in `devbox`: the base wasm is 12.6 MB, the Tailscale one 32.5 MB;
+`bun run test:go` (both tag sets, `-race`) and `upstream-check` (now also:
+the base wasm links no Tailscale, gVisor or wireguard-go package); `bun run
+test` 292 pass; `tests/e2e/iwa.ts` passes on the base test build and on the
+full one, `tests/e2e/tailnet.ts` on the full one; `csp-check` no findings;
+`repro-check v0.5.2` still passes (the path before variants).

@@ -5,14 +5,15 @@
 // The bundle has no primary URL: Chrome refuses an IWA bundle that has one
 // ("Primary URL must not be present"). Every file is served at its path under
 // isolated-app://<id>/, and / serves index.html. The key defaults to
-// ~/.config/herdr-chromeos/signing-key.pem (mode 600), made on first use: it
-// decides the app's identity, so keep it, and never in this repository
-// (PLAN.md, Setup). It is separate from every SSH key.
+// ~/.config/herdr-chromeos/signing-key.pem (mode 600); a key that is not
+// there yet is made on first use. A key decides the app's identity (each
+// variant has its own: scripts/variants.mjs), so keep it, and never in this
+// repository (PLAN.md, Setup). It is separate from every SSH key.
 
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { extname, join, relative, sep } from "node:path";
+import { dirname, extname, join, relative, sep } from "node:path";
 import * as wbn from "wbn";
 import * as wbnSign from "wbn-sign";
 
@@ -31,7 +32,7 @@ const keyPath = opt("--key", join(keyDir, "signing-key.pem"));
 const out = opt("--out", "dist/herdr-chromeos.swbn");
 
 if (!existsSync(keyPath)) {
-  mkdirSync(keyDir, { recursive: true, mode: 0o700 });
+  mkdirSync(dirname(keyPath), { recursive: true, mode: 0o700 });
   const { privateKey } = generateKeyPairSync("ed25519");
   writeFileSync(keyPath, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
   console.log(`made a signing key: ${keyPath} (back it up: it is the app's identity)`);

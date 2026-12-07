@@ -3,22 +3,24 @@
 // gives the crates': each module's path and version, then its license files
 // as the module ships them. The Go standard library's license is Go's own
 // LICENSE. The bundle carries the result in licenses/ (scripts/app-bundle.ts,
-// `licenses`).
+// `licenses`). Only the modules of the components built in are listed.
 //
-//   node scripts/go-notices.mjs <out>
+//   node scripts/go-notices.mjs <out> [--with=<ids>]   (scripts/build-ssh.mjs runs it)
 
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { componentsArg, goTags } from "./variants.mjs";
+
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const go = join(root, "go");
 
-export function goNotices() {
+export function goNotices(ids) {
   const run = (args, env = {}) => execFileSync("go", args, { cwd: go, env: { ...process.env, ...env }, maxBuffer: 64 << 20 }).toString();
-  const tags = run(["run", "./cmd/tstags"]).trim();
-  // The packages the wasm links, with their modules: the same tags and target as build:ssh.
+  const tags = goTags(ids);
+  // The packages the wasm links, with their modules: the same tags and target as scripts/build-ssh.mjs.
   const lines = run(["list", "-deps", "-tags", tags, "-f", "{{if .Module}}{{.Module.Path}}\t{{.Module.Version}}\t{{.Module.Dir}}{{end}}", "./wasm"], { GOOS: "js", GOARCH: "wasm" });
   const modules = new Map();
   for (const line of lines.split("\n").filter(Boolean)) {
@@ -38,8 +40,12 @@ export function goNotices() {
   return out.join("\n");
 }
 
+export function writeGoNotices(to, ids) {
+  writeFileSync(to, goNotices(ids));
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const to = process.argv[2];
-  if (!to) throw new Error("usage: node scripts/go-notices.mjs <out>");
-  writeFileSync(to, goNotices());
+  if (!to) throw new Error("usage: node scripts/go-notices.mjs <out> [--with=<ids>]");
+  writeGoNotices(to, componentsArg(process.argv.slice(3)));
 }

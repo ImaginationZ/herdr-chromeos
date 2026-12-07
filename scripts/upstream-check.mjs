@@ -12,10 +12,11 @@
 //   - Go settings that skip or loosen the checksum database;
 //   - `unsafe` or `//go:linkname` in this repository's Go code (Go's way
 //     to reach another package's unexported internals);
-//   - build:ssh's tags not being Tailscale's own (cmd/tsconnect's
-//     wasmbuild.Tags, via go/cmd/tstags);
+//   - the wasm's tags not being Tailscale's own (cmd/tsconnect's
+//     wasmbuild.Tags, via go/cmd/tstags) and the components' (scripts/build-ssh.mjs);
 //   - a test-only Tailscale package (testcontrol, the DERP server, tsnet,
-//     tstest) in the wasm's dependencies;
+//     tstest) in the wasm's dependencies, or any Tailscale package in a
+//     build without it;
 //   - a Go module tracked here other than go/go.mod and the spikes' own
 //     (spike/, never built into the app), or upstream source copied in (a
 //     tracked tailscale.com/ path).
@@ -59,22 +60,31 @@ for (const f of goFiles(go)) {
   if (/^\/\/go:linkname/m.test(src)) problems.push(`${rel} has //go:linkname`);
 }
 
-// 5. The wasm's tags are Tailscale's own.
-const buildSsh = JSON.parse(readFileSync(join(root, "package.json"), "utf-8")).scripts["build:ssh"];
-if (!buildSsh.includes('-tags "$(go run ./cmd/tstags)"')) problems.push("package.json build:ssh does not take its tags from go/cmd/tstags");
+// 5. The wasm's tags are Tailscale's own, and the components'.
+const { components, goTags } = await import("./variants.mjs");
+const allTags = goTags(Object.keys(components));
+const tsTags = run("go", ["run", "./cmd/tstags"]).trim();
+if (allTags !== [tsTags, ...Object.values(components).map((c) => c.tag)].join(",")) problems.push(`scripts/build-ssh.mjs's tags are not go/cmd/tstags' and the components': ${allTags}`);
 const tstags = readFileSync(join(go, "cmd/tstags/main.go"), "utf-8");
 if (!/func main\(\) \{ fmt\.Println\(wasmbuild\.Tags\(\)\) \}/.test(tstags)) problems.push("go/cmd/tstags prints something other than wasmbuild.Tags()");
 
 // 6. No test-only Tailscale package in the wasm.
 let deps = [];
 try {
-  const tags = run("go", ["run", "./cmd/tstags"]).trim();
-  deps = run("go", ["list", "-tags", tags, "-deps", "./wasm"], { env: { ...process.env, GOOS: "js", GOARCH: "wasm" } }).split("\n");
+  deps = run("go", ["list", "-tags", allTags, "-deps", "./wasm"], { env: { ...process.env, GOOS: "js", GOARCH: "wasm" } }).split("\n");
 } catch (e) {
   problems.push(`listing the wasm's packages failed:\n${e.stderr}`);
 }
 for (const d of deps) if (/^tailscale\.com\/(tstest|tsnet$|derp\/derpserver|cmd\/tsconnect\/wasm$)/.test(d)) problems.push(`the wasm depends on ${d}, which is for tests`);
 if (!deps.includes("tailscale.com/ipn/ipnlocal")) problems.push("the wasm has no tailscale.com/ipn/ipnlocal: the dependency list is not what this check expects");
+// A build without Tailscale (the base variant) links none of it.
+try {
+  const base = run("go", ["list", "-tags", goTags([]), "-deps", "./wasm"], { env: { ...process.env, GOOS: "js", GOARCH: "wasm" } }).split("\n");
+  const ts = base.filter((d) => d.startsWith("tailscale.com/") || d.startsWith("gvisor.dev/") || d.startsWith("golang.zx2c4.com/"));
+  if (ts.length) problems.push(`the wasm without Tailscale still links ${ts.length} of its packages (${ts.slice(0, 3).join(", ")}…)`);
+} catch (e) {
+  problems.push(`listing the base wasm's packages failed:\n${e.stderr}`);
+}
 
 // 7. One Go module here, and no upstream source copied in.
 const tracked = run("git", ["ls-files"], { cwd: root }).split("\n");

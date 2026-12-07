@@ -28,23 +28,49 @@ eventual daily-use target.
 
 ## Install
 
-Each version is a signed web bundle on this repository's
-[releases](https://github.com/ImaginationZ/herdr-chromeos/releases), with an
-IWA update manifest beside it. Installed from the manifest, Chrome checks it
-for newer versions and updates the app in place, keeping its data:
+Each version is released as variants: the same app with a different set of
+network components, each a signed web bundle with an IWA update manifest
+beside it on this repository's
+[releases](https://github.com/ImaginationZ/herdr-chromeos/releases).
+
+| Variant | Network components | Update manifest |
+| --- | --- | --- |
+| Base | none: SSH and This computer's shell | `https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update-base.json` |
+| Tailscale | Tailscale: the app joins a tailnet as its own device (`tailscale up` in This computer) | `https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update-tailscale.json` |
+
+Each variant is an app of its own, with its own data and device key: they
+can be installed side by side, and moving from one to another means adding
+the new device key to each machine. Installed from its manifest, Chrome
+checks a variant for newer versions and updates it in place, keeping its
+data:
 
 1. In Chrome on ChromeOS, open `chrome://flags/#enable-isolated-web-app-dev-mode`
    and enable it, then restart Chrome.
 2. Open `chrome://iwa-dev` (Chrome's Isolated Web App developer tools, which
-   moved there from `chrome://web-app-internals`), and install from the
-   update manifest URL
-   `https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update.json`.
+   moved there from `chrome://web-app-internals`), and install from a
+   variant's update manifest URL above.
 3. Open Herdr. The welcome opens; its Add a machine adds the first machine.
    Add the device key's line, which Add machine shows, to that machine's
    `~/.ssh/authorized_keys`.
 
 Uninstalling deletes the app's data and its device key, which each machine
 must then authorize again.
+
+### Build your own
+
+Any set of network components builds from the source, signed with a key of
+your own (made on first use; keep it, it is the app's identity), in the
+environment of *Build and test*:
+
+```sh
+node scripts/build-iwa.mjs --sign --with=tailscale --key=my-key.pem
+```
+
+`--with=` alone builds none; the components are listed in
+`scripts/variants.mjs`. The bundle is `dist/herdr-chromeos-custom-<version>.swbn`:
+install it in `chrome://iwa-dev` from the file. `--update-url=<url>` names
+an update manifest where you will publish the bundle, and writes it
+(`dist/update-custom.json`); `--name=` sets the app's name.
 
 ## Build and test
 
@@ -57,17 +83,17 @@ syntax highlighter, bun, Node, Playwright's Chromium; fleet
 git submodule update --init
 npm install
 bun run test                          # every bun test: SSH, the in-app core, the window
-bun run test:go                       # go/sshlink, go/shell, go/tailnet; then scripts/upstream-check.mjs
+bun run test:go                       # go/sshlink, go/shell, go/tailnet, with and without Tailscale; then scripts/upstream-check.mjs
 bun run test:rust                     # rust/syntax, herdr-app's syntect highlighter
 bun test tests/kit tests/herdr tests/workspace   # the window alone (after bun run build:syntax)
-node scripts/build-iwa.mjs --test     # the test build in dist/iwa/
+node scripts/build-iwa.mjs --test     # the test build in dist/iwa/, every network component (--with= for none)
 node scripts/csp-check.mjs dist/iwa   # the built app under the IWA's policy, no violation
 bun tests/e2e/iwa.ts                  # the whole app in Chromium: Add machine, two machines, updates
 bun tests/e2e/sleep.ts                # typing after a sleep arrives once
 bun tests/e2e/away.ts                 # live output again after being away, network late
 bun tests/e2e/tailnet.ts              # tailscale up, a machine by its MagicDNS name, a reload
 bun tests/e2e/power.ts                # what the app costs, visible and hidden
-node scripts/build-iwa.mjs --sign     # the IWA: dist/herdr-chromeos-<version>.swbn
+node scripts/build-iwa.mjs --sign --variant=all   # every variant: dist/<variant's file>-<version>.swbn
 ```
 
 The e2e tests run on the test build: build it again after a change. They
@@ -75,15 +101,17 @@ save screenshots in `dist/e2e-shots/`; `tests/workspace/size-control.test.ts`
 saves its own in `dist/size-control-shots/`.
 
 To release a version: bump `package.json`'s version, add its notes to
-`CHANGELOG.md`, sign, then publish the bundle and an update manifest that
-names it as a release tagged `v<version>` (`gh release create`, with
-`dist/herdr-chromeos-<version>.swbn` and `dist/update.json`, which
-`--sign` writes). Sign from a clean tree at the commit the tag names, then
-check the release: `node scripts/repro-check.mjs v<version>` rebuilds its
-`herdr-ssh.wasm` from the tag and compares the bytes. Installed apps then update themselves and keep their
-data, the device key among it. `--sign` refuses a version not above every one signed before
-(`~/.config/herdr-chromeos/signed-versions`), since Chrome takes only a
-higher version as an update.
+`CHANGELOG.md`, and sign every variant from a clean tree at the commit the
+tag will name (`--sign --variant=all`). Each variant (`scripts/variants.mjs`)
+has its own key in `~/.config/herdr-chromeos/` and writes its bundle and
+update manifest to `dist/`; publish all of them as one release tagged
+`v<version>` (`gh release create`). Then check the release:
+`node scripts/repro-check.mjs v<version>` rebuilds each bundle's
+`herdr-ssh.wasm` from the tag with that bundle's network components and
+compares the bytes. Installed apps then update themselves and keep their
+data, the device key among it. `--sign` refuses a version not above every
+one signed before with that key (`signed-versions` beside it), since Chrome
+takes only a higher version as an update.
 
 `scripts/build-iwa.mjs` bundles `app/boot.ts` with herdr-app's mods
 (`scripts/app-bundle.ts`), from a copy of herdr-app's defaults with

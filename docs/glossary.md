@@ -30,6 +30,13 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
   ChromeOS*). In the shell it is a *mount*, as `mount` and `umount` name it.
   Avoid *share*, *volume* and *drive*, which ChromeOS uses for its own
   places (Google Drive, a USB drive); say *ChromeOS's files* for those.
+- **Network component**: a network tool built into `herdr-ssh.wasm` under
+  its own Go build tag, with its shell command and its dial path:
+  Tailscale now, Xray and WireGuard later (`scripts/variants.mjs`,
+  `components`; `--with=` in the build scripts). A build without it has
+  none of its code. Say *network component* in prose: *component* alone
+  also means GPUI's UI components and WASI's component model here (the
+  owner's word is 组件, 2026-12-07).
 - **Pin**: a host key kept by its fingerprint only, as 0.3.0 and version 2
   kept them before `~/.ssh/known_hosts`. On an update each becomes a *pin
   line*, a comment to ssh, until its next connection writes the key
@@ -44,6 +51,15 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
   computer's terminals runs: `ssh`, `hc machine`, `hc label`, `hc ls` and a
   few file commands over the app's home and the picked folders. Avoid
   *login shell* for it: no device shell runs.
+- **Variant**: a released app with one set of network components, signed
+  with its own key, so with its own Web Bundle ID, data and update
+  manifest; variants install side by side and share nothing. The public
+  ones are the *base variant* (no network component) and one per network
+  component, such as the *Tailscale variant*; the *owner's variant* has the
+  owner's choice of them (`scripts/variants.mjs`; the owner, 2026-12-07).
+  A *custom build* is any other set, signed by whoever builds it. Avoid
+  *edition* (DESIGN.md's commercial edition) and *version*, which is the
+  version number; Rust's enum variants in upstream code are another meaning.
 - **This computer**: the machine the Herdr app runs on, `null` in
   herdr-app's API. In the app it runs terminals only, in the shell; no agents
   (herdr-parity.md, *This computer*).

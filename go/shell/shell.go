@@ -38,9 +38,18 @@ type stdio struct {
 func (s *stdio) printf(format string, a ...any) { fmt.Fprintf(s.out, format, a...) }
 func (s *stdio) errorf(format string, a ...any) { fmt.Fprintf(s.err, format, a...) }
 
-// commands are the shell's programs by name. Later: xray, wg (PLAN.md,
-// *After M5: networks and personal mods*) go here too.
+// commands are the shell's programs by name: the ones every build has, and
+// the components' (tailscale; later xray, wg), each in builds with it.
 var commands map[string]command
+
+// components are the commands of the components this build has, each added
+// by its own file under its build tag (scripts/variants.mjs).
+var components = map[string]command{}
+
+func component(name string, c command) bool {
+	components[name] = c
+	return true
+}
 
 func init() {
 	commands = map[string]command{
@@ -60,8 +69,10 @@ func init() {
 		"ssh":         {cmdSsh, "log in to a machine: ssh [-p port] [-l user] [user@]host [command...]"},
 		"ssh-copy-id": {cmdSshCopyID, "add this app's key to a machine's authorized_keys: ssh-copy-id [-p port] [user@]host"},
 		"ssh-keygen":  {cmdKeygen, "a key's fingerprint: ssh-keygen -lf file; the device key's line: ssh-keygen -y"},
-		"tailscale":   {cmdTailscale, "this app's own tailnet device: tailscale up|down|status|ip|logout"},
 		"hc":          {cmdHc, "the in-app core: hc machine add|login|ls|rm|rename|update, hc label, hc ls"},
+	}
+	for name, c := range components {
+		commands[name] = c
 	}
 }
 

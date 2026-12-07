@@ -1,0 +1,37 @@
+package shell
+
+import "context"
+
+// Tailnet is the app's own tailnet device (go/tailnet; PLAN.md, *After M5:
+// networks*). Once it is up, the app's ssh reaches a tailnet address or a
+// MagicDNS name through it, as a laptop running Tailscale does; the shell's
+// `tailscale` command brings it up and down.
+type Tailnet interface {
+	// Up returns once the device is in the tailnet; browse gets each URL to
+	// sign in at ("" while the tailnet's admin has to approve the device),
+	// notice what keeps it waiting, once, when it waits long.
+	Up(ctx context.Context, o TailnetUp, browse func(url string), notice func(msg string)) error
+	Down() error
+	Logout(ctx context.Context) error
+	Status() TailnetStatus
+}
+
+// TailnetUp is what `tailscale up` sets.
+type TailnetUp struct {
+	AuthKey, Hostname, LoginServer string
+}
+
+// TailnetStatus is the device and its peers.
+type TailnetStatus struct {
+	State   string // NoState, NeedsLogin, NeedsMachineAuth, Starting, Running, Stopped
+	AuthURL string
+	Self    TailnetPeer
+	Peers   []TailnetPeer
+}
+
+// TailnetPeer is one device of the tailnet.
+type TailnetPeer struct {
+	Name, DNS, OS, User string
+	IPs                 []string
+	Online              bool
+}
