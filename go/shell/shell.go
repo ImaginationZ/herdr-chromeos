@@ -38,8 +38,8 @@ type stdio struct {
 func (s *stdio) printf(format string, a ...any) { fmt.Fprintf(s.out, format, a...) }
 func (s *stdio) errorf(format string, a ...any) { fmt.Fprintf(s.err, format, a...) }
 
-// commands are the shell's programs by name. Later: tailscale, xray, wg
-// (PLAN.md, *After M5: networks and personal mods*) go here too.
+// commands are the shell's programs by name. Later: xray, wg (PLAN.md,
+// *After M5: networks and personal mods*) go here too.
 var commands map[string]command
 
 func init() {
@@ -60,6 +60,7 @@ func init() {
 		"ssh":         {cmdSsh, "log in to a machine: ssh [-p port] [-l user] [user@]host [command...]"},
 		"ssh-copy-id": {cmdSshCopyID, "add this app's key to a machine's authorized_keys: ssh-copy-id [-p port] [user@]host"},
 		"ssh-keygen":  {cmdKeygen, "a key's fingerprint: ssh-keygen -lf file; the device key's line: ssh-keygen -y"},
+		"tailscale":   {cmdTailscale, "this app's own tailnet device: tailscale up|down|status|ip|logout"},
 		"hc":          {cmdHc, "the in-app core: hc machine add|login|ls|rm|rename|update, hc label, hc ls"},
 	}
 }

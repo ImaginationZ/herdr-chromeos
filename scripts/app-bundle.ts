@@ -110,7 +110,8 @@ export async function bundle(o: BundleOptions): Promise<string[]> {
  * licenses/ in the bundle: this project's and Doriterm's AGPL-3.0, herdr-app's
  * Apache-2.0 with a NOTICE that says which of its files the bundle carries and
  * how they were changed (Apache-2.0 §4; herdr-app has no NOTICE file of its
- * own), and the fonts' SIL Open Font License texts.
+ * own), the fonts' SIL Open Font License texts, and the licenses of the Rust
+ * crates and Go modules in the two WebAssembly builds.
  */
 export function licenses(out: string): void {
   const dir = join(out, "licenses");
@@ -123,6 +124,7 @@ export function licenses(out: string): void {
     [join(app, "assets/fonts/OFL.txt"), "OFL-Geist.txt"],
     [join(app, "assets/fonts/OFL-JetBrainsMono.txt"), "OFL-JetBrainsMono.txt"],
     [join(root, "dist/herdr-syntax-notices.txt"), "THIRD-PARTY-rust-syntax.txt"],
+    [join(root, "dist/herdr-ssh-notices.txt"), "THIRD-PARTY-go.txt"],
   ];
   for (const [from, to] of files) cpSync(from, join(dir, to));
   writeFileSync(join(dir, "NOTICE"), [
@@ -146,6 +148,11 @@ export function licenses(out: string): void {
     "herdr-syntax.wasm is herdr-app's syntax highlighter (syntect, MIT, with",
     "its bundled grammars), built from rust/syntax; its crates and their",
     "licenses are in THIRD-PARTY-rust-syntax.txt.",
+    "",
+    "herdr-ssh.wasm is this app's SSH, its shell and its tailnet device,",
+    "built from go with Go's standard library, golang.org/x/crypto,",
+    "mvdan.cc/sh and Tailscale (tailscale.com, BSD-3-Clause, with gVisor and",
+    "wireguard-go); the modules and their licenses are in THIRD-PARTY-go.txt.",
     "",
     "The fonts Geist and Geist Mono (OFL-Geist.txt) and JetBrains Mono",
     "(OFL-JetBrainsMono.txt) are under the SIL Open Font License, version 1.1.",

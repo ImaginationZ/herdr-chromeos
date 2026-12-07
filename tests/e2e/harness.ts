@@ -69,7 +69,7 @@ export interface Rig {
   stop(): Promise<void>;
 }
 
-export async function startRig(opts: { headed?: boolean; args?: string[] } = {}): Promise<Rig> {
+export async function startRig(opts: { headed?: boolean; args?: string[]; connectSrc?: string } = {}): Promise<Rig> {
   const dist = join(root, "dist/iwa");
   const build = JSON.parse(await Bun.file(join(dist, "app/build.json")).text().catch(() => "{}"));
   if (!String(build.carriers ?? "").includes("websocket-relay"))
@@ -104,7 +104,8 @@ export async function startRig(opts: { headed?: boolean; args?: string[] } = {})
       return new Response(file, {
         headers: {
           "Content-Type": TYPES[ext] ?? "application/octet-stream",
-          "Content-Security-Policy": IWA_CSP,
+          // connectSrc: more sources a test's own servers need (tests/e2e/tailnet.ts).
+          "Content-Security-Policy": opts.connectSrc ? IWA_CSP.replace("connect-src 'self'", `connect-src 'self' ${opts.connectSrc}`) : IWA_CSP,
           "Cross-Origin-Opener-Policy": "same-origin",
           "Cross-Origin-Embedder-Policy": "require-corp",
           "Cross-Origin-Resource-Policy": "same-origin",

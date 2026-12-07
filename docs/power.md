@@ -97,7 +97,11 @@ minutes; shown again, its screen comes back as after a reconnect.
   SSH connection, and the window's link to the core (`app/session.ts`,
   `release`); shown again, the lines come back first and the window's link
   waits for them (at most 6 s), then each pane's terminal reattaches. The terminals keep running in hc meanwhile; nothing can be
-  typed into a hidden window, so nothing is lost.
+  typed into a hidden window, so nothing is lost. The app's tailnet device,
+  when it is up, lets go too (its control and DERP WebSockets), and starts
+  again with the first connection through it (`app/tailnet.ts`): about
+  0.1 s from its kept state on loopback, plus control's round trips
+  (docs/spike-networks.md). Running, it cost 0.06% of a core when idle there.
 - **What is left while released** is the window's own timers (the mods'
   polls, such as `sheet-side`'s 250 ms check, which skips work while the
   window is hidden, and its 15 s machine list), all of which a real hidden

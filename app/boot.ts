@@ -35,7 +35,8 @@ import { Questions, RELAY_KEY } from "./questions.ts";
 import { addMachine, AppCore } from "./session.ts";
 import { shellExec, shellHost, shellSpawn } from "./shell-host.ts";
 import { resolveTarget } from "./ssh-config.ts";
-import { coreKv, coreStorage, homeStore, savedPins } from "./store.ts";
+import { coreKv, coreStorage, homeStore, KEYS, kv, savedPins } from "./store.ts";
+import { releaseTailnet, startTailnet, viaTailnet } from "./tailnet.ts";
 import { startWindow, type AppWindowHandle } from "./workspace.ts";
 /** The carriers this build may use, in order of preference (scripts/build-iwa.mjs --carriers). */
 declare const HERDR_CARRIERS: string;
@@ -108,6 +109,7 @@ function watchVisibility(app: AppCore, win: AppWindowHandle): void {
         timer = undefined;
         console.info(`herdr-chromeos: hidden for ${Math.round(releaseAfter / 1000)} s, letting the connections go`);
         app.release();
+        releaseTailnet();
       }, releaseAfter);
       return;
     }
@@ -149,7 +151,11 @@ async function main(): Promise<void> {
     await store.put(PINS_MOVED, true);
   }
 
-  const openCarrier = (host: string, port: number) => carrier.open(host, port, relay);
+  // A tailnet's hosts go through the app's own tailnet device once `tailscale up` joined it (app/tailnet.ts).
+  // A test build logs tailscale's own lines with ?tailnetLog=1.
+  const tailnetLog = HERDR_CARRIERS.includes("websocket-relay") && new URLSearchParams(location.search).has("tailnetLog");
+  await startTailnet(kv(KEYS), tailnetLog ? (line) => console.debug(`tailnet: ${line}`) : undefined);
+  const openCarrier = viaTailnet((host: string, port: number) => carrier.open(host, port, relay));
   const lines = new SshLines({
     signer: device,
     hostKeys: knownHosts,

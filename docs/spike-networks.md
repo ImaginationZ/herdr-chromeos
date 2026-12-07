@@ -444,3 +444,20 @@ cipher choice, and the size of a REALITY client of our own.
 | `spike/networks/tailscale-go126` | Go 1.26.11 module on v1.102.4: builds `cmd/tsconnect/wasm` without `tailscale_go` |
 | `spike/networks/xray` | `xclient` (Xray-core), `minivless`, `bench`, the page side, the e2e tests, size probes, `build.sh`, and `jsport/` (the `js` patches; `jsport/build/` is made by `apply.sh` and not committed) |
 | `spike/networks/wireguard` | `wgnode`, `wsdgram` (the stand-in for Direct Sockets UDP), the page side, the e2e tests, `build.sh` |
+
+## After the spike
+
+Tailscale went in on 2026-12-06 (docs/herdr-parity.md, *Tailscale*), with
+Tailscale v1.106.4 on Go 1.27.4. Two things the spike's page did not show,
+since it was served over plain HTTP outside the IWA's policy:
+
+- Over TLS, the WebAssembly build's Noise WebSocket goes to the control
+  host on port 443 whatever the URL's port (`controlhttp/client_js.go`), and
+  netcheck's DERP probe likewise (`https://<host>/derp/probe`). Tailscale's
+  own servers are on 443; a self-hosted server elsewhere would need it too.
+  `tests/e2e/tailnet.ts` runs its coordination server over plain HTTP on
+  loopback, and allows that origin in the page's policy for that test only.
+- Calling `LocalBackend.Shutdown` from a JavaScript callback deadlocks the
+  page: it waits on goroutines that need the event loop. The app releases
+  the node from a goroutine.
+

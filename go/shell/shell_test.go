@@ -35,6 +35,7 @@ type fakeHost struct {
 	adopted []string
 	core    func(method string, params map[string]any) (any, error)
 	mnt     *fakeMounts
+	tn      Tailnet
 }
 
 func newHost(t *testing.T) *fakeHost {
@@ -146,6 +147,7 @@ func (h *fakeHost) Adopt(address string, c *sshlink.Client) {
 	h.adopted = append(h.adopted, address)
 }
 func (h *fakeHost) Installer() string { return "install-hc" }
+func (h *fakeHost) Tailnet() Tailnet  { return h.tn }
 func (h *fakeHost) Mounts() Mounts {
 	if h.mnt == nil {
 		return nil
