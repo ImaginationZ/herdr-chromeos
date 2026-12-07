@@ -72,11 +72,11 @@ Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
   key's bytes in the profile (tested 2026-12-07), so only ChromeOS's own
   disk encryption guards a copied profile. `mount` and `umount` go, and
   ChromeOS's folders step 2 is dropped (the owner: too niche).
-- **Next, a spike: components downloaded at run time** (the owner,
-  2026-12-07): one public app, Tailscale (and, unlisted, Xray) installed
-  from the shell. GitHub's release assets send no CORS headers, so the
-  download would be Go's HTTPS over Direct Sockets; each component its own
-  wasm, run only if its SHA-256 is the one the signed bundle names.
+- **No components downloaded at run time** (the owner, 2026-12-07): the
+  variants stay; export and import make moving between them easy. The
+  owner's variant moves to a secret gist (a new key, so a new Web Bundle
+  ID; installed fresh there and the home imported), and the public
+  `update.json` becomes the base variant's.
 - **Target machines.** The first is `crosbox` itself. The second is `devbox`,
   which needs only sshd and hc, both already there.
 - **Tools in `crosbox`.** Node 26 is there. Add **bun** from its official

@@ -57,8 +57,10 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
   with its own key, so with its own Web Bundle ID, data and update
   manifest; variants install side by side and share nothing. The public
   ones are the *base variant* (no network component) and one per network
-  component, such as the *Tailscale variant*; the *owner's variant* has the
-  owner's choice of them (`scripts/variants.mjs`; the owner, 2026-12-07).
+  component, such as the *Tailscale variant*; the release's `update.json`
+  is the base variant's. The *owner's variant* has the owner's choice of
+  them and is published in a secret gist only (`scripts/variants.mjs`,
+  `scripts/publish-owner.mjs`; the owner, 2026-12-07).
   A *custom build* is any other set, signed by whoever builds it. Avoid
   *edition* (DESIGN.md's commercial edition) and *version*, which is the
   version number; Rust's enum variants in upstream code are another meaning.

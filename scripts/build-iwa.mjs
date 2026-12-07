@@ -20,9 +20,11 @@
 // (the tests' same-origin bridge), signed never.
 //
 // --variant signs released variants (scripts/variants.mjs), each with its own
-// key, into dist/<file>-<version>.swbn and dist/<update>; `all` signs every
-// one. --with picks the components instead (default: all, as the tests
-// want), and --sign then signs that set with --key (default
+// key, into dist/<file>-<version>.swbn and dist/<update> (the owner's into
+// dist/owner/, for scripts/publish-owner.mjs); `all` signs every one. The
+// base variant's manifest is also dist/update.json. --with picks the
+// components instead (default: all, as the tests want), and --sign then
+// signs that set with --key (default
 // ~/.config/herdr-chromeos/signing-key.pem) into
 // dist/herdr-chromeos-custom-<version>.swbn, with an update manifest only if
 // --update-url names where it will be.
@@ -38,7 +40,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { bundleUrl, componentsArg, updateUrl, variants } from "./variants.mjs";
+import { bundleUrl, componentsArg, DEFAULT_UPDATE, updateUrl, variants } from "./variants.mjs";
 
 const argv = process.argv.slice(2);
 const args = new Set(argv);
@@ -66,7 +68,7 @@ if (opt("variant") !== undefined) {
   builds = ids.map((id) => {
     const v = variants[id];
     if (!v) throw new Error(`unknown variant ${id} (variants: ${Object.keys(variants).join(", ")}, all)`);
-    return { id, name: v.name, components: v.components, key: join(keyDir, v.key), file: v.file, update: v.update, updateUrl: updateUrl(v), src: bundleUrl(v, pkg.version) };
+    return { id, name: v.name, components: v.components, key: join(keyDir, v.key), file: v.file, update: v.update, updateUrl: updateUrl(v), src: bundleUrl(v, pkg.version), dir: v.private ? "dist/owner" : "dist" };
   });
 } else {
   if (sign && opt("with") === undefined) throw new Error(`--sign needs --variant=<id>|all (${Object.keys(variants).join(", ")}) or --with=<components>`);
@@ -74,7 +76,7 @@ if (opt("variant") !== undefined) {
   const url = opt("update-url");
   builds = [{
     id: "custom", name: opt("name") ?? "Herdr", components: componentsArg(argv),
-    key: isAbsolute(key) ? key : join(process.cwd(), key), file: "herdr-chromeos-custom",
+    key: isAbsolute(key) ? key : join(process.cwd(), key), file: "herdr-chromeos-custom", dir: "dist",
     update: url ? "update-custom.json" : undefined, updateUrl: url,
     src: url ? new URL(`herdr-chromeos-custom-${pkg.version}.swbn`, url).href : undefined,
   }];
@@ -145,12 +147,16 @@ for (const b of builds) {
   console.log(`built ${out} (${test ? "test build" : `variant ${b.id}`}, components ${b.components.join(", ") || "none"}, herdr-app ${herdrAppRev.slice(0, 12)}, Doriterm ${doritermRev.slice(0, 8)}, carriers ${carriers})`);
 
   if (sign) {
-    const bundle = join(root, `dist/${b.file}-${pkg.version}.swbn`);
+    mkdirSync(join(root, b.dir), { recursive: true });
+    const bundle = join(root, b.dir, `${b.file}-${pkg.version}.swbn`);
     run("node", [join(root, "scripts/bundle.mjs"), out, "--key", b.key, "--out", bundle]);
     appendFileSync(b.record, pkg.version + "\n");
     // The IWA update manifest the release publishes beside the bundle (README, Install).
-    if (b.update) writeFileSync(join(root, "dist", b.update), JSON.stringify({ versions: [{ version: pkg.version, src: b.src }] }, null, 2) + "\n");
-    console.log(`signed ${b.id} ${pkg.version}: ${bundle}${b.update ? ` and dist/${b.update}` : ""}`);
+    const manifest = JSON.stringify({ versions: [{ version: pkg.version, src: b.src }] }, null, 2) + "\n";
+    if (b.update) writeFileSync(join(root, b.dir, b.update), manifest);
+    // The release's update.json, which 0.5.x and 0.6.x were installed from, is the base variant's.
+    if (b.id === "base") writeFileSync(join(root, "dist", DEFAULT_UPDATE), manifest);
+    console.log(`signed ${b.id} ${pkg.version}: ${bundle}${b.update ? ` and ${b.dir}/${b.update}` : ""}`);
   }
 }
 
