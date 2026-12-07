@@ -20,11 +20,14 @@ or Android on the Chromebook, which saves battery: an idle Linux costs about
 - [In-app core](docs/in-app-core.md)
 - [Glossary](docs/glossary.md)
 
-Status (2026-12-06): 0.5.2 draws the Herdr app's window (Herdr's mods over
+Status (2026-12-07): 0.7.1 draws the Herdr app's window (Herdr's mods over
 the in-app core), with Add machine, Settings, Files, Changes and worktrees,
-and This computer as a terminal of the app's own shell. Installs from the
-update manifest update themselves. The Pixelbook Go is the eventual
-daily-use target.
+and This computer as a terminal of the app's own shell. The device key is
+an ordinary `~/.ssh/id_ed25519`, and Settings > Machines > Backup exports
+and imports the app's home and machines. It comes as variants, a base one
+and one with Tailscale; installs from a variant's update manifest update
+themselves. What is left is in [PLAN.md](PLAN.md), *To do*. The Pixelbook
+Go is the eventual daily-use target.
 
 ## Install
 
@@ -57,6 +60,10 @@ data:
 Uninstalling deletes the app's data and its device key; export a backup
 first to keep them. The backup's files are not encrypted, the device key
 among them: keep the folder as you keep SSH keys.
+
+Installed from `update.json` before 0.7.1: that manifest is now the base
+variant's, signed by another key, so the install no longer updates. Export
+a backup, install a variant, and import the backup there.
 
 Updating from 0.6.0 or before: the device key becomes a file,
 `~/.ssh/id_ed25519`, made new by the update. The older key still gets the

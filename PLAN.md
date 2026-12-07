@@ -474,7 +474,7 @@ the in-app core is unchanged. In order:
    the owner's choice. Left: the owner's try on the Dragonfly against the
    real tailnet; later, direct paths over Direct Sockets UDP, in the IWA
    only.
-2. **Xray**, client outbound only: first a build check of the packages
+2. **Xray** (on *To do*, not the next step; the owner, 2026-12-07), client outbound only: first a build check of the packages
    needed for VLESS over TLS to `js/wasm` (size, what fails), else a
    VLESS client of our own on Go's TLS libraries. Over TCP by Direct
    Sockets in the IWA (REALITY and uTLS there only); over WebSocket also in
@@ -508,3 +508,25 @@ bundle. The plan:
    `herdr-app check` or control socket.
 
 Personal layouts stay out with deviation 14.
+
+## To do
+
+As of 2026-12-07, after 0.7.1; in no fixed order unless marked.
+
+- **The owner's checks on the Dragonfly**: the move to the owner's variant
+  (export, a fresh install, import); an update arriving by itself; `tailscale
+  up` against the real tailnet; export and import with ChromeOS's real
+  picker; the signing keys backed up.
+- **Xray** (*After M5: networks*, 2): not started; put on this list by the
+  owner, 2026-12-07, not the next step. Only in the owner's variant and
+  custom builds.
+- **WireGuard** (*After M5: networks*, 3), as a public variant of its own.
+- **Tailscale's direct paths** over Direct Sockets UDP, in place of DERP
+  only.
+- **Personal mods** (*After M5: networks and personal mods*): where they
+  come from is the owner's choice.
+- **Two windows on one terminal**: wait for herdr-core's and herdr-app's
+  size_control releases, then `hc update` on `devbox` and check again.
+- **`tests/herdr/panels.test.ts`** hung once in the full `bun test` run,
+  2026-12-07; the file alone passes.
+
