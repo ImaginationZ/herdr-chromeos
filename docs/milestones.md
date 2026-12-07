@@ -598,3 +598,19 @@ For the owner, on the Dragonfly: the update arriving by itself; then
 `ssh-copy-id <machine>` in This computer's terminal for each machine and
 `rm ~/.ssh/id_ed25519_webcrypto`; an export in Settings > Machines > Backup
 with ChromeOS's real picker.
+
+## 0.7.1: released
+
+Released 2026-12-07 (`v0.7.1`, main at 8a714c9): the release's
+`update.json` is the base variant's; the owner's variant has a key of its
+own and is published by `scripts/publish-owner.mjs` to a secret gist, its
+bundle and manifest left out of the release. The gist serves both without a
+login; `repro-check v0.7.1` rebuilds all three bundles' `herdr-ssh.wasm`
+byte for byte (the owner's as a local file). The full `bun test` run hung
+once in `tests/herdr/panels.test.ts`; the file alone passes 14 of 14.
+
+For the owner, on the Dragonfly: the old install moves to the base variant
+by itself; before that or after it, `ssh-copy-id` per machine, `rm
+~/.ssh/id_ed25519_webcrypto`, export, install the owner's variant from the
+gist's update URL, import, uninstall the old app. Back up
+`keys/owner.pem` with the other keys.
