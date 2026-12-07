@@ -586,3 +586,15 @@ Checked in `devbox`: `bun run test:go`; `bun run test` 294 pass (with
 `ssh-copy-id` adds the file's key, `rm` forgets the older one, the file's
 key gets in alone, and Settings' export, imported in another window, gets
 in asking nothing; `csp-check` no findings.
+
+## 0.7.0: released
+
+Released 2026-12-07 (`v0.7.0`, main at a91b44f): the device key as a file,
+export and import, mount gone; the three variants' bundles and update
+manifests, as 0.6.0's. `repro-check v0.7.0`: each bundle's
+`herdr-ssh.wasm` rebuilds byte for byte from the tag.
+
+For the owner, on the Dragonfly: the update arriving by itself; then
+`ssh-copy-id <machine>` in This computer's terminal for each machine and
+`rm ~/.ssh/id_ed25519_webcrypto`; an export in Settings > Machines > Backup
+with ChromeOS's real picker.
