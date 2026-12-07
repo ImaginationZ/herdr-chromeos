@@ -1,6 +1,6 @@
 module github.com/ImaginationZ/herdr-chromeos/go
 
-go 1.26.11
+go 1.27.4
 
 require (
 	golang.org/x/crypto v0.59.0

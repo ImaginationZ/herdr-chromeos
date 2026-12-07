@@ -48,7 +48,7 @@ must then authorize again.
 
 ## Build and test
 
-In the dev machine (Go 1.26 through `go.mod`'s toolchain, Rust with its
+In the dev machine (Go 1.27 through `go.mod`'s toolchain, Rust with its
 `wasm32-unknown-unknown` standard library and binaryen's `wasm-opt` for the
 syntax highlighter, bun, Node, Playwright's Chromium; notes
 `hosts/server/STATE.md`):
