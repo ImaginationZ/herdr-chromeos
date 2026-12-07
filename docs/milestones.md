@@ -609,8 +609,8 @@ login; `repro-check v0.7.1` rebuilds all three bundles' `herdr-ssh.wasm`
 byte for byte (the owner's as a local file). The full `bun test` run hung
 once in `tests/herdr/panels.test.ts`; the file alone passes 14 of 14.
 
-For the owner, on the Dragonfly: the old install moves to the base variant
-by itself; before that or after it, `ssh-copy-id` per machine, `rm
+For the owner, on the Dragonfly: the old install no longer updates (the
+base variant is signed by another key); `ssh-copy-id` per machine, `rm
 ~/.ssh/id_ed25519_webcrypto`, export, install the owner's variant from the
 gist's update URL, import, uninstall the old app. Back up
 `keys/owner.pem` with the other keys.
