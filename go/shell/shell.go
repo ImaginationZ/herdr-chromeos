@@ -63,8 +63,6 @@ func init() {
 		"mkdir":       {cmdMkdir, "make folders: mkdir [-p] path..."},
 		"touch":       {cmdTouch, "make empty files: touch file..."},
 		"edit":        {cmdEdit, "edit a text file: edit file (also nano)"},
-		"mount":       {cmdMount, "pick a folder in ChromeOS's files for /mnt/NAME: mount /mnt/NAME; list them: mount"},
-		"umount":      {cmdUmount, "forget a picked folder (it stays in ChromeOS's files): umount /mnt/NAME"},
 		"nano":        {cmdEdit, ""},
 		"ssh":         {cmdSsh, "log in to a machine: ssh [-p port] [-l user] [user@]host [command...]"},
 		"ssh-copy-id": {cmdSshCopyID, "add this app's key to a machine's authorized_keys: ssh-copy-id [-p port] [user@]host"},

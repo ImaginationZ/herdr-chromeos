@@ -5,10 +5,6 @@
 // computer's shell (go/shell) for `hc machine add` and `hc machine login`, as
 // herdr-app's mods say to run them.
 //
-// One more, for the folders picked in ChromeOS (app/folders.ts): Chrome opens
-// its picker or asks for a folder's permission only right after a key or a
-// click; where a command reaches it later, a button here is that click.
-//
 // The question is a dialog over the window, in the theme's colors. Plain DOM
 // with textContent only, so it needs nothing from the Trusted Types policy.
 
@@ -85,39 +81,6 @@ export class Questions {
         this.#pop(form);
         localStorage.setItem(RELAY_KEY, url.value.trim());
         resolve({ relayUrl: url.value.trim(), relayToken: token.value });
-      });
-    });
-  }
-
-  /**
-   * Runs `act` (a picker, a permission prompt) at once while the page has a
-   * user activation; otherwise from a button the person presses, which
-   * gives it one. Resolves undefined when the person declines.
-   */
-  activate<T>(why: { title: string; text: string; action: string }, act: () => Promise<T>): Promise<T | undefined> {
-    const activation = (navigator as { userActivation?: { isActive: boolean } }).userActivation;
-    if (!activation || activation.isActive) return act();
-    const go = el("button", { type: "button", className: "primary", textContent: why.action });
-    const no = el("button", { type: "button", textContent: "Cancel" });
-    const card = el(
-      "div",
-      { className: "hq-card", ariaLabel: why.title },
-      el("h1", { textContent: why.title }),
-      el("p", { textContent: why.text }),
-      el("div", { className: "row" }, go, no),
-    );
-    card.dataset.question = "activate";
-    this.#push(card);
-    go.focus();
-    return new Promise((resolve, reject) => {
-      go.addEventListener("click", () => {
-        this.#pop(card);
-        // In the click itself, so Chrome sees the person's gesture.
-        act().then(resolve, reject);
-      });
-      no.addEventListener("click", () => {
-        this.#pop(card);
-        resolve(undefined);
       });
     });
   }

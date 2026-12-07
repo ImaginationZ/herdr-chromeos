@@ -395,7 +395,26 @@ func TestSignerInPlaceOfPrivateKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := s.config(nil)
-	cfg.Signer = signer
+	cfg.Signers = []ssh.Signer{signer}
+	e := execT(t, open(t, s, cfg), "cat")
+	e.CloseWrite()
+	if err := e.Wait(); err != nil {
+		t.Fatalf("exit: %v", err)
+	}
+}
+
+func TestKeyFileThenOlderSigner(t *testing.T) {
+	// The device key's file is new and not yet on the machine; the older
+	// WebCrypto key, offered after it, still logs in.
+	s, key := start(t)
+	known, err := ssh.ParsePrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, fresh, _ := ed25519.GenerateKey(rand.Reader)
+	block, _ := ssh.MarshalPrivateKey(fresh, "new")
+	cfg := s.config(pem.EncodeToMemory(block))
+	cfg.Signers = []ssh.Signer{known}
 	e := execT(t, open(t, s, cfg), "cat")
 	e.CloseWrite()
 	if err := e.Wait(); err != nil {
