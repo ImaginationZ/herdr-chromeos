@@ -38,6 +38,7 @@ type fakeHost struct {
 	adopted []string
 	core    func(method string, params map[string]any) (any, error)
 	tn      Tailnet
+	wg      WireGuard
 }
 
 func newHost(t *testing.T) *fakeHost {
@@ -156,6 +157,8 @@ func (h *fakeHost) Adopt(address string, c *sshlink.Client) {
 }
 func (h *fakeHost) Installer() string { return "install-hc" }
 func (h *fakeHost) Tailnet() Tailnet  { return h.tn }
+
+func (h *fakeHost) WireGuard() WireGuard { return h.wg }
 
 // screen collects what the shell writes.
 type screen struct {
