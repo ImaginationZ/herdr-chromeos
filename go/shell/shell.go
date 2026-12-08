@@ -39,7 +39,7 @@ func (s *stdio) printf(format string, a ...any) { fmt.Fprintf(s.out, format, a..
 func (s *stdio) errorf(format string, a ...any) { fmt.Fprintf(s.err, format, a...) }
 
 // commands are the shell's programs by name: the ones every build has, and
-// the components' (tailscale; later xray, wg), each in builds with it.
+// the components' (tailscale, wg-quick and wg; later xray), each in builds with it.
 var commands map[string]command
 
 // components are the commands of the components this build has, each added

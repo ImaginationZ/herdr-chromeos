@@ -103,4 +103,6 @@ type Host interface {
 	Installer() string
 	// Tailnet is the app's own tailnet device; nil where there is none.
 	Tailnet() Tailnet
+	// WireGuard is the app's WireGuard tunnels; nil where there are none.
+	WireGuard() WireGuard
 }

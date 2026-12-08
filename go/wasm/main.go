@@ -41,6 +41,9 @@ func main() {
 		"exec":    js.FuncOf(runExec),
 		"tailnet": tailnetObject(),
 		"version": "1",
+
+		// The app's WireGuard tunnels (wireguard.go), in builds with WireGuard; undefined in others.
+		"wireguard": wireguardObject(),
 	}))
 	select {} // keep the runtime alive for callbacks
 }
