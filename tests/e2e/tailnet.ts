@@ -14,9 +14,10 @@
 import { join } from "node:path";
 import { LAUNCH_ARGS } from "../../scripts/csp-check.mjs";
 import { root } from "../support.ts";
-import { addInTerminal, load, log, screenOf, screenShows, setHidden, skipWelcome, spaceHere, spaceOn, startRig, STEP, typeIn, watch } from "./harness.ts";
+import { addInTerminal, clickId, closeSettings, load, log, networkShows, screenOf, screenShows, setHidden, settingsNetwork, shotAt, skipWelcome, spaceHere, spaceOn, startRig, STEP, typeIn, watch } from "./harness.ts";
 
 const PEER = "tailpeer";
+const shots: string[] = [];
 const RELEASE_MS = 1500;
 
 // The test DERP's certificate is self-signed. Its coordination server is
@@ -101,12 +102,53 @@ try {
   await screenShows(page, here2, "100.64.");
   step(5, "tailscale down stops it; tailscale up brings it back without a login");
 
+  // 6. Settings > Network: the same device, Running, with its name, address and peer; Down there is
+  //    tailscale down in the terminal, and Up there brings it back without a login.
+  await settingsNetwork(page, "Tailscale");
+  await networkShows(page, "This device: Running");
+  await networkShows(page, "1 other device, 1 online");
+  await networkShows(page, "herdr-chromeos · 100.64.");
+  shots.push(await shotAt(page, "st-ts-state", "network-tailscale"));
+  await clickId(page, "st-ts-down");
+  await networkShows(page, "This device: Stopped");
+  await closeSettings(page);
+  await typeIn(page, here2, "clear; tailscale status\n");
+  await screenShows(page, here2, "Tailscale is stopped.");
+  await settingsNetwork(page, "Tailscale");
+  await clickId(page, "st-ts-up");
+  await networkShows(page, "This device: Running");
+  await closeSettings(page);
+  await typeIn(page, here2, "clear; tailscale status\n");
+  await screenShows(page, here2, `${world.peerIP}   ${PEER}`);
+  step(6, "Settings > Network shows the device Running with its peer; its Down and Up are tailscale down and up");
+
+  // 7. Log out there (after a confirm), then Up with the login server: the login link on the page, signed in.
+  await settingsNetwork(page, "Tailscale");
+  await clickId(page, "st-ts-logout");
+  await networkShows(page, "Log out? This device leaves the tailnet");
+  await clickId(page, "st-ts-logout-confirm");
+  await networkShows(page, "This device: Logged out");
+  await page.locator('[data-gk-id="st-ts-server"] input').fill(world.control);
+  await clickId(page, "st-ts-up");
+  const link = page.locator('[data-gk-id="st-ts-login"]');
+  await link.waitFor({ timeout: 3 * STEP });
+  const login = (await link.innerText()).trim();
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/auth\/[0-9a-f]+$/.test(login)) throw new Error(`the page's login link is ${login}`);
+  shots.push(await shotAt(page, "st-ts-login", "network-tailscale-login"));
+  const done = await fetch(`${world.control}/test/complete?url=${encodeURIComponent(login)}`);
+  if (!done.ok) throw new Error(`signing in at ${login}: ${done.status}`);
+  await networkShows(page, "This device: Running", 3 * STEP);
+  await closeSettings(page);
+  await typeIn(page, here2, "clear; tailscale status\n");
+  await screenShows(page, here2, `${world.peerIP}   ${PEER}`);
+  step(7, `Settings > Network: Log out after a confirm, then Up with the login server, signed in at the page's link ${login}`);
+
   // Tailscale's netcheck probes DERP latency at https://<derp host>/derp/probe, without the port (as the
   // Noise WebSocket above): the test DERP is not on 443, so those probes are refused. Tailscale's own
   // DERP servers are on 443.
   const real = problems.filter((p) => p !== "console: Failed to load resource: net::ERR_CONNECTION_REFUSED");
   if (real.length) throw new Error(`the page reported problems:\n${real.join("\n")}`);
-  log("tailnet: PASS");
+  log(`tailnet: PASS (screenshots: ${shots.join(", ")})`);
 } catch (e) {
   failed = true;
   console.error(e);

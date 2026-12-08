@@ -15,12 +15,18 @@
 //
 //   bun run build:ssh && node scripts/build-iwa.mjs --test && bun tests/e2e/wireguard.ts
 
+import { createPrivateKey, createPublicKey } from "node:crypto";
 import { join } from "node:path";
+import type { Page } from "playwright";
 import { root } from "../support.ts";
-import { addInTerminal, load, log, savedCore, screenOf, screenShows, setHidden, skipWelcome, spaceHere, spaceOn, startRig, STEP, typeIn, watch } from "./harness.ts";
+import { addInTerminal, clickId, closeSettings, load, log, networkShows, savedCore, screenOf, screenShows, setHidden, settingsNetwork, shotAt, skipWelcome, spaceHere, spaceOn, startRig, STEP, typeIn, watch } from "./harness.ts";
 
 const RELEASE_MS = 1500;
 const CONF = "~/.config/wireguard/wg0.conf";
+const shots: string[] = [];
+/** A file of the app's home, as the test build gives it (app/boot.ts herdrHome). */
+const homeText = (page: Page, path: string) =>
+  page.evaluate((p) => (Reflect.get(window, "herdrHome") as { readTextFile(p: string): Promise<string | null> }).readTextFile(p), path);
 
 const rig = await startRig();
 const wg = Bun.spawn([join(root, "dist/testwireguard"), "-ssh", rig.sshd.address, "-name", "wgpeer.wg.test"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
@@ -117,7 +123,52 @@ try {
   await screenShows(page, here2, "up:wg0");
   step(5, "reloaded: wg0 came back up, the machine's terminal answers through it");
 
-  // 6. wg-quick down: the tunnel's address is out of reach again, and stays down after a reload.
+  // 6. Settings > Network: wg0 up, as wg show has it; its toggle is wg-quick down and up.
+  await settingsNetwork(page, "WireGuard");
+  await networkShows(page, `10.9.0.2/32 · peer ${world.endpoint} · AllowedIPs 10.9.0.0/24 · latest handshake `);
+  shots.push(await shotAt(page, "st-wg-wg0", "network-wireguard"));
+  await clickId(page, "st-wg-toggle-wg0");
+  await networkShows(page, "Down · ~/.config/wireguard/wg0.conf");
+  await closeSettings(page);
+  await typeIn(page, here2, "clear; echo up:$(wg show interfaces).\n");
+  await screenShows(page, here2, "up:.");
+  await settingsNetwork(page, "WireGuard");
+  await clickId(page, "st-wg-toggle-wg0");
+  await networkShows(page, `peer ${world.endpoint}`);
+  await closeSettings(page);
+  await typeIn(page, here2, "clear; echo up:$(wg show interfaces).\n");
+  await screenShows(page, here2, "up:wg0.");
+  const again2 = await spaceOn(page, machine);
+  await typeIn(page, again2, "echo toggled-$((5*5))\n");
+  await screenShows(page, again2, "toggled-25", 3 * STEP);
+
+  // New key pair: the public key on the page is the one of the private key now in wg1.conf, which the page never shows.
+  await settingsNetwork(page, "WireGuard");
+  await page.locator('[data-gk-id="st-wg-key-name"] input').fill("wg1");
+  await clickId(page, "st-wg-key");
+  await networkShows(page, "Written to ~/.config/wireguard/wg1.conf. The public key, for the peer:");
+  const shownKey = (await page.locator('[data-gk-id="st-wg-pub-key"]').innerText()).trim();
+  const wg1 = (await homeText(page, "~/.config/wireguard/wg1.conf")) ?? "";
+  const priv = /^PrivateKey = (\S+)$/m.exec(wg1)?.[1] ?? "";
+  const pkcs8 = Buffer.concat([Buffer.from("302e020100300506032b656e04220420", "hex"), Buffer.from(priv, "base64")]);
+  const derived = (createPublicKey(createPrivateKey({ key: pkcs8, format: "der", type: "pkcs8" })).export({ format: "der", type: "spki" }) as Buffer).subarray(-32).toString("base64");
+  if (!priv || derived !== shownKey) throw new Error(`the page's public key ${shownKey} is not wg1.conf's private key's (${derived})`);
+  if ((await page.evaluate(() => document.body.innerText)).includes(priv)) throw new Error("the private key is on the screen");
+  // Import a .conf from ChromeOS's picker (a stand-in that gives one file): written to ~/.config/wireguard as it is.
+  const wg2 = (await homeText(page, CONF))!.replace("10.9.0.2/32", "10.9.0.3/32");
+  await page.evaluate((text) => {
+    Reflect.set(window, "showOpenFilePicker", async () => [{ getFile: async () => new File([text], "wg2.conf", { type: "text/plain" }) }]);
+  }, wg2);
+  await clickId(page, "st-wg-import");
+  await networkShows(page, "Imported ~/.config/wireguard/wg2.conf.");
+  await networkShows(page, "Down · ~/.config/wireguard/wg2.conf");
+  if ((await homeText(page, "~/.config/wireguard/wg2.conf")) !== wg2) throw new Error("wg2.conf is not the file picked");
+  shots.push(await shotAt(page, "st-wg-pub", "network-wireguard-key"));
+  await closeSettings(page);
+  if ((await spaceHere(page)) !== here2) throw new Error("This computer's terminal changed");
+  step(6, "Settings > Network: wg0's status and toggle (wg-quick down and up), a key pair for wg1.conf with only its public key shown, wg2.conf imported");
+
+  // 7. wg-quick down: the tunnel's address is out of reach again, and stays down after a reload.
   await typeIn(page, here2, `clear; wg-quick down wg0; ssh tester@${world.address} echo still-$((9*9)); echo status=$?\n`);
   await screenShows(page, here2, "[#] wg0 down");
   await screenShows(page, here2, "status=255");
@@ -126,12 +177,12 @@ try {
   const here3 = await spaceHere(page);
   await typeIn(page, here3, "clear; echo up:$(wg show interfaces).\n");
   await screenShows(page, here3, "up:.");
-  step(6, "wg-quick down: no route there, and not back after a reload");
+  step(7, "wg-quick down: no route there, and not back after a reload");
 
   // The machine's lines retry while the tunnel is down: refused by the relay, which reaches loopback only.
   const real = problems.filter((p) => !/Failed to load resource|WebSocket connection to .* failed/.test(p));
   if (real.length) throw new Error(`the page reported problems:\n${real.join("\n")}`);
-  log("wireguard: PASS");
+  log(`wireguard: PASS (screenshots: ${shots.join(", ")})`);
 } catch (e) {
   failed = true;
   console.error(e);

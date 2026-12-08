@@ -2,7 +2,7 @@
 // applies to herdr-app's defaults, on a copy, and makes only its change.
 
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { patchedDefaults, patches } from "../../scripts/herdr-app-defaults.mjs";
@@ -13,6 +13,7 @@ test("the patches apply to a copy and leave the submodule as it is", () => {
   expect(patches()).toEqual([
     "0002-search-key-name.patch", "0004-frames-search-key-name.patch", "0007-settings-ssh-config.patch", "0008-settings-own-updates.patch", "0009-frames-no-feedback-telemetry.patch",
     "0010-welcome-main-layout-only.patch", "0011-welcome-this-computer-terminal-only.patch", "0012-settings-backup.patch",
+    "0013-settings-network.patch",
   ]);
   const out = mkdtempSync(join(tmpdir(), "herdr-app-"));
   try {
@@ -34,8 +35,15 @@ test("the patches apply to a copy and leave the submodule as it is", () => {
     // The frames (0004 to 0011).
     const settings = read(dir, "frame/settings/main.js");
     // 16: Settings' Backup group, over the app's export and import.
-    expect(settings).toContain("exportBackup, importBackup } from \"herdr\"");
+    expect(settings).toContain("exportBackup, importBackup, ");
     expect(settings).toContain('this.group(t, "Backup"');
+    // 17: Settings > Network, only with network components, over the app's network (app/network.ts).
+    expect(settings).toContain("networkComponents, networkStatus, networkRun } from \"herdr\"");
+    expect(settings).toContain('{ id: "network", title: "Network", icon: "network" }');
+    expect(settings).toContain("if (!networkComponents().length) return SECTIONS;");
+    for (const g of ['"Tailscale"', '"WireGuard"', '"Xray"']) expect(settings).toContain(`this.group(t, ${g}`);
+    expect(read(dir, "frame/settings/network.svg")).toContain("lucide-globe");
+    expect(existsSync(join(UPSTREAM, "frame/settings/network.svg"))).toBe(false);
     const welcome = read(dir, "frame/welcome/main.js");
     const whatsnew = read(dir, "frame/whatsnew/main.js");
     // 13: Search in the palette and the welcome.

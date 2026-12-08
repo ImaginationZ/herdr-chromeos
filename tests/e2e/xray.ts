@@ -18,10 +18,11 @@
 import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import { root } from "../support.ts";
-import { addInTerminal, installIwa, loadAt, log, screenOf, screenShows, setHidden, skipWelcome, spaceHere, spaceOn, startRig, STEP, typeIn, watch } from "./harness.ts";
+import { addInTerminal, clickId, closeSettings, installIwa, loadAt, log, networkShows, screenOf, screenShows, setHidden, settingsNetwork, shotAt, skipWelcome, spaceHere, spaceOn, startRig, STEP, typeIn, watch } from "./harness.ts";
 
 const HOST = "xr";
 const RELEASE_MS = 1500;
+const shots: string[] = [];
 
 /** A port free on loopback now. */
 const freePort = (): Promise<number> =>
@@ -182,7 +183,44 @@ try {
   await screenShows(page, again, "reloaded-64", 3 * STEP);
   step(5, "reloaded: Xray back from ~/.config/xray/config.json, its proxy and the terminal through it too");
 
-  // 6. xray down: not running, the proxy's port closed; a reload keeps it down.
+  // 6. Settings > Network: Xray running from its file, each inbound with what ChromeOS's proxy setting takes,
+  //    its log, no user ID; Stop there is xray down (the proxy's port closed), Start is xray up; Import config.json.
+  await settingsNetwork(page, "Xray");
+  await networkShows(page, "Running from ~/.config/xray/config.json since");
+  await networkShows(page, `socks · 127.0.0.1:${socks} · ChromeOS's proxy: SOCKS host 127.0.0.1, port ${socks}`);
+  await networkShows(page, `http · 127.0.0.1:${http} · ChromeOS's proxy: HTTP proxy 127.0.0.1, port ${http}, the same proxy for all protocols`);
+  await networkShows(page, "Its last log lines, as xray log:");
+  const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(config)?.[0];
+  if (!uuid) throw new Error("the client config has no user ID to look for");
+  if ((await page.evaluate(() => document.body.innerText)).includes(uuid)) throw new Error("the config's user ID is on the screen");
+  shots.push(await shotAt(page, "st-xr-state", "network-xray"));
+  await clickId(page, "st-xr-stop");
+  await networkShows(page, "Not running. Start runs ~/.config/xray/config.json, as xray up.");
+  for (const end = Date.now() + STEP; !(await refused(socks)); await page.waitForTimeout(200)) {
+    if (Date.now() > end) throw new Error("the SOCKS port still takes connections after Stop");
+  }
+  await clickId(page, "st-xr-start");
+  await networkShows(page, `ChromeOS's proxy: SOCKS host 127.0.0.1, port ${socks}`);
+  const started = await throughProxy("socks5", socks, sshPort);
+  if (!started.startsWith("SSH-2.0-")) throw new Error(`through the proxy after Start: ${started}`);
+  // Import config.json from ChromeOS's picker (a stand-in that gives one file): checked, then a confirm, as one is there.
+  const picked = `${JSON.stringify(JSON.parse(config), null, 2)}\n`;
+  await page.evaluate((text) => {
+    Reflect.set(window, "showOpenFilePicker", async () => [{ getFile: async () => new File([text], "client.json", { type: "application/json" }) }]);
+  }, picked);
+  await clickId(page, "st-xr-import");
+  await networkShows(page, "Replace ~/.config/xray/config.json with the file you picked? Xray runs the one it started with until you stop and start it.");
+  await clickId(page, "st-xr-import-confirm");
+  await networkShows(page, "Imported ~/.config/xray/config.json.");
+  const written = await page.evaluate(() => (Reflect.get(window, "herdrHome") as { readTextFile(p: string): Promise<string | null> }).readTextFile("~/.config/xray/config.json"));
+  if (written !== picked) throw new Error("config.json is not the file picked");
+  await closeSettings(page);
+  const here5 = await spaceHere(page);
+  await typeIn(page, here5, "clear; xray status\n");
+  await screenShows(page, here5, "from ~/.config/xray/config.json.");
+  step(6, "Settings > Network: Xray's inbounds with ChromeOS's proxy setting, no user ID shown; Stop and Start are xray down and up; config.json imported after a confirm");
+
+  // 7. xray down: not running, the proxy's port closed; a reload keeps it down.
   const here3 = await spaceHere(page);
   await typeIn(page, here3, "clear; xray down; xray status\n");
   await screenShows(page, here3, "Xray is not running.");
@@ -193,10 +231,10 @@ try {
   const here4 = await spaceHere(page);
   await typeIn(page, here4, "xray status\n");
   await screenShows(page, here4, "Xray is not running.");
-  step(6, "xray down closes the proxy, and a reload keeps it down");
+  step(7, "xray down closes the proxy, and a reload keeps it down");
 
   if (problems.length) throw new Error(`the page reported problems:\n${problems.join("\n")}`);
-  log("xray: PASS");
+  log(`xray: PASS (screenshots: ${shots.join(", ")})`);
 } catch (e) {
   failed = true;
   console.error(e);

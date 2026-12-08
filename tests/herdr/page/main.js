@@ -16,6 +16,8 @@ const HOME = "/dist/herdr-app/defaults/";
 config.assets = HOME;
 import { FRAMES, MODS } from "../../../app/mods.ts";
 import { AppHome, homeReader, memoryHomeStore } from "../../../app/home.ts";
+import { networkIn } from "../../../app/network.ts";
+import { fakeNetwork } from "./fake-network.js";
 
 // ---- the core over a WebSocket -------------------------------------------------
 function socketLink(url) {
@@ -68,11 +70,16 @@ const connection = await HcConnection.open(await socketLink(`ws://${location.hos
 // The app's own home, in memory: ~/.ssh/config, which Settings edits, and a device key's line.
 const homeStore = memoryHomeStore({ "/home/herdr-chromeos/.ssh/config": "Host box\n  HostName box.example\n" });
 const appHome = new AppHome(homeStore, { line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE2eTestKeyOnly herdr-chromeos", fingerprint: "SHA256:test" });
+// ?network=1: Settings > Network over app/network.ts, with stand-ins for herdrSsh's components (fake-network.js).
+const net = new URLSearchParams(location.search).has("network") ? fakeNetwork() : null;
+const network = net ? networkIn({ home: appHome, modules: net.modules, pickFile: net.pickFile, open: net.open, now: net.now }) : null;
+const networkCounted = network && { ...network, status: () => (net.polls++, network.status()) };
 const app = herdr.startHerdr({
   connection,
   tickMs: 100,
   home: homeReader(appHome),
   homeWriter: appHome,
+  ...(networkCounted ? { network: networkCounted } : {}),
   mods: MODS,
   terminalRows: (t, from, count) => ws?.terminals.get(t)?.rows(from, count) ?? null,
   hooks: {
@@ -104,7 +111,7 @@ ws = new Workspace({
 ws.render();
 
 window.__e2e = {
-  herdr, app, ws, opened, homeStore,
+  herdr, app, ws, opened, homeStore, net,
   copies: () => [...ws.copies.entries()].map(([slot, c]) => [slot, c.name]),
   missing: () => [...missing],
   overlays: () => [...ws.overlays.keys()],

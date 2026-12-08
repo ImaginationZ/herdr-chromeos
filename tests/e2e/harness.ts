@@ -5,7 +5,7 @@
 // herdr-app's Add machine, and `hc machine add` typed in This computer's
 // terminal where Add machine says to (a host key, a refused device key).
 
-import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { connect as tcp } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -756,4 +756,44 @@ export async function screenShows(page: Page, address: string, text: string, tim
     if (Date.now() > end) throw new Error(`${text} did not show in ${address}`);
     await page.waitForTimeout(150);
   }
+}
+
+// Settings > Network (deviation 17): the page of the network components the build has.
+
+const networkText = (page: Page) => page.locator('[data-gk-id="st-body"]').innerText().catch(() => "");
+
+/** Opens Settings from the sidebar's gear, then its Network page, once it has read the state. */
+export async function settingsNetwork(page: Page, group: "Tailscale" | "WireGuard" | "Xray"): Promise<void> {
+  await page.locator('[data-gk-id="sheet-settings"]').click();
+  await page.locator('[data-gk-id="settings"]').waitFor({ timeout: STEP });
+  await page.locator('[data-gk-id="st-s-network"]').click();
+  await networkShows(page, group);
+}
+
+/** Waits until Settings > Network shows `text` (it reads the state again every 1.5 s). */
+export async function networkShows(page: Page, text: string, timeout = STEP): Promise<void> {
+  const end = Date.now() + timeout;
+  while (!(await networkText(page)).includes(text)) {
+    if (Date.now() > end) throw new Error(`Settings > Network did not show ${JSON.stringify(text)}:\n${(await networkText(page)).slice(-2000)}`);
+    await page.waitForTimeout(150);
+  }
+}
+
+/** Clicks an element of Settings by its id. */
+export const clickId = (page: Page, id: string) => page.locator(`[data-gk-id="${id}"]`).first().click();
+
+/** Closes Settings with Escape. */
+export async function closeSettings(page: Page): Promise<void> {
+  await page.keyboard.press("Escape");
+  await page.locator('[data-gk-id="settings"]').waitFor({ state: "detached", timeout: STEP });
+}
+
+/** A screenshot of the page with the element `id` scrolled into view: dist/e2e-shots/<name>.png. */
+export async function shotAt(page: Page, id: string, name: string): Promise<string> {
+  await page.locator(`[data-gk-id="${id}"]`).first().scrollIntoViewIfNeeded();
+  const dir = join(root, "dist/e2e-shots");
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, `${name}.png`);
+  await page.screenshot({ path });
+  return path;
 }

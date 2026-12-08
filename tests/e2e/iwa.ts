@@ -13,8 +13,9 @@
 // written to ~/.ssh/known_hosts, a Host written to ~/.ssh/config, the refused
 // key's line, then added), and a space with a shell on the machine; a
 // relaunch with no question; a second machine from the sidebar's Add
-// machine, each terminal on its own machine; Settings' machines, its
-// ~/.ssh/config editor and a live font size; herdr-app's Files and Changes
+// machine, each terminal on its own machine; Settings' sections (a Network
+// page only where the build has network components, a group for each),
+// its machines, its ~/.ssh/config editor and a live font size; herdr-app's Files and Changes
 // panels and New worktree on a git repository there; the app's home in
 // This computer's shell, its files written, moved and removed there, browsed
 // in Files, and herdr-app's readTextFile and exec there; both connections
@@ -200,6 +201,21 @@ try {
   // 3b. Settings > Machines (herdr-app's frame): both machines, and the app home's ~/.ssh/config edited (deviation 4).
   {
     const s = await settingsMachines(page);
+    // Deviation 17: a Network page only where the build has network components, a group for each one.
+    const built = JSON.parse(await readFile(join(root, "dist/iwa/app/build.json"), "utf8")) as { components: string[] };
+    const nav = (await page.locator('[data-gk-id="st-nav"]').innerText()).split("\n").filter(Boolean);
+    const wantNav = ["Settings", "Look", "Machines", ...(built.components.length ? ["Network"] : []), "Alerts", "Updates"];
+    if (JSON.stringify(nav) !== JSON.stringify(wantNav)) problems.push(`Settings' sections with components [${built.components}]: ${nav.join(", ")}, not ${wantNav.join(", ")}`);
+    if (built.components.length) {
+      await page.locator('[data-gk-id="st-s-network"]').click();
+      const groups = { tailscale: "This device:", wireguard: "Import a .conf", xray: "Import config.json" } as Record<string, string>;
+      for (const [id, text] of Object.entries(groups)) {
+        const has = await page.locator('[data-gk-id="st-body"]').getByText(text, { exact: false }).first().waitFor({ timeout: built.components.includes(id) ? STEP : 1000 }).then(() => true, () => false);
+        if (has !== built.components.includes(id)) problems.push(`Settings > Network ${has ? "has" : "lacks"} the ${id} group with components [${built.components}]`);
+      }
+      await page.locator('[data-gk-id="st-s-machines"]').click();
+      await page.locator('[data-gk-id="st-ssh-edit"]').waitFor({ timeout: STEP });
+    }
     for (const m of [m1, m2]) await page.locator(`[data-gk-id="st-m-rename-${m}"]`).waitFor({ timeout: STEP }).catch(() => problems.push(`Settings does not list ${m}`));
     if (!(await s.innerText()).includes("2 Hosts. Add machine lists them.")) problems.push("Settings does not count the two Hosts of ~/.ssh/config");
     if (!(await s.innerText()).includes("This computer")) problems.push("Settings does not list This computer");
@@ -224,7 +240,7 @@ try {
     await page.locator('[data-gk-id="st-font_size-minus"]').click();
     await closeSettings(page);
     await echoOn(page, m1, rig.sshd);
-    step("Settings: both machines listed, ~/.ssh/config edited and saved in the app's home, the font size live in the terminal");
+    step(`Settings: a Network page for components [${built.components}] (none: no page), both machines listed, ~/.ssh/config edited and saved in the app's home, the font size live in the terminal`);
   }
 
   // 3c. herdr-app's panels and worktree dialog on m1: a git repository with changes there, the shell cd'd into it.

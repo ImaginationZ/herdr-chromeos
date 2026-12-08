@@ -1,0 +1,347 @@
+Deviation 17 (docs/herdr-parity.md, proposed): Settings > Network.
+
+A build with network components (scripts/variants.mjs) gains a Network
+page after Machines, a group for each component it has: Tailscale (the
+device's state, name, addresses and peers; Up, with an optional auth key
+and login server and the login link to open; Down; Log out after a
+confirm), WireGuard (the tunnels in ~/.config/wireguard, each with a
+toggle and a short status; Import a .conf; New key pair, the public key
+shown with Copy) and Xray (running or not, its config, its inbounds and
+what ChromeOS's proxy setting takes; Start and Stop; the last log lines;
+Import config.json, with a confirm before it replaces one). The page
+reads the state every 1.5 s while it shows (`networkStatus`) and acts with
+`networkRun`, over the same device, tunnels and Xray as This computer's
+shell (app/network.ts). A build with none has no Network page. The icon is
+lucide's globe, as the other sections' icons are lucide's.
+
+--- a/defaults/frame/settings/main.js
++++ b/defaults/frame/settings/main.js
+@@ -2,7 +2,7 @@
+ 
+ import { View, div, svg, image } from "gpui-kit";
+ import { v_flex, h_flex, Scrollbar, InputState, Input, Popup, TextareaState, Textarea } from "gpui-base";
+-import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, unavailableLayoutOptions, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window, home, exportBackup, importBackup } from "herdr";
++import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, unavailableLayoutOptions, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window, home, exportBackup, importBackup, networkComponents, networkStatus, networkRun } from "herdr";
+ 
+ const I = (name) => `frame/settings/${name}.svg`;
+ 
+@@ -14,6 +14,13 @@
+   { id: "updates", title: "Updates", icon: "refresh" },
+ ];
+ 
++// Network, after Machines, for the network components the build has; none: no page.
++const sections = () => {
++  if (!networkComponents().length) return SECTIONS;
++  const at = SECTIONS.findIndex((s) => s.id === "machines") + 1;
++  return [...SECTIONS.slice(0, at), { id: "network", title: "Network", icon: "network" }, ...SECTIONS.slice(at)];
++};
++
+ const LOOKS = { main: "Herdr", terminals: "Terminals", win98: "Herdr 98" };
+ const APPEARANCES = [
+   [null, "System"],
+@@ -28,7 +35,7 @@
+ export default class Settings extends View {
+   init(_props, cx) {
+     const asked = props()?.section;
+-    this.section = SECTIONS.some((s) => s.id === asked) ? asked : "look";
++    this.section = sections().some((s) => s.id === asked) ? asked : "look";
+     this.picking = null; // "font" | "ui_font" | "wsl" while its list is open
+     this.filter = "";
+     this.fontInput = InputState.new({ placeholder: "Type to search fonts" });
+@@ -55,6 +62,11 @@
+     this.machineEdit = null;
+     this.machineNotice = null;
+     this.backup = { busy: null, confirming: false, message: null, error: null };
++    this.net = { status: null, loading: false, busy: {}, errors: {}, confirm: null, notice: {}, key: null, copied: false };
++    this.tsKey = InputState.new({ placeholder: "Auth key (optional): tskey-auth-\u2026" });
++    this.tsKey.set_masked(true);
++    this.tsServer = InputState.new({ placeholder: "Login server (optional): https://\u2026" });
++    this.wgName = InputState.new({ placeholder: "wg0" });
+     this.wslDistros = [];
+     this.wslListError = null;
+     this.ssh = { raw: null, editing: false, saving: false, error: null, saved: false };
+@@ -64,6 +76,7 @@
+     cx.spawn(async (cx) => {
+       await this.load();
+       if (this.section === "machines") await this.loadMachines();
++      if (this.section === "network") await this.loadNetwork();
+       cx.notify();
+     });
+     // After "Check now": follow the look (the answer comes from the app), then
+@@ -74,6 +87,14 @@
+       else if (Date.now() - this.asked >= 3000) this.asked = null;
+       cx.notify();
+     });
++    // The Network page follows changes made in the terminal while it shows; the timer ends with the dialog.
++    cx.timer.every(1500, (cx) => {
++      if (this.section !== "network") return;
++      cx.spawn(async (cx) => {
++        await this.loadNetwork();
++        cx.notify();
++      });
++    });
+     cx.timer.every(3000, (cx) => {
+       if (this.section !== "machines") return;
+       cx.spawn(async (cx) => {
+@@ -1077,6 +1098,216 @@
+       .child(this.backupGroup(t));
+   }
+ 
++  // Network --------------------------------------------------------------
++
++  // Each network component's state as the app reads it, the same as its shell command's.
++  async loadNetwork() {
++    const n = this.net;
++    if (n.loading) return;
++    n.loading = true;
++    try {
++      n.status = await networkStatus();
++    } catch (e) {
++      n.status = { error: String(e?.message ?? e) };
++    } finally {
++      n.loading = false;
++    }
++  }
++
++  // Runs one action, then reads the state again; its error shows in its group.
++  netRun(cx, key, component, action, args, after) {
++    const n = this.net;
++    if (n.busy[key]) return;
++    n.busy[key] = true;
++    n.errors[component] = null;
++    n.notice[component] = null;
++    cx.notify();
++    cx.spawn(async (cx) => {
++      try {
++        const r = await networkRun(component, action, args ?? {});
++        after?.(r);
++        await this.loadNetwork();
++      } catch (e) {
++        n.errors[component] = String(e?.message ?? e);
++      } finally {
++        delete n.busy[key];
++        cx.notify();
++      }
++    });
++  }
++
++  netNote(t, id, text, color) {
++    return div().id(id).px(16).py(10).text_size(12.5).line_height("17px").text_color(color ?? t.muted).child(text);
++  }
++
++  netConfirm(t, id, text, yes, onYes, onNo) {
++    return v_flex().w_full().px(16).py(12).gap(8)
++      .child(div().text_size(12.5).line_height("17px").text_color(t.foreground).child(text))
++      .child(h_flex().gap(6)
++        .child(this.button(t, `${id}-cancel`, "Cancel", onNo))
++        .child(this.button(t, `${id}-confirm`, yes, onYes)));
++  }
++
++  netInput(t, id, state) {
++    return Input.new(state).id(id).w_full().min_w(0).h(32).px(10).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(13).text_color(t.foreground);
++  }
++
++  tailscaleGroup(t, s) {
++    const n = this.net;
++    const words = { Running: "Running", Stopped: "Stopped", NeedsLogin: "Logged out", NoState: "Logged out", NeedsMachineAuth: "Waiting for the tailnet's admin to approve it", Starting: "Starting" };
++    const running = s.state === "Running";
++    const others = `${s.peers} other ${s.peers === 1 ? "device" : "devices"}, ${s.online} online`;
++    const about = running
++      ? [s.name, (s.ips ?? []).join(", "), others].filter(Boolean).join(" · ")
++      : s.state === "Stopped" ? "Kept, not in the tailnet: Up joins again without a login." : "Not in a tailnet yet.";
++    const rows = [
++      this.row(t, `This device: ${words[s.state] ?? s.state}`, about, div().w(7).h(7).rounded(4).bg(running ? t.ansi2 : t.dim)).id("st-ts-state"),
++    ];
++    if (s.busy) {
++      const link = s.loginURL
++        ? div().id("st-ts-login").text_size(12.5).line_height("17px").text_color(t.accent).cursor_pointer().hover((st) => st.opacity(0.8))
++          .on_click((_e, cx) => this.netRun(cx, "ts-open", "tailscale", "open"))
++          .child(s.loginURL)
++        : null;
++      rows.push(v_flex().w_full().px(16).py(12).gap(8)
++        .child(h_flex().gap(12).items_center().flex_wrap()
++          .child(v_flex().flex_grow(1).flex_basis(130).min_w(0).gap(3)
++            .child(div().text_size(13.5).text_color(t.foreground).child("Joining…"))
++            .child(div().text_size(12).line_height("17px").text_color(t.muted).child(s.loginURL ? "To authenticate, open the link: it opens in your browser." : "Waiting for the coordination server.")))
++          .child(this.button(t, "st-ts-cancel", "Cancel", (_e, cx) => this.netRun(cx, "ts-cancel", "tailscale", "cancel"))))
++        .when(Boolean(link), (el) => el.child(link)));
++    } else if (running) {
++      rows.push(this.row(t, "Down", "Leave the tailnet for now; the device is kept, as tailscale down.",
++        this.button(t, "st-ts-down", n.busy["ts-down"] ? "Going down…" : "Down", (_e, cx) => this.netRun(cx, "ts-down", "tailscale", "down"))));
++    } else if (s.state === "Stopped") {
++      rows.push(this.row(t, "Up", "Join the tailnet again, as tailscale up.",
++        this.button(t, "st-ts-up", "Up", (_e, cx) => this.netRun(cx, "ts-up", "tailscale", "up"))));
++    } else {
++      rows.push(v_flex().w_full().px(16).py(12).gap(8)
++        .child(div().text_size(13.5).text_color(t.foreground).child("Up"))
++        .child(div().text_size(12).line_height("17px").text_color(t.muted).child("Join a tailnet, as tailscale up: a login link to open, or an auth key. A login server for a tailnet that is not Tailscale's own."))
++        .child(this.netInput(t, "st-ts-key", this.tsKey))
++        .child(this.netInput(t, "st-ts-server", this.tsServer))
++        .child(h_flex().child(this.button(t, "st-ts-up", "Up", (_e, cx) => {
++          const authKey = this.tsKey.value().trim();
++          const loginServer = this.tsServer.value().trim();
++          this.tsKey.set_value("");
++          this.netRun(cx, "ts-up", "tailscale", "up", { authKey, loginServer });
++        }))));
++    }
++    if (s.state !== "NoState" && !s.busy) {
++      rows.push(n.confirm === "ts-logout"
++        ? this.netConfirm(t, "st-ts-logout", "Log out? This device leaves the tailnet and is forgotten: Up again needs a login or an auth key.", "Log out",
++          (_e, cx) => { n.confirm = null; this.netRun(cx, "ts-logout", "tailscale", "logout"); },
++          (_e, cx) => { n.confirm = null; cx.notify(); })
++        : this.row(t, "Log out", "Leave the tailnet and forget this device, as tailscale logout.",
++          this.button(t, "st-ts-logout", n.busy["ts-logout"] ? "Logging out…" : "Log out…", (_e, cx) => { n.confirm = "ts-logout"; cx.notify(); })));
++    }
++    const error = n.errors.tailscale ?? s.error;
++    if (error) rows.push(this.netNote(t, "st-ts-error", error, t.blocked));
++    return this.group(t, "Tailscale", rows, "The app's own device in a tailnet: ssh and Add machine reach the tailnet's machines by address or MagicDNS name. The same device as tailscale in This computer's terminal.");
++  }
++
++  wireguardGroup(t, s) {
++    const n = this.net;
++    const rows = (s.tunnels ?? []).map((tn) => {
++      const peers = tn.peers.map((p) => [p.endpoint && `peer ${p.endpoint}`, p.allowedIPs.length ? `AllowedIPs ${p.allowedIPs.join(", ")}` : "", p.handshake ? `latest handshake ${p.handshake}` : "no handshake yet"].filter(Boolean).join(" · "));
++      const about = tn.up ? [tn.addresses.join(", "), ...peers].filter(Boolean).join(" · ") : `Down · ${tn.file}`;
++      const key = `wg-${tn.name}`;
++      return this.row(t, tn.name, n.busy[key] ? (tn.up ? "Going down…" : "Coming up…") : about,
++        this.toggle(t, `st-wg-toggle-${tn.name}`, tn.up, (_e, cx) => this.netRun(cx, key, "wireguard", tn.up ? "down" : "up", { name: tn.name }, (r) => {
++          if (r?.warnings?.length) n.notice.wireguard = r.warnings.map((w) => `Warning: ${w}`).join("\n");
++        }))).id(`st-wg-${tn.name}`);
++    });
++    if (!rows.length) rows.push(this.row(t, "No tunnels yet", `Import a wg-quick file, or make a key pair for a new one in ${s.folder}.`, div()));
++    const imp = n.confirm?.kind === "wireguard-import"
++      ? this.netConfirm(t, "st-wg-import", `${n.confirm.file} is there: replace it with the file you picked?`, "Replace",
++        (_e, cx) => { n.confirm = null; this.netRun(cx, "wg-import", "wireguard", "import-confirm", {}, (r) => (n.notice.wireguard = `Imported ${r.file}.`)); },
++        (_e, cx) => { n.confirm = null; this.netRun(cx, "wg-import", "wireguard", "import-cancel"); })
++      : this.row(t, "Import a .conf", `A wg-quick file you pick, written to ${s.folder}/NAME.conf. Its keys stay in the file.`,
++        this.button(t, "st-wg-import", n.busy["wg-import"] ? "Importing…" : "Import…", (_e, cx) => this.netRun(cx, "wg-import", "wireguard", "import", {}, (r) => {
++          if (r?.replaces) n.confirm = { kind: "wireguard-import", file: r.file };
++          else if (r?.written) n.notice.wireguard = `Imported ${r.file}.`;
++        })));
++    rows.push(imp);
++    const keyName = () => this.wgName.value().trim() || "wg0";
++    const makeKey = (cx, replace) => this.netRun(cx, "wg-key", "wireguard", "new-key", { name: keyName(), replace }, (r) => {
++      if (r.exists && !r.publicKey) n.confirm = { kind: "wireguard-key", name: r.name, file: r.file };
++      else {
++        n.key = { name: r.name, file: r.file, publicKey: r.publicKey, created: !r.exists };
++        n.copied = false;
++      }
++    });
++    rows.push(n.confirm?.kind === "wireguard-key"
++      ? this.netConfirm(t, "st-wg-key", `${n.confirm.file} has a private key: replace it? Its peers then need the new public key.`, "Replace the key",
++        (_e, cx) => { n.confirm = null; makeKey(cx, true); },
++        (_e, cx) => { n.confirm = null; cx.notify(); })
++      : v_flex().w_full().px(16).py(12).gap(8)
++        .child(div().text_size(13.5).text_color(t.foreground).child("New key pair"))
++        .child(div().text_size(12).line_height("17px").text_color(t.muted).child("As wg genkey: the private key goes into the tunnel's file (a new one, or the one you name), and only the public key shows here."))
++        .child(h_flex().gap(6).items_center()
++          .child(div().flex_1().min_w(0).child(this.netInput(t, "st-wg-key-name", this.wgName)))
++          .child(this.button(t, "st-wg-key", n.busy["wg-key"] ? "Making…" : "Make a key pair", (_e, cx) => makeKey(cx, false)))));
++    if (n.key) rows.push(v_flex().id("st-wg-pub").w_full().px(16).py(12).gap(6)
++      .child(div().text_size(12).line_height("17px").text_color(t.muted).child(`${n.key.created ? "Written to" : "Its private key is now in"} ${n.key.file}. The public key, for the peer:`))
++      .child(h_flex().gap(8).items_center()
++        .child(div().id("st-wg-pub-key").flex_1().min_w(0).font_family(DEFAULT_FONT).text_size(12).text_color(t.foreground).child(n.key.publicKey))
++        .child(this.button(t, "st-wg-copy", n.copied ? "Copied" : "Copy", (_e, cx) => {
++          cx.write_to_clipboard(n.key.publicKey);
++          n.copied = true;
++          cx.notify();
++        }))));
++    if (n.notice.wireguard) rows.push(this.netNote(t, "st-wg-notice", n.notice.wireguard, t.ansi2));
++    const error = n.errors.wireguard ?? s.error;
++    if (error) rows.push(this.netNote(t, "st-wg-error", error, t.blocked));
++    return this.group(t, "WireGuard", rows, "Tunnels from ~/.config/wireguard, as wg-quick brings them up: ssh and Add machine reach a peer's AllowedIPs through it. A tunnel up comes back when the app starts. The same tunnels as wg-quick and wg in This computer's terminal.");
++  }
++
++  xrayGroup(t, s) {
++    const n = this.net;
++    const at = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
++    const about = s.running
++      ? `Running from ${s.config} since ${at(s.since)}.`
++      : s.exists ? `Not running. Start runs ${s.config}, as xray up.` : `No config yet: import one to ${s.config}.`;
++    const control = s.running
++      ? this.button(t, "st-xr-stop", n.busy["xr"] ? "Stopping…" : "Stop", (_e, cx) => this.netRun(cx, "xr", "xray", "down"))
++      : s.exists ? this.button(t, "st-xr-start", n.busy["xr"] ? "Starting…" : "Start", (_e, cx) => this.netRun(cx, "xr", "xray", "up")) : div();
++    const rows = [this.row(t, "Xray", about, control).id("st-xr-state")];
++    for (const [i, inb] of (s.running ? s.inbounds : []).entries()) {
++      const chromeos = inb.chromeos ? `ChromeOS's proxy: ${inb.chromeos}` : inb.listener && inb.listener !== "listening" ? `Not for ChromeOS: ${inb.listener}` : "In the app only";
++      rows.push(this.row(t, inb.tag || inb.protocol, `${inb.protocol} · ${inb.address} · ${chromeos}`, div()).id(`st-xr-in-${i}`));
++    }
++    for (const w of s.running ? s.warnings : []) rows.push(this.netNote(t, "st-xr-warning", `Warning: ${w}`));
++    if (s.log?.length) rows.push(v_flex().w_full().px(16).py(12).gap(6)
++      .child(div().text_size(12).text_color(t.muted).child("Its last log lines, as xray log:"))
++      .child(v_flex().id("st-xr-log").w_full().min_w(0).p(10).rounded(8).border_1().border_color(t.border).bg(t.background)
++        .children(s.log.map((l) => div().font_family(DEFAULT_FONT).text_size(12).line_height("17px").text_color(t.muted).child(l || " ")))));
++    rows.push(n.confirm?.kind === "xray-import"
++      ? this.netConfirm(t, "st-xr-import", `Replace ${n.confirm.file} with the file you picked?${s.running ? " Xray runs the one it started with until you stop and start it." : ""}`, "Replace",
++        (_e, cx) => { n.confirm = null; this.netRun(cx, "xr-import", "xray", "import-confirm", {}, (r) => (n.notice.xray = `Imported ${r.file}.`)); },
++        (_e, cx) => { n.confirm = null; this.netRun(cx, "xr-import", "xray", "import-cancel"); })
++      : this.row(t, "Import config.json", "An Xray config you pick, checked as xray test, written to ~/.config/xray/config.json. Its keys stay in the file.",
++        this.button(t, "st-xr-import", n.busy["xr-import"] ? "Importing…" : "Import…", (_e, cx) => this.netRun(cx, "xr-import", "xray", "import", {}, (r) => {
++          if (r?.replaces) n.confirm = { kind: "xray-import", file: r.file };
++          else if (r?.written) n.notice.xray = `Imported ${r.file}.`;
++        }))));
++    if (n.notice.xray) rows.push(this.netNote(t, "st-xr-notice", n.notice.xray, t.ansi2));
++    const error = n.errors.xray ?? s.error;
++    if (error) rows.push(this.netNote(t, "st-xr-error", error, t.blocked));
++    return this.group(t, "Xray", rows, "It starts again with the app until you stop it, as xray up. ChromeOS's proxy works only while this window is open: set it in ChromeOS's network settings, under Proxy. The same Xray as xray in This computer's terminal.");
++  }
++
++  network(t) {
++    const s = this.net.status;
++    if (!s) return div().text_size(12).text_color(t.muted).child("Reading the network…");
++    const page = v_flex().w_full().gap(26);
++    if (s.error) page.child(div().text_size(12).text_color(t.blocked).child(s.error));
++    if (s.tailscale) page.child(this.tailscaleGroup(t, s.tailscale));
++    if (s.wireguard) page.child(this.wireguardGroup(t, s.wireguard));
++    if (s.xray) page.child(this.xrayGroup(t, s.xray));
++    return page;
++  }
++
+   // Alerts ---------------------------------------------------------------
+ 
+   alerts(t) {
+@@ -1227,7 +1458,7 @@
+       .gap(2)
+       .child(div().px(10).pt(6).pb(12).text_size(16).font_semibold().text_color(t.foreground).child("Settings"))
+       .children(
+-        SECTIONS.map((s) => {
++        sections().map((s) => {
+           const on = s.id === this.section;
+           return h_flex()
+             .id(`st-s-${s.id}`)
+@@ -1245,6 +1476,7 @@
+               this.machineEdit = null;
+               this.handle.focus();
+               if (s.id === "machines") cx.spawn(async (cx) => { await this.loadMachines(); cx.notify(); });
++              if (s.id === "network") cx.spawn(async (cx) => { await this.loadNetwork(); cx.notify(); });
+               cx.notify();
+             })
+             .child(svg(I(s.icon)).size(15).text_color(on ? t.accent : t.dim))
+@@ -1319,6 +1551,8 @@
+                         ? this.keyboard(t)
+                       : this.section === "machines"
+                         ? this.machines(t)
++                      : this.section === "network"
++                        ? this.network(t)
+                       : this.section === "alerts"
+                         ? this.alerts(t)
+                         : this.section === "privacy"
+--- /dev/null
++++ b/defaults/frame/settings/network.svg
+@@ -0,0 +1,16 @@
++<svg
++  class="lucide lucide-globe"
++  xmlns="http://www.w3.org/2000/svg"
++  width="24"
++  height="24"
++  viewBox="0 0 24 24"
++  fill="none"
++  stroke="currentColor"
++  stroke-width="2"
++  stroke-linecap="round"
++  stroke-linejoin="round"
++>
++  <circle cx="12" cy="12" r="10" />
++  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
++  <path d="M2 12h20" />
++</svg>
