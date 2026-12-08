@@ -84,7 +84,17 @@ try {
     if (setting("vcs.modified") !== "false") problems.push(`${name}: `+`built from a tree with uncommitted changes (vcs.modified=${setting("vcs.modified")})`);
     const sums = new Set(git("show", `${tag}:go/go.sum`).split("\n").filter((l) => !l.includes("/go.mod ")));
     const mods = [...info.matchAll(/^\tdep\t(\S+)\t(\S+)\t(h1:\S+)$/gm)];
-    if (/^\t=>/m.test(info)) problems.push(`${name}: `+"the binary's build info shows a replaced module");
+    // One replace is the project's: Xray-core, from upstream's module plus patches/xray-core (scripts/xray-core.mjs),
+    // which the rebuild below makes again from the tag's patches and the module's hash it pins.
+    const replaced = [...info.matchAll(/^\tdep\t(\S+)\t(\S+)\n\t=>\t(.*)$/gm)];
+    for (const [, path, version, to] of replaced) {
+      if (path === "github.com/xtls/xray-core" && /^\.\.\/third_party\/xray-core\t\(devel\)\t?$/.test(to)) {
+        console.log(`repro-check: ${name}: ${path} ${version}, patched (patches/xray-core), as the tag builds it`);
+        continue;
+      }
+      problems.push(`${name}: the binary's build info shows ${path} replaced with ${to}`);
+    }
+    if ((info.match(/^\t=>/gm) ?? []).length !== replaced.length) problems.push(`${name}: `+"the binary's build info shows a replaced module");
     for (const [, path, version, sum] of mods) if (!sums.has(`${path} ${version} ${sum}`)) problems.push(`${name}: ${path} ${version}: hash ${sum} is not the one in ${tag}'s go.sum`);
     const ts = mods.find((m) => m[1] === "tailscale.com");
     console.log(`repro-check: ${name} (${build.variant ?? "one variant"}, components ${build.components ? build.components.join(", ") || "none" : "as built then"}): herdr-ssh.wasm ${released.length} bytes, ${goVersion}, ${mods.length} modules${ts ? `, tailscale.com ${ts[2]}` : ""}, built from ${(setting("vcs.revision") ?? "an unknown commit").slice(0, 12)}`);

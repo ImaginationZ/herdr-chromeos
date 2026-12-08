@@ -19,7 +19,10 @@
 // herdrSsh.shell runs This computer's shell for one terminal (shell.go), and
 // herdrSsh.exec one command in it with no terminal (exec.go);
 // herdrSsh.tailnet is the app's own tailnet device (tailnet.go), in builds
-// with Tailscale; undefined in others (tailnet_none.go).
+// with Tailscale; undefined in others (tailnet_none.go). herdrSsh.xray is
+// the app's Xray (xray.go), in builds with Xray; undefined in others
+// (xray_none.go). herdrSsh.proxy dials through a loopback proxy, as a
+// ProxyCommand of nc -x would (proxy.go).
 package main
 
 import (
@@ -40,6 +43,8 @@ func main() {
 		"shell":   js.FuncOf(startShell),
 		"exec":    js.FuncOf(runExec),
 		"tailnet": tailnetObject(),
+		"xray":    xrayObject(),
+		"proxy":   js.FuncOf(proxyDial),
 		"version": "1",
 
 		// The app's WireGuard tunnels (wireguard.go), in builds with WireGuard; undefined in others.

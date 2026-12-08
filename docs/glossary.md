@@ -27,6 +27,12 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
 - **Export** and **import**: Settings' Backup group (`app/backup.ts`):
   the home, the machines and the layouts as plain files in a folder picked
   in ChromeOS's picker, and back. Avoid *sync*: nothing is kept in step.
+- **Inbound** and **outbound**: Xray's own words. An inbound is a proxy the
+  app's Xray listens as on `127.0.0.1` (SOCKS, HTTP); an outbound is how it
+  reaches its server ([xray.md](xray.md)). **ChromeOS's proxy** is
+  ChromeOS's manual proxy setting naming an inbound's port. Say
+  *ChromeOS's proxy*, not *system proxy*: the app's shell and its home are
+  a system of their own, so *system* alone is unclear.
 - **In-app core**: the part of hc (herdr-core) that the app runs itself: it
   adds machines, holds an SSH connection to each and routes calls by
   `machine/…`, and runs This computer's terminals, each in the app's shell
@@ -34,7 +40,8 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
   that adds other machines.
 - **Network component**: a network tool built into `herdr-ssh.wasm` under
   its own Go build tag, with its shell command and its dial path:
-  Tailscale and WireGuard now, Xray later (`scripts/variants.mjs`,
+  Tailscale, WireGuard and Xray (Xray in the owner's variant and custom builds
+  only; `scripts/variants.mjs`,
   `components`; `--with=` in the build scripts). A build without it has
   none of its code. Say *network component* in prose: *component* alone
   also means GPUI's UI components and WASI's component model here (the

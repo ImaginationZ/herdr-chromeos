@@ -474,12 +474,18 @@ the in-app core is unchanged. In order:
    the owner's choice. Left: the owner's try on the Dragonfly against the
    real tailnet; later, direct paths over Direct Sockets UDP, in the IWA
    only.
-2. **Xray** (on *To do*, not the next step; the owner, 2026-12-07), client outbound only: first a build check of the packages
-   needed for VLESS over TLS to `js/wasm` (size, what fails), else a
-   VLESS client of our own on Go's TLS libraries. Over TCP by Direct
-   Sockets in the IWA (REALITY and uTLS there only); over WebSocket also in
-   the plain web app. Of the three, the one ChromeOS has no route for
-   without Android.
+2. **Xray**: done on the branch `xray` 2026-12-07, not yet merged or
+   released (docs/milestones.md, *After M5: Xray*; docs/xray.md). The
+   owner's decisions, 2026-12-07: upstream Xray-core v26.11.9 with the
+   smallest `js/wasm` patches (two), Go 1.27.4; in the owner's variant and
+   custom builds only. This computer's `xray up` runs an Xray JSON config
+   from the app's home (`~/.config/xray/config.json`, so its user ID is a
+   file of the home, as on a laptop, and an export carries it); its
+   outbound TCP goes by Direct Sockets. Its inbounds are proxies on
+   `127.0.0.1` for the app's SSH (`ProxyCommand nc -X 5 -x
+   127.0.0.1:PORT %h %p`) and, while the window is open, for ChromeOS's
+   proxy setting. TCP only. Of the three, the one ChromeOS has no route
+   for without Android.
 3. **WireGuard**: done on the branch `wireguard` 2026-12-07, not yet
    released (docs/milestones.md, *After M5: WireGuard*). `wireguard-go`
    at its latest commit with its `tun/netstack` (`go/wgquick`), over
@@ -528,9 +534,11 @@ As of 2026-12-07, after 0.7.1; in no fixed order unless marked.
   (export, a fresh install, import); an update arriving by itself; `tailscale
   up` against the real tailnet; export and import with ChromeOS's real
   picker; the signing keys backed up.
-- **Xray** (*After M5: networks*, 2): not started; put on this list by the
-  owner, 2026-12-07, not the next step. Only in the owner's variant and
-  custom builds.
+- **Xray** (*After M5: networks*, 2), done on the branch `xray`: the
+  owner to agree the changed `ProxyCommand` deviation (docs/herdr-parity.md,
+  *Xray*), merge, and try it on the Dragonfly with a real server and
+  ChromeOS's proxy setting. Later, perhaps: UDP over Direct Sockets, geo
+  files.
 - **WireGuard** (*After M5: networks*, 3): built on the branch `wireguard`,
   2026-12-07, not yet merged or released. Left: the owner's agreement on
   the deviations proposed in docs/herdr-parity.md, *WireGuard*, and a try

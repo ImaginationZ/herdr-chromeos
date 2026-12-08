@@ -5,11 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
+	"github.com/ImaginationZ/herdr-chromeos/go/proxydial"
 	"github.com/ImaginationZ/herdr-chromeos/go/sshlink"
 	"golang.org/x/crypto/ssh"
 )
@@ -64,6 +67,25 @@ func watched(k ssh.Signer, did *atomic.Bool) ssh.Signer {
 	return signed{k, did}
 }
 
+// dial connects as the Host says: directly, or through its ProxyCommand's
+// proxy on the app's loopback (go/proxydial), where the app's Xray listens.
+func (s *Shell) dial(ctx context.Context, to Resolved) (net.Conn, error) {
+	if to.Proxy == nil {
+		conn, err := s.host.Dial(to.Host, to.Port)
+		if err != nil {
+			return nil, fmt.Errorf("ssh: connect to host %s port %d: %v", to.Host, to.Port, err)
+		}
+		return conn, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	conn, err := proxydial.Dial(ctx, *to.Proxy, to.Host, to.Port)
+	if err != nil {
+		return nil, fmt.Errorf("ssh: connect to host %s port %d through ProxyCommand's %v", to.Host, to.Port, err)
+	}
+	return conn, nil
+}
+
 // errVerification is ssh's "Host key verification failed.", already printed.
 var errVerification = errors.New("Host key verification failed.")
 
@@ -87,9 +109,9 @@ func (s *Shell) login(ctx context.Context, target string, user string, port int)
 		to.Port = port
 	}
 	out := crlf{s.tty}
-	conn, err := s.host.Dial(to.Host, to.Port)
+	conn, err := s.dial(ctx, to)
 	if err != nil {
-		return nil, fmt.Errorf("ssh: connect to host %s port %d: %v", to.Host, to.Port, err)
+		return nil, err
 	}
 	name := knownHostsName(to.Host, to.Port)
 	typed := false

@@ -106,6 +106,9 @@ minutes; shown again, its screen comes back as after a reconnect.
   no keepalive or handshake goes out while hidden; the next connection
   through a tunnel opens its socket again, and its first packet does the
   handshake.
+  The app's Xray never lets go: its ports are ChromeOS's proxy, which must
+  keep working while the window is hidden (docs/xray.md); its idle cost
+  is not measured yet.
 - **What is left while released** is the window's own timers (the mods'
   polls, such as `sheet-side`'s 250 ms check, which skips work while the
   window is hidden, and its 15 s machine list), all of which a real hidden

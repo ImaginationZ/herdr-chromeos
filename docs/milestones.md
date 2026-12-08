@@ -658,3 +658,49 @@ Not run: Direct Sockets' `UDPSocket` itself (only an installed IWA has
 it; every UDP datagram here went through the test build's relay), and any
 real WireGuard server. For the owner: agree to or change the proposed
 deviations; on the Dragonfly, `wg-quick up` against a real server.
+## After M5: Xray
+
+Done on the branch `xray`, 2026-12-07, not yet merged or released (the
+owner, 2026-12-07: upstream Xray-core v26.11.9, Go 1.27.4, the smallest
+`js/wasm` patches; in the owner's variant and custom builds only, not
+advertised). The network component `xray` (Go tag `herdr_xray`) is
+Xray-core at commit 676eaf66f8f0 with two patches
+(`patches/xray-core/`: no file locks on `js`, the Unix socket path length
+as a constant), applied by `scripts/xray-core.mjs` to a git-ignored copy at
+`third_party/xray-core` that `go/go.mod` replaces the module with. This
+computer's shell has `xray up|down|status|log|test|run|version`; `xray up`
+runs `~/.config/xray/config.json` and keeps its path in IndexedDB (`keys`,
+key `xray`), so it starts again with the app. Xray's outbound TCP goes by
+Direct Sockets (`internet.UseAlternativeSystemDialer`); its inbounds listen
+on `127.0.0.1` only, in Go's in-process network for the app's SSH
+(`ProxyCommand nc -X 5 -x 127.0.0.1:PORT %h %p`, `go/proxydial`) and on a
+`TCPServerSocket` per port for ChromeOS's proxy setting, while the window
+is open. The hidden window's release keeps Xray. docs/xray.md has the
+commands, the ChromeOS setting and what is left out (UDP, geo files, files
+by path).
+
+The `ProxyCommand` deviation changes, proposed for the owner to agree
+(docs/herdr-parity.md, *Xray*): the `nc` form is taken in every variant,
+`none` and `tailscale nc %h %p` are read as no `ProxyCommand`, and any
+other `ProxyCommand` is now an error, where it was ignored.
+
+Checked in `devbox`: `bun run test:go` (vet and `-race` tests without tags,
+with `herdr_tailscale` and with `herdr_xray`; `upstream-check`: Xray-core
+is the one patched module, its copy equal to upstream plus the patches,
+and builds without Xray link none of it); `bun test` 295 pass;
+`node scripts/build-iwa.mjs --test`; `csp-check` no findings;
+`tests/e2e/xray.ts` (6 steps, as an installed dev-mode IWA: `xray up`, a
+client outside the app through the SOCKS and HTTP inbounds' real ports,
+`hc machine add` through the `ProxyCommand`, hidden and released with the
+proxy still working, a reload that brings Xray back, `xray down`),
+`tests/e2e/iwa.ts` 13 steps and `tests/e2e/tailnet.ts` pass;
+`repro-check v0.7.1` still passes.
+
+The SSH wasm, raw and gzip: base 12.6 MB (3.3 MB), up 92 KB from 0.7.1 for
+the `ProxyCommand` client; Tailscale 32.4 MB (7.4 MB); Xray 66.0 MB (13.7
+MB); Tailscale and Xray 87.9 MB (17.6 MB).
+
+For the owner: agree or change the `ProxyCommand` deviation; merge; then,
+on the Dragonfly in the owner's variant, `xray up` with a real server,
+`hc machine add` of a `Host` through it, and ChromeOS's proxy setting
+(*ChromeOS's proxy* in docs/xray.md, not yet tried on a device).

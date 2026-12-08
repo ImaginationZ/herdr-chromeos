@@ -14,11 +14,14 @@ import { SshByteLink } from "../src/ssh/ssh-link.ts";
 import { SshMachine, type HostKeyInfo, type KeySigner, type TcpCarrier, type WasmClient } from "../src/ssh/ssh.ts";
 import type { ByteLink, OpenLink } from "../src/core/index.ts";
 import { knownHostsName, type HostKeyCheck } from "./known-hosts.ts";
+import type { Proxy } from "./ssh-config.ts";
 
 export interface MachineConfig {
   host: string;
   port: number;
   user: string;
+  /** The Host's ProxyCommand, of the one form the app takes (app/ssh-config.ts). */
+  proxy?: Proxy;
 }
 
 export interface Pin {
@@ -141,7 +144,7 @@ export interface LinesOptions {
   hostKeys: HostKeys;
   /** How ssh reaches a target (app/ssh-config.ts over the app's home); without it, `ssh://user@host:port` only. */
   resolve?(target: string): Promise<MachineConfig>;
-  openCarrier(host: string, port: number): Promise<TcpCarrier>;
+  openCarrier(host: string, port: number, proxy?: Proxy): Promise<TcpCarrier>;
   /** Asks a person about a new host key; without it, nothing is asked and the key is refused, as ssh with BatchMode. */
   confirm?: ConfirmHostKey;
   /** How long a connection with no channel stays open (an add's probe is followed by its line). */
@@ -315,7 +318,7 @@ export class SshLines {
     const attempt = async (): Promise<{ machine?: SshMachine; unknown?: HostKeyInfo }> => {
       let changed: HostKeyChangedError | undefined;
       let unknown: HostKeyInfo | undefined;
-      const carrier = await openWithin(openCarrier(config.host, config.port), this.opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS, address);
+      const carrier = await openWithin(openCarrier(config.host, config.port, config.proxy), this.opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS, address);
       try {
         const machine = await SshMachine.connect({
           carrier,

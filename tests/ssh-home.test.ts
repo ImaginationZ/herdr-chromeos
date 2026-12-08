@@ -192,6 +192,41 @@ describe("ssh_config", () => {
     expect((await resolve(home, "x")).user).toBe("outer");
   });
 
+  test("ProxyCommand: nc to a loopback proxy is taken, none is none, any other form is an error", async () => {
+    const home = homeWith({
+      "~/.ssh/config": [
+        "Host socks",
+        "  ProxyCommand nc -X 5 -x 127.0.0.1:10808 %h %p",
+        "Host http",
+        "  ProxyCommand=nc -x localhost:8080 -X connect %h %p",
+        "Host bare",
+        "  ProxyCommand nc -X 5 -x 127.0.0.1 %h %p",
+        "Host direct",
+        "  ProxyCommand none",
+        "Host tailnet",
+        "  ProxyCommand tailscale nc %h %p",
+        "Host jump",
+        "  ProxyCommand ssh -W %h:%p bastion",
+        "Host lan",
+        "  ProxyCommand nc -X 5 -x 192.168.1.2:1080 %h %p",
+        "Host *",
+        "  User zeng",
+        "  ProxyCommand nc -X 5 -x 127.0.0.1:1 %h %p",
+        "",
+      ].join("\n"),
+    });
+    expect((await resolveTarget(home, "socks")).proxy).toEqual({ kind: "socks5", port: 10808 });
+    expect((await resolveTarget(home, "http")).proxy).toEqual({ kind: "http", port: 8080 });
+    expect((await resolveTarget(home, "bare")).proxy).toEqual({ kind: "socks5", port: 1080 });
+    expect((await resolveTarget(home, "direct")).proxy).toBeUndefined();
+    // As before: the app's tailnet device routes a tailnet host with no ProxyCommand.
+    expect((await resolveTarget(home, "tailnet")).proxy).toBeUndefined();
+    await expect(resolveTarget(home, "jump")).rejects.toThrow(/~\/\.ssh\/config:12: ProxyCommand ssh -W %h:%p bastion: the app's SSH runs no program/);
+    await expect(resolveTarget(home, "lan")).rejects.toThrow(/ProxyCommand nc -X 5 -x 192\.168\.1\.2:1080 %h %p/);
+    // The first value wins, as for every keyword.
+    expect((await resolveTarget(home, "other")).proxy).toEqual({ kind: "socks5", port: 1 });
+  });
+
   test("Includes stop 16 deep", async () => {
     const home = homeWith({ "~/.ssh/config": "Include loop\nUser zeng\n", "~/.ssh/loop": "Include loop\n" });
     const r = await resolveTarget(home, "x");

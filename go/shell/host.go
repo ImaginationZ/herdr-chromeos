@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net"
 
+	"github.com/ImaginationZ/herdr-chromeos/go/proxydial"
 	"github.com/ImaginationZ/herdr-chromeos/go/sshlink"
 	"golang.org/x/crypto/ssh"
 )
@@ -25,6 +26,9 @@ type Resolved struct {
 	Host  string `json:"host"`
 	Port  int    `json:"port"`
 	User  string `json:"user"`
+	// Proxy is the Host's ProxyCommand, where it is the one form the app
+	// takes (go/proxydial); nil for a direct connection.
+	Proxy *proxydial.Proxy `json:"proxy,omitempty"`
 }
 
 // Address is host:port, with an IPv6 host in brackets, as the app keys its
@@ -105,4 +109,6 @@ type Host interface {
 	Tailnet() Tailnet
 	// WireGuard is the app's WireGuard tunnels; nil where there are none.
 	WireGuard() WireGuard
+	// Xray is the app's Xray; nil where there is none.
+	Xray() Xray
 }
