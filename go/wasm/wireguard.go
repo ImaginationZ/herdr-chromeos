@@ -17,6 +17,16 @@ package main
 //	const carrier = await herdrSsh.wireguard.dial(address, port) // a TcpCarrier
 //	herdrSsh.wireguard.release();         // the window hidden for long
 //
+// Settings > Network (app/network.ts) reads and drives the same tunnels as
+// This computer's `wg-quick` and `wg` do, never a key's private half on its
+// way to the page's screen:
+//
+//	await herdrSsh.wireguard.status()          // [{ name, path, addresses, dns, peers: [{ endpoint, allowedIPs, lastHandshake, rx, tx }] }]
+//	await herdrSsh.wireguard.up(name, path, text) // as wg-quick up: { warnings }
+//	await herdrSsh.wireguard.down(name)
+//	await herdrSsh.wireguard.parse(text)       // a file's { warnings }, or rejects as wg-quick up would
+//	herdrSsh.wireguard.genkey()                // { privateKey, publicKey }, as wg genkey | wg pubkey
+//
 // This computer's shell reaches the same tunnels as `wg-quick` and `wg`.
 
 import (
@@ -50,6 +60,52 @@ func wireguardObject() js.Value {
 		"start": js.FuncOf(wireguardStart),
 		"route": js.FuncOf(wireguardRoute),
 		"dial":  js.FuncOf(wireguardDial),
+		"status": js.FuncOf(func(js.Value, []js.Value) any {
+			return promise(func() (any, error) { return wireguardStatusJS(), nil })
+		}),
+		"up": js.FuncOf(func(_ js.Value, a []js.Value) any {
+			name, path, text := jsArg(a, 0), jsArg(a, 1), jsArg(a, 2)
+			return promise(func() (any, error) {
+				w := guiTunnels()
+				if w == nil {
+					return nil, wgquick.ErrNoTunnel
+				}
+				var warnings []string
+				if err := w.Up(name, path, text, func(s string) { warnings = append(warnings, s) }); err != nil {
+					return nil, err
+				}
+				return js.ValueOf(map[string]any{"warnings": anyList(warnings)}), nil
+			})
+		}),
+		"down": js.FuncOf(func(_ js.Value, a []js.Value) any {
+			name := jsArg(a, 0)
+			return promise(func() (any, error) {
+				w := guiTunnels()
+				if w == nil {
+					return nil, wgquick.ErrNoTunnel
+				}
+				return nil, w.Down(name)
+			})
+		}),
+		"parse": js.FuncOf(func(_ js.Value, a []js.Value) any {
+			text := jsArg(a, 0)
+			return promise(func() (any, error) {
+				var warnings []string
+				if _, err := wgquick.Parse(text, func(s string) { warnings = append(warnings, s) }); err != nil {
+					return nil, err
+				}
+				return js.ValueOf(map[string]any{"warnings": anyList(warnings)}), nil
+			})
+		}),
+		"genkey": js.FuncOf(func(js.Value, []js.Value) any {
+			return promise(func() (any, error) {
+				k, err := wgquick.GenKey()
+				if err != nil {
+					return nil, err
+				}
+				return js.ValueOf(map[string]any{"privateKey": k.String(), "publicKey": k.PublicKey().String()}), nil
+			})
+		}),
 		// Not in the callback: Down waits on goroutines that need the event loop.
 		"release": js.FuncOf(func(js.Value, []js.Value) any {
 			go func() {
@@ -246,6 +302,32 @@ func (d *jsDatagrams) Close() error {
 	return nil
 }
 
+// wireguardStatusJS is the tunnels up, as `wg show` reads them, with each
+// one's file; no key, public or private.
+func wireguardStatusJS() js.Value {
+	w := guiTunnels()
+	list := []any{}
+	if w == nil {
+		return js.ValueOf(list)
+	}
+	paths := map[string]string{}
+	for _, k := range w.t.Kept() {
+		paths[k.Name] = k.Path
+	}
+	for _, st := range w.Status() {
+		peers := []any{}
+		for _, p := range st.Peers {
+			at := int64(0)
+			if !p.LastHandshake.IsZero() {
+				at = p.LastHandshake.UnixMilli()
+			}
+			peers = append(peers, map[string]any{"endpoint": p.Endpoint, "allowedIPs": anyList(p.AllowedIPs), "lastHandshake": at, "rx": p.Rx, "tx": p.Tx})
+		}
+		list = append(list, map[string]any{"name": st.Name, "path": paths[st.Name], "addresses": anyList(st.Addresses), "dns": anyList(st.DNS), "peers": peers})
+	}
+	return js.ValueOf(list)
+}
+
 // shellWireGuard is the tunnels as This computer's shell sees them.
 type shellWireGuard struct{ t *wgquick.Tunnels }
 
@@ -284,4 +366,14 @@ func (w shellWireGuard) Status() []shell.WireGuardStatus {
 		out = append(out, s)
 	}
 	return out
+}
+
+// guiTunnels is the tunnels for Settings > Network once the kept ones are
+// back, as the shell gets them; nil before start.
+func guiTunnels() *shellWireGuard {
+	t := waitTunnels()
+	if t == nil {
+		return nil
+	}
+	return &shellWireGuard{t}
 }
