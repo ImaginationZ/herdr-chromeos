@@ -526,7 +526,7 @@ Personal layouts stay out with deviation 14.
 
 ## To do
 
-As of 2026-12-07, after 0.7.1; in no fixed order unless marked.
+As of 2026-12-07, after 0.8.0; in no fixed order unless marked.
 
 - **The owner's checks on the Dragonfly**: the move to the owner's variant
   (export, a fresh install, import); an update arriving by itself; `tailscale
@@ -539,12 +539,15 @@ As of 2026-12-07, after 0.7.1; in no fixed order unless marked.
   (17) were agreed 2026-12-07.
 - **Xray, later perhaps**: UDP over Direct Sockets, geo files; the two
   `js/wasm` patches proposed upstream, only when the owner asks.
-- **Tailscale's direct paths** over Direct Sockets UDP, in place of DERP
-  only.
+- **Tailscale's direct paths** (first, the owner, 2026-12-07) over Direct
+  Sockets UDP, with DERP as the fallback: Tailscale turns UDP off in
+  `js/wasm` (`runtime.GOOS == "js"` in magicsock and netcheck), so a small
+  patch to it, as Xray-core's, and a bound `UDPSocket` for magicsock.
 - **Personal mods** (*After M5: networks and personal mods*): where they
   come from is the owner's choice.
 - **Two windows on one terminal**: wait for herdr-core's and herdr-app's
   size_control releases, then `hc update` on `devbox` and check again.
-- **`tests/herdr/panels.test.ts`** hung once in the full `bun test` run,
-  2026-12-07; the file alone passes.
+- **Next release (0.8.1)**: the bundles hold `app/herdr-ssh.wasm.gz`, which
+  the page unpacks with `DecompressionStream`: the owner's bundle about
+  24 MB, not 95 MB (a gist file's limit is 100 MiB). Done, not released.
 

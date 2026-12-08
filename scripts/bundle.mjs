@@ -47,7 +47,7 @@ const types = {
   ".webmanifest": "application/manifest+json",
   ".png": "image/png",
   ".svg": "image/svg+xml",
-  ".wasm": "application/wasm",
+  ".wasm": "application/wasm", ".gz": "application/gzip",
   ".woff2": "font/woff2",
   ".txt": "text/plain; charset=utf-8",
   ".ico": "image/x-icon",

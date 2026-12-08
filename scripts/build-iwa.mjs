@@ -39,6 +39,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { constants, gzipSync } from "node:zlib";
 import { isAbsolute, join } from "node:path";
 import { bundleUrl, componentsArg, DEFAULT_UPDATE, updateUrl, variants } from "./variants.mjs";
 
@@ -105,7 +106,10 @@ for (const b of builds) {
   run(bun, [join(root, "scripts/app-bundle.ts"), out, carriers, "--minify"]);
   cpSync(join(root, "app/index.html"), join(out, "index.html"));
   for (const f of ["trusted-types.js", "style.css"]) cpSync(join(root, "app", f), join(out, "app", f));
-  cpSync(join(root, "dist/herdr-ssh.wasm"), join(out, "app/herdr-ssh.wasm"));
+  // Gzipped: a web bundle holds its files as they are, and Go's wasm shrinks
+  // about 5 times (the owner's 88 MB to 18 MB; a gist file's limit is 100 MiB).
+  // The page unpacks it with DecompressionStream (src/ssh/ssh.ts).
+  writeFileSync(join(out, "app/herdr-ssh.wasm.gz"), gzipSync(readFileSync(join(root, "dist/herdr-ssh.wasm")), { level: constants.Z_BEST_COMPRESSION }));
   cpSync(join(root, "dist/wasm_exec.js"), join(out, "app/wasm_exec.js"));
   mkdirSync(join(out, "icons"), { recursive: true });
   cpSync(join(root, "upstream/herdr-app/assets/icons/herdr-ui-icon-clean.png"), join(out, "icons/herdr.png"));
