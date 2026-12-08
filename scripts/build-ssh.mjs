@@ -7,7 +7,8 @@
 // --with picks the components (scripts/variants.mjs; default: all of them,
 // as the tests want). --wasm-only builds the wasm alone (scripts/repro-check.mjs).
 // The tags are Tailscale's own (go/cmd/tstags: cmd/tsconnect's wasmbuild.Tags)
-// and each component's; the flags make the build reproducible.
+// and each component's; the flags make the build reproducible. Every go command
+// here needs the patched Xray-core first (scripts/xray-core.mjs), which goTags makes.
 
 import { execFileSync } from "node:child_process";
 import { copyFileSync, chmodSync, mkdirSync } from "node:fs";
@@ -39,6 +40,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     chmodSync(join(root, "dist/wasm_exec.js"), 0o644);
     run(["build", "-o", join(root, "dist/testsshd"), "./cmd/testsshd"]);
     run(["build", "-o", join(root, "dist/testtailnet"), "./cmd/testtailnet"]);
+    run(["build", "-o", join(root, "dist/testxray"), "./cmd/testxray"]);
     writeGoNotices(join(root, "dist/herdr-ssh-notices.txt"), ids);
   }
 }
