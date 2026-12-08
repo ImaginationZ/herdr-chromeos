@@ -22,6 +22,7 @@ import (
 	"net"
 	"syscall/js"
 
+	"github.com/ImaginationZ/herdr-chromeos/go/proxydial"
 	"github.com/ImaginationZ/herdr-chromeos/go/shell"
 	"github.com/ImaginationZ/herdr-chromeos/go/sshlink"
 	"golang.org/x/crypto/ssh"
@@ -189,7 +190,11 @@ func (h *jsHost) Resolve(target string) (shell.Resolved, error) {
 	if err != nil {
 		return shell.Resolved{}, err
 	}
-	return shell.Resolved{Alias: v.Get("alias").String(), Host: v.Get("host").String(), Port: v.Get("port").Int(), User: v.Get("user").String()}, nil
+	r := shell.Resolved{Alias: v.Get("alias").String(), Host: v.Get("host").String(), Port: v.Get("port").Int(), User: v.Get("user").String()}
+	if p := v.Get("proxy"); p.Type() == js.TypeObject {
+		r.Proxy = &proxydial.Proxy{Kind: p.Get("kind").String(), Port: p.Get("port").Int()}
+	}
+	return r, nil
 }
 
 func (h *jsHost) Dial(host string, port int) (net.Conn, error) {
