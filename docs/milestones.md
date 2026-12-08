@@ -704,3 +704,37 @@ For the owner: agree or change the `ProxyCommand` deviation; merge; then,
 on the Dragonfly in the owner's variant, `xray up` with a real server,
 `hc machine add` of a `Host` through it, and ChromeOS's proxy setting
 (*ChromeOS's proxy* in docs/xray.md, not yet tried on a device).
+## After M5: Settings > Network
+
+Done on the branch `network-settings` off `herdr-interface`, 2026-12-07,
+not yet merged or released (the owner, 2026-12-07: a page in Settings for
+the network components). Patch 0013 gives herdr-app's Settings frame a
+Network page after Machines, a group for each network component the build
+has; the base variant has none. The groups call the same Go methods as
+This computer's `tailscale`, `wg-quick`, `wg` and `xray` (new `status` and
+action calls on `herdrSsh.tailnet`, `.wireguard` and `.xray`), through
+`app/network.ts`, so the page and the terminal agree; the page reads the
+state every 1.5 s while it shows and stops when Settings closes (a kit
+timer now ends with its copy). Deviation 17 is proposed for the owner to
+agree (docs/herdr-parity.md, *Settings > Network*).
+
+Checked in `devbox`: `bun run test:go` (vet and `-race` tests with each
+component and all together; `upstream-check` ok); `bun test` 309 pass;
+`node scripts/build-iwa.mjs --test` and `csp-check` no findings; on that
+build `tests/e2e/tailnet.ts` (7 steps: the page shows the device Running
+with its peer, its Down and Up are `tailscale down` and `up`, Log out after
+a confirm, then Up with the login server and the sign-in at the page's
+link), `tests/e2e/wireguard.ts` (7 steps: wg0's status and toggle, a key
+pair whose public key matches the private key written to wg1.conf and never
+shown, an import), `tests/e2e/xray.ts` (7 steps: inbounds with ChromeOS's
+proxy setting, no user ID shown, Stop closing the real port, Start, an
+import after a confirm) and `tests/e2e/iwa.ts` (13 steps) pass; on the base
+test build (`--with=`) `csp-check` and `iwa.ts`, which finds no Network
+page. `xray.ts` failed once in three runs at its last step (`xray down`
+typed after the Settings step, and its keys not seen by the terminal);
+the two runs after passed.
+
+For the owner: agree to or change deviation 17; decide the open points
+(the page's name and place, the buttons' words, the 1.5 s poll, whether
+Xray's import restarts a running Xray); then try it on the Dragonfly with
+ChromeOS's real file picker.

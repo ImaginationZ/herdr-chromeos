@@ -46,6 +46,14 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
   none of its code. Say *network component* in prose: *component* alone
   also means GPUI's UI components and WASI's component model here (the
   owner's word is 组件, 2026-12-07).
+- **Network page**: the app's Settings > Network (`app/network.ts`,
+  deviation 17, proposed): a group per network component the build has,
+  over the same state as its shell command. ChromeOS's own **Settings >
+  Network**, where ChromeOS's proxy is set, is another page: say *ChromeOS's
+  network settings* for it, and *the app's Settings > Network* where both
+  could be meant. The page's group names are the components' product
+  names (Tailscale, WireGuard, Xray); its buttons keep the commands' words
+  (Up, Down, Log out, Start, Stop), so the page and the terminal match.
 - **Pin**: a host key kept by its fingerprint only, as 0.3.0 and version 2
   kept them before `~/.ssh/known_hosts`. On an update each becomes a *pin
   line*, a comment to ssh, until its next connection writes the key

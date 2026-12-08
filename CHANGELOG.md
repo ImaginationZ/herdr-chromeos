@@ -9,6 +9,7 @@ app's What's new and Settings > Updates show these notes
 ### New
 
 - **WireGuard, in the WireGuard variant.** Put a wg-quick file in ~/.config/wireguard/NAME.conf and run wg-quick up NAME in This computer's terminal. ssh and hc machine add then reach the addresses in its AllowedIPs through the tunnel, and with DNS set, names are looked up through it too. wg show shows the tunnels, and wg genkey and wg pubkey make a key in the app. Tunnels that are up come back when the app starts, until wg-quick down.
+- **Settings > Network, in the Tailscale and WireGuard variants.** Tailscale's group shows the app's device in the tailnet, with Up (a login link, or an auth key), Down and Log out. WireGuard's lists the tunnels in ~/.config/wireguard with a switch each, imports a .conf you pick, and makes a key pair, showing only its public key to copy. Both show the same device and tunnels as This computer's terminal, and follow it while the page is open. The base variant has no Network page.
 
 ## [0.7.1] - 2026-12-07
 

@@ -544,6 +544,13 @@ As of 2026-12-07, after 0.7.1; in no fixed order unless marked.
   the deviations proposed in docs/herdr-parity.md, *WireGuard*, and a try
   on the Dragonfly against a real server (Direct Sockets UDP has run only
   through the test build's relay).
+- **Settings > Network** (the owner, 2026-12-07: a page in Settings for
+  the network components), built on the branch `network-settings` off
+  `herdr-interface`, not yet merged or released. Left: the owner's
+  agreement on deviation 17 (docs/herdr-parity.md, *Settings > Network*)
+  and the decisions listed in docs/milestones.md, *After M5: Settings >
+  Network*; then a try on the Dragonfly with ChromeOS's real file picker
+  and a real tailnet, tunnel and Xray server.
 - **Tailscale's direct paths** over Direct Sockets UDP, in place of DERP
   only.
 - **Personal mods** (*After M5: networks and personal mods*): where they

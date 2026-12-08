@@ -237,9 +237,52 @@ custom builds only (docs/xray.md). The owner's decisions, 2026-12-07: Go
   connecting directly where the config says to go through a proxy would
   bypass it unseen.
 
+### Settings > Network (on the branch `network-settings`, 2026-12-07; deviation 17 proposed)
+
+The owner asked, 2026-12-07, for a page of its own in Settings for the
+network components. Patch 0013 adds it to herdr-app's Settings frame; the
+app's side is `app/network.ts`, given to the herdr module as `network`
+(`networkComponents`, `networkStatus`, `networkRun`), as Backup is
+(deviation 16).
+
+- **Only what the build has**: a Network page after Machines with a group
+  for each network component the build has, in `scripts/variants.mjs`'s
+  order; a build with none (the base variant) has no page.
+- **The same state as the shell**: each group calls the methods This
+  computer's `tailscale`, `wg-quick`, `wg` and `xray` call
+  (`herdrSsh.tailnet`, `.wireguard` and `.xray`, `go/wasm`), never their
+  output, so the page and the terminal agree. Up, Down, a tunnel's toggle,
+  Start and Stop are kept as the commands keep them.
+- **Live**: the page reads the state every 1.5 s while it shows, so a
+  change made in the terminal shows there; nothing is read on another page
+  of Settings, or once Settings closes.
+- **Tailscale**: the device's state, its name and tailnet addresses, and
+  how many other devices are in the tailnet. Up takes an optional auth key
+  (a masked field, cleared once used) and login server, and shows the login
+  link, which opens in the browser; Down; Log out after a confirm.
+- **WireGuard**: each `~/.config/wireguard/NAME.conf`, and each tunnel up,
+  with a toggle and, while up, its address, each peer's endpoint and
+  `AllowedIPs`, and the latest handshake. Import a .conf picks a file in
+  ChromeOS's picker, checks it as `wg-quick up` would read it, and writes it
+  to `~/.config/wireguard/NAME.conf`, after a confirm when it would replace
+  another. New key pair writes a key from Go's `wg genkey` into the named
+  file (a new one, its other lines commented out to fill in, or one that
+  has a key, after a confirm) and shows only the public key, with Copy.
+- **Xray**: whether it runs, from which file and since when, each inbound
+  with what ChromeOS's manual proxy setting takes for it (`SOCKS host
+  127.0.0.1, port N`, or `HTTP proxy 127.0.0.1, port N`), why ChromeOS
+  cannot reach one where it cannot, and a note that ChromeOS's proxy works
+  only while the window is open. Start (from the file `xray up` kept, or
+  `~/.config/xray/config.json`) and Stop; its last 8 log lines, with user
+  IDs and emails hidden; Import config.json, checked as `xray test`, after a
+  confirm when it would replace the one there.
+- **Off the screen**: no private key, preshared key, auth key, user ID or
+  key from a config is shown; a peer's or a tunnel's public key is not
+  shown either, as the status needs none.
+
 ## Deviations
 
-Agreed with the owner on 2026-12-04.
+Agreed with the owner on 2026-12-04; 17 proposed on 2026-12-07.
 "As the Herdr app" means no deviation: the app does what herdr-app does,
 through the in-app core.
 
@@ -261,6 +304,7 @@ through the in-app core.
 | 14 | Layouts | Herdr, Terminals, Herdr 98 (`win98`) | Herdr's default layout (`layouts/main.json`) only |
 | 15 | Terminals of panes not shown (another tab or space) | Every tab's terminals stay attached while the window is open (`src/window.rs:1761`) | A terminal attaches when its pane is first drawn; one whose pane has not been drawn for 2 minutes lets go of its stream, and attaches again when its pane is drawn, the core repainting its screen and history. Its status and agent state come from the core's listing and events, so the sidebar and tab marks stay right; `terminalRows()` answers null meanwhile, as without a view. Agreed with the owner, 2026-12-05: a terminal printing in another space cost the main thread about 8% with nothing of it on screen, 3.5% once detached (docs/power.md) |
 | 16 | Backup (Settings > Machines) | None: a laptop's files are the person's to copy | Export writes the app's home (the device key among it), the machines and the layouts as plain files into a folder picked in ChromeOS's picker; Import brings such a folder back into another install or variant, replacing what is there, and reloads the window (`app/backup.ts`; the owner, 2026-12-07). Not encrypted: who has the folder has the key |
+| 17 | Settings > Network (proposed, for the owner to agree) | None: on a laptop Tailscale, WireGuard and Xray have their own apps and commands | In a build with network components, a Network page after Machines, a group for each one: Tailscale (state, name, addresses, peers; Up with an optional auth key and login server and the login link; Down; Log out after a confirm), WireGuard (each `~/.config/wireguard/NAME.conf` with a toggle and its status; Import a .conf; New key pair, only the public key shown), Xray (running, its file, its inbounds with ChromeOS's proxy setting for each; Start and Stop; its last log lines; Import config.json). It drives the same device, tunnels and Xray as This computer's shell and reads them every 1.5 s while it shows; no private value shows. A build with none has no page (`app/network.ts`; *Settings > Network*) |
 
 `watchFolder` runs in the Herdr app only for spaces on this computer. In the
 app it never resolves, and Files polls, as remote spaces poll on a laptop.
@@ -288,6 +332,7 @@ nothing else.
 | `0010-welcome-main-layout-only.patch` | 14 | The welcome's last page drops its card on more layouts (Herdr 98) in Settings |
 | `0011-welcome-this-computer-terminal-only.patch` | 2, 9, 14 | The welcome keeps herdr-app's words; page two's row for This computer says "terminal only" in place of "here"; page one drops *Coming from herdr?*; the last page drops *Make it yours* (an agent editing `~/.config/herdr-app`) (the owner, 2026-12-05) |
 | `0012-settings-backup.patch` | 16 | Settings > Machines gains a "Backup" group under ssh config: Export, and Import after a line that says what it replaces (`exportBackup`, `importBackup`) |
+| `0013-settings-network.patch` | 17 | Settings gains a Network page after Machines when `networkComponents()` lists any, with a Tailscale, WireGuard and Xray group for those listed, over `networkStatus` and `networkRun`; its icon, `network.svg`, is lucide's globe, as the other sections' icons are lucide's |
 
 The palette and What's new carry no patch but 0004 and 0009: the commands the
 app does not run (deviations 10, 11, 12 and 14) are left out of `commands()`
@@ -392,7 +437,7 @@ they do not:
 | `machine-add` | Opened by others | Runs unchanged in the app (`tests/e2e/iwa.ts`), from the welcome, the sidebar's machine menu, `mod.open machine-add`, and at start with no machine once welcomed; 4 is met in `hc machine add`, and 5 in This computer's terminal. Not yet: 6's install, so a machine without hc fails to add with the core's error |
 | `changes`, `files` | Yes: `panel` | Run unchanged over the in-app core, opened from the tab row, `layout.select` and the welcome's page 3: Files' tree with git marks and its read-only viewer; Changes' list, diffs in `v_virtual_list`, and Commit (`tests/herdr/panels.test.ts`, `tests/e2e/iwa.ts`; *The panels*). On This computer, Files browses the pane's folder in the app's home, through the app's shell, with no git marks; Changes shows that git cannot start there (2, 9) |
 | `worktree` | Opened by others | Runs unchanged from the space menu and `new-menu`: New, Open and Remove, with `worktrees.directory` from `appHome()`'s `settings.json` (`tests/herdr/panels.test.ts`, `tests/e2e/iwa.ts`) |
-| Settings | Opened by `app.settings`, the sidebar's gear, the palette | Runs as herdr-app's `frame-settings` with patches 0007 to 0009 (4, 6, 10, 11), and This computer's row (2); Look writes `settings.json` and applies at once; Machines renames, removes and updates over the in-app core and edits `~/.ssh/config`; fonts as 8 (`tests/herdr/`, `tests/e2e/iwa.ts`) |
+| Settings | Opened by `app.settings`, the sidebar's gear, the palette | Runs as herdr-app's `frame-settings` with patches 0007 to 0009 (4, 6, 10, 11), and This computer's row (2); Look writes `settings.json` and applies at once; Machines renames, removes and updates over the in-app core and edits `~/.ssh/config`; fonts as 8 (`tests/herdr/`, `tests/e2e/iwa.ts`). Network only where the build has network components (17, patch 0013): over stand-ins in `tests/herdr/e2e.test.ts`, over the real components in `tests/e2e/tailnet.ts`, `wireguard.ts` and `xray.ts`; `iwa.ts` checks the sections against the build's components |
 | palette | Opened by `app.palette`, Search or run | Runs unchanged but for 0004 (13); offers only the commands the app runs (`tests/herdr/`) |
 | welcome | Opened on a first install and by `app.welcome` | Runs with 0004, 0009, 0010 and 0011 (13, 11, 14, 2 and 9), and lists This computer as terminal only (2); its Add a machine opens Add machine (`tests/herdr/`, `tests/e2e/iwa.ts`) |
 | whatsnew | Opened by `app.whats_new` and for a spotlight | Runs unchanged but for 0009 (11), with this project's notes, `CHANGELOG.md` (10) |
