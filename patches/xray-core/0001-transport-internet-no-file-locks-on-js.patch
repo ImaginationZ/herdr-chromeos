@@ -1,0 +1,41 @@
+From: herdr-chromeos
+Subject: [PATCH 1/2] transport/internet: no file locks on js
+
+filelocker_other.go builds for every system but Windows and calls
+unix.Flock, which js/wasm does not have, so no package that imports
+transport/internet builds for GOOS=js. A js/wasm module has no file
+locks and runs as one process: on js, Acquire and Release do nothing.
+Nothing changes on other systems.
+---
+ transport/internet/filelocker_js.go    | 12 ++++++++++++
+ transport/internet/filelocker_other.go |  4 ++--
+ 2 files changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/transport/internet/filelocker_js.go b/transport/internet/filelocker_js.go
+new file mode 100644
+--- /dev/null
++++ b/transport/internet/filelocker_js.go
+@@ -0,0 +1,12 @@
++//go:build js
++
++package internet
++
++// js/wasm has no file locks (no flock), and a wasm module is one process:
++// Acquire and Release do nothing there.
++
++// Acquire does nothing on js.
++func (fl *FileLocker) Acquire() error { return nil }
++
++// Release does nothing on js.
++func (fl *FileLocker) Release() {}
+diff --git a/transport/internet/filelocker_other.go b/transport/internet/filelocker_other.go
+--- a/transport/internet/filelocker_other.go
++++ b/transport/internet/filelocker_other.go
+@@ -1,5 +1,5 @@
+-//go:build !windows
+-// +build !windows
++//go:build !windows && !js
++// +build !windows,!js
+
+ package internet
+
