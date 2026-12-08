@@ -15,7 +15,9 @@
 // Left out: the older WebCrypto key (no page can read it), the core's
 // identity (each install is a viewer of its own), This computer's live
 // terminals, and the tailnet device (two installs as one device would fight:
-// `tailscale up` again after an import).
+// `tailscale up` again after an import). The WireGuard tunnels' files are in
+// the home, so they come along; which tunnels were up does not (`wg-quick
+// up` again after an import).
 
 import { HOME, type AppHome } from "./home.ts";
 import type { Kv } from "./store.ts";

@@ -2,7 +2,7 @@
 // they were published (Tailscale, x/crypto, mvdan/sh, …): nothing replaced,
 // copied or reached into. The modules come from the Go module proxy, checked
 // against the checksum database (sum.golang.org), and only this repository's
-// own glue code is ours (go/tailnet, go/wasm, go/shell, go/sshlink).
+// own glue code is ours (go/tailnet, go/wgquick, go/wasm, go/shell, go/sshlink).
 //
 //   node scripts/upstream-check.mjs        (bun run test:go runs it)
 //
@@ -17,9 +17,12 @@
 //   - a test-only Tailscale package (testcontrol, the DERP server, tsnet,
 //     tstest) in the wasm's dependencies, or any Tailscale package in a
 //     build without it;
+//   - any wireguard-go or gVisor package in a build without a network
+//     component, or wireguard-go in a build with Tailscale alone; a build
+//     with WireGuard that does not link it;
 //   - a Go module tracked here other than go/go.mod and the spikes' own
 //     (spike/, never built into the app), or upstream source copied in (a
-//     tracked tailscale.com/ path).
+//     tracked tailscale.com/ or golang.zx2c4.com/ path).
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -77,13 +80,26 @@ try {
 }
 for (const d of deps) if (/^tailscale\.com\/(tstest|tsnet$|derp\/derpserver|cmd\/tsconnect\/wasm$)/.test(d)) problems.push(`the wasm depends on ${d}, which is for tests`);
 if (!deps.includes("tailscale.com/ipn/ipnlocal")) problems.push("the wasm has no tailscale.com/ipn/ipnlocal: the dependency list is not what this check expects");
-// A build without Tailscale (the base variant) links none of it.
+// A build with no network component (the base variant) links none of Tailscale, wireguard-go or gVisor.
 try {
   const base = run("go", ["list", "-tags", goTags([]), "-deps", "./wasm"], { env: { ...process.env, GOOS: "js", GOARCH: "wasm" } }).split("\n");
   const ts = base.filter((d) => d.startsWith("tailscale.com/") || d.startsWith("gvisor.dev/") || d.startsWith("golang.zx2c4.com/"));
-  if (ts.length) problems.push(`the wasm without Tailscale still links ${ts.length} of its packages (${ts.slice(0, 3).join(", ")}…)`);
+  if (ts.length) problems.push(`the wasm with no network component still links ${ts.length} of their packages (${ts.slice(0, 3).join(", ")}…)`);
 } catch (e) {
   problems.push(`listing the base wasm's packages failed:\n${e.stderr}`);
+}
+
+// A build with Tailscale alone links no wireguard-go (Tailscale has its own fork), and one with WireGuard links it.
+const depsOf = (ids) => run("go", ["list", "-tags", goTags(ids), "-deps", "./wasm"], { env: { ...process.env, GOOS: "js", GOARCH: "wasm" } }).split("\n");
+try {
+  const tsOnly = depsOf(["tailscale"]).filter((d) => d.startsWith("golang.zx2c4.com/wireguard/") && !d.startsWith("golang.zx2c4.com/wireguard/windows"));
+  if (tsOnly.length) problems.push(`the wasm with Tailscale alone links wireguard-go (${tsOnly.slice(0, 3).join(", ")}…)`);
+  const wgOnly = depsOf(["wireguard"]);
+  if (!wgOnly.includes("golang.zx2c4.com/wireguard/device")) problems.push("the wasm with WireGuard has no golang.zx2c4.com/wireguard/device: the dependency list is not what this check expects");
+  const tsInWg = wgOnly.filter((d) => d.startsWith("tailscale.com/"));
+  if (tsInWg.length) problems.push(`the wasm with WireGuard alone links ${tsInWg.length} Tailscale packages (${tsInWg.slice(0, 3).join(", ")}…)`);
+} catch (e) {
+  problems.push(`listing the component builds' packages failed:\n${e.stderr}`);
 }
 
 // 7. One Go module here, and no upstream source copied in.
@@ -91,6 +107,7 @@ const tracked = run("git", ["ls-files"], { cwd: root }).split("\n");
 for (const f of tracked) {
   if (f.endsWith("go.mod") && f !== "go/go.mod" && !f.startsWith("spike/")) problems.push(`${f}: a Go module other than go/go.mod`);
   if (/(^|\/)tailscale\.com(\/|@)/.test(f)) problems.push(`${f}: Tailscale's source copied into this repository`);
+  if (/(^|\/)golang\.zx2c4\.com(\/|@)/.test(f)) problems.push(`${f}: wireguard-go's source copied into this repository`);
 }
 
 if (problems.length) {
@@ -98,4 +115,5 @@ if (problems.length) {
   process.exit(1);
 }
 const ts = mod.Require.find((r) => r.Path === "tailscale.com");
-console.log(`upstream-check: ok (tailscale.com ${ts?.Version}, ${mod.Require.length} modules as published, ${deps.length} packages in the wasm)`);
+const wg = mod.Require.find((r) => r.Path === "golang.zx2c4.com/wireguard");
+console.log(`upstream-check: ok (tailscale.com ${ts?.Version}, golang.zx2c4.com/wireguard ${wg?.Version}, ${mod.Require.length} modules as published, ${deps.length} packages in the wasm)`);

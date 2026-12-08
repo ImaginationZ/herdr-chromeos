@@ -23,6 +23,7 @@ import { join } from "node:path";
 /** Each component: its Go build tag, and what it adds. */
 export const components = {
   tailscale: { tag: "herdr_tailscale", what: "Tailscale: the app's own tailnet device, `tailscale` in This computer" },
+  wireguard: { tag: "herdr_wireguard", what: "WireGuard: wg-quick's tunnels over Direct Sockets UDP, `wg-quick` and `wg` in This computer" },
 };
 
 const releases = "https://github.com/ImaginationZ/herdr-chromeos/releases";
@@ -36,7 +37,8 @@ const releases = "https://github.com/ImaginationZ/herdr-chromeos/releases";
 export const variants = {
   base: { name: "Herdr", components: [], key: "keys/base.pem", file: "herdr-chromeos-base", update: "update-base.json" },
   tailscale: { name: "Herdr (Tailscale)", components: ["tailscale"], key: "keys/tailscale.pem", file: "herdr-chromeos-tailscale", update: "update-tailscale.json" },
-  owner: { name: "Herdr", components: ["tailscale"], key: "keys/owner.pem", file: "herdr-chromeos-owner", update: "update.json", private: true },
+  wireguard: { name: "Herdr (WireGuard)", components: ["wireguard"], key: "keys/wireguard.pem", file: "herdr-chromeos-wireguard", update: "update-wireguard.json" },
+  owner: { name: "Herdr", components: ["tailscale", "wireguard"], key: "keys/owner.pem", file: "herdr-chromeos-owner", update: "update.json", private: true },
 };
 
 /** The public update.json: the base variant's manifest, under the name 0.5.x and 0.6.x were installed from. */

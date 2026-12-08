@@ -37,6 +37,9 @@ export interface Traffic {
 interface Socket {
   to: string;
   sock?: ReturnType<typeof tcp>;
+  /** `&udp=1`: datagrams to `to`, a message each (src/carrier/websocket-relay.ts openUdpRelay). */
+  udp?: boolean;
+  dgram?: { send(data: Uint8Array): boolean; close(): void };
   queue: Uint8Array[];
   stalled: boolean;
   dead?: boolean;
@@ -94,7 +97,8 @@ export async function startRig(opts: { headed?: boolean; args?: string[]; connec
         if (!/^127\.0\.0\.1:\d+$/.test(to)) return new Response("loopback only", { status: 403 });
         const asked = req.headers.get("sec-websocket-protocol") ?? "";
         if (!asked.split(",").map((p) => p.trim()).includes("herdr-relay.v1")) return new Response("subprotocol", { status: 400 });
-        return srv.upgrade(req, { data: { to, queue: [], stalled: false }, headers: { "Sec-WebSocket-Protocol": "herdr-relay.v1" } })
+        const udp = url.searchParams.get("udp") === "1";
+        return srv.upgrade(req, { data: { to, queue: [], stalled: false, udp }, headers: { "Sec-WebSocket-Protocol": "herdr-relay.v1" } })
           ? undefined
           : new Response("upgrade", { status: 400 });
       }
@@ -118,6 +122,25 @@ export async function startRig(opts: { headed?: boolean; args?: string[]; connec
         traffic.open++;
         sockets.add(ws);
         const [host, port] = ws.data.to.split(":");
+        if (ws.data.udp) {
+          void Bun.udpSocket({
+            connect: { hostname: host!, port: Number(port) },
+            socket: {
+              data(_s, buf) {
+                if (ws.data.dead || ws.data.stalled) return; // a datagram lost, as UDP loses them
+                traffic.down += buf.byteLength;
+                traffic.messagesDown++;
+                ws.sendBinary(new Uint8Array(buf));
+              },
+            },
+          }).then((d) => {
+            if (!sockets.has(ws)) return d.close(); // closed meanwhile
+            ws.data.dgram = d;
+            for (const b of ws.data.queue) d.send(b);
+            ws.data.queue = [];
+          }, () => ws.close(1011));
+          return;
+        }
         const sock = tcp({ host, port: Number(port) });
         ws.data.sock = sock;
         sock.on("connect", () => {
@@ -137,6 +160,14 @@ export async function startRig(opts: { headed?: boolean; args?: string[]; connec
       message(ws, msg) {
         if (ws.data.dead) return;
         const bytes = typeof msg === "string" ? new TextEncoder().encode(msg) : new Uint8Array(msg);
+        if (ws.data.udp) {
+          if (ws.data.stalled) return;
+          traffic.up += bytes.byteLength;
+          traffic.messagesUp++;
+          if (ws.data.dgram) ws.data.dgram.send(bytes);
+          else ws.data.queue.push(bytes);
+          return;
+        }
         if (ws.data.stalled) return void (ws.data.heldUp ??= []).push(bytes);
         traffic.up += bytes.byteLength;
         traffic.messagesUp++;
@@ -147,6 +178,7 @@ export async function startRig(opts: { headed?: boolean; args?: string[]; connec
         traffic.open--;
         sockets.delete(ws);
         ws.data.sock?.end();
+        ws.data.dgram?.close();
       },
     },
   });

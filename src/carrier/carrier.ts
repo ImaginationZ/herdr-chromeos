@@ -12,6 +12,20 @@ export interface TcpCarrier {
   onEnd(listener: (reason?: string) => void): void;
 }
 
+/**
+ * A UDP socket connected to one endpoint (a WireGuard peer's), one message
+ * per datagram each way (app/wireguard.ts).
+ */
+export interface UdpCarrier {
+  /** The address the socket reached, when the carrier knows it. */
+  readonly remoteAddress?: string;
+  send(datagram: Uint8Array): void;
+  close(): void;
+  onMessage(listener: (datagram: Uint8Array) => void): void;
+  /** Once, when the socket closed; a reason when it failed. */
+  onEnd(listener: (reason?: string) => void): void;
+}
+
 /** One way to open carriers, and whether it works in this page. */
 export interface CarrierKind {
   readonly id: "direct-sockets" | "websocket-relay";
@@ -19,6 +33,8 @@ export interface CarrierKind {
   readonly label: string;
   available(): boolean;
   open(host: string, port: number, options: CarrierOptions): Promise<TcpCarrier>;
+  /** A UDP socket to host:port (the WireGuard network component's). */
+  openUdp?(host: string, port: number, options: CarrierOptions): Promise<UdpCarrier>;
 }
 
 export interface CarrierOptions {

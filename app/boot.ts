@@ -35,6 +35,7 @@ import { shellExec, shellHost, shellSpawn } from "./shell-host.ts";
 import { resolveTarget } from "./ssh-config.ts";
 import { coreKv, coreStorage, homeStore, KEYS, kv, savedPins, type Kv } from "./store.ts";
 import { releaseTailnet, startTailnet, viaTailnet } from "./tailnet.ts";
+import { releaseWireguard, startWireguard, viaWireguard } from "./wireguard.ts";
 import { startWindow, type AppWindowHandle } from "./workspace.ts";
 /** The carriers this build may use, in order of preference (scripts/build-iwa.mjs --carriers). */
 declare const HERDR_CARRIERS: string;
@@ -94,6 +95,7 @@ function watchVisibility(app: AppCore, win: AppWindowHandle): void {
         console.info(`herdr-chromeos: hidden for ${Math.round(releaseAfter / 1000)} s, letting the connections go`);
         app.release();
         releaseTailnet();
+        releaseWireguard();
       }, releaseAfter);
       return;
     }
@@ -177,7 +179,12 @@ async function main(): Promise<void> {
   // A test build logs tailscale's own lines with ?tailnetLog=1.
   const tailnetLog = HERDR_CARRIERS.includes("websocket-relay") && new URLSearchParams(location.search).has("tailnetLog");
   await startTailnet(kv(KEYS), tailnetLog ? (line) => console.debug(`tailnet: ${line}`) : undefined);
-  const openCarrier = viaTailnet((host: string, port: number) => carrier.open(host, port, relay));
+  // A WireGuard tunnel's AllowedIPs go through it once `wg-quick up` brought it up (app/wireguard.ts).
+  // A test build logs wireguard-go's errors with ?wireguardLog=1.
+  const wireguardLog = HERDR_CARRIERS.includes("websocket-relay") && new URLSearchParams(location.search).has("wireguardLog");
+  const udp = carrier.openUdp?.bind(carrier);
+  await startWireguard(kv(KEYS), home, udp && ((host, port) => udp(host, port, relay)), wireguardLog ? (line) => console.debug(line) : undefined);
+  const openCarrier = viaTailnet(viaWireguard((host: string, port: number) => carrier.open(host, port, relay)));
   const lines = new SshLines({
     keys,
     hostKeys: knownHosts,

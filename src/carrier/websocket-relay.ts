@@ -3,9 +3,11 @@
 // byte pipe (it never holds a key and sees only SSH ciphertext); it must
 // limit the targets it reaches and ask for a token, or it is an open TCP
 // forwarder. For an ordinary web page, which has no Direct Sockets; the
-// tests use one too (tests/e2e/iwa.ts).
+// tests use one too (tests/e2e/iwa.ts). With `&udp=1`, the WebSocket
+// carries UDP datagrams to the target instead, a binary message each: the
+// test build's stand-in for Direct Sockets' UDPSocket (tests/e2e/wireguard.ts).
 
-import type { CarrierKind, CarrierOptions, TcpCarrier } from "./carrier.ts";
+import type { CarrierKind, CarrierOptions, TcpCarrier, UdpCarrier } from "./carrier.ts";
 
 const TOKEN_PREFIX = "herdr-relay.token.";
 
@@ -52,9 +54,26 @@ export function openRelay(host: string, port: number, { relayUrl, relayToken }: 
   });
 }
 
+/** A UDP socket through the relay: one WebSocket, a binary message per datagram. */
+export async function openUdpRelay(host: string, port: number, options: CarrierOptions): Promise<UdpCarrier> {
+  if (!options.relayUrl) throw new Error("no relay is configured");
+  const url = new URL(options.relayUrl, location.href);
+  url.searchParams.set("udp", "1");
+  const ws = await openRelay(host, port, { ...options, relayUrl: url.href });
+  const literal = host.includes(":") || /^\d+\.\d+\.\d+\.\d+$/.test(host);
+  return {
+    ...(literal ? { remoteAddress: host } : {}),
+    send: (d) => ws.write(d),
+    close: () => ws.close(),
+    onMessage: (l) => ws.onData(l),
+    onEnd: (l) => ws.onEnd(l),
+  };
+}
+
 export const websocketRelay: CarrierKind = {
   id: "websocket-relay",
   label: "Relay",
   available: () => typeof WebSocket === "function",
   open: openRelay,
+  openUdp: openUdpRelay,
 };
