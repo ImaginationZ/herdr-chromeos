@@ -102,6 +102,9 @@ minutes; shown again, its screen comes back as after a reconnect.
   again with the first connection through it (`app/tailnet.ts`): about
   0.1 s from its kept state on loopback, plus control's round trips
   (docs/spike-networks.md). Running, it cost 0.06% of a core when idle there.
+  The app's Xray never lets go: its ports are ChromeOS's proxy, which must
+  keep working while the window is hidden (docs/xray.md); its idle cost
+  is not measured yet.
 - **What is left while released** is the window's own timers (the mods'
   polls, such as `sheet-side`'s 250 ms check, which skips work while the
   window is hidden, and its 15 s machine list), all of which a real hidden

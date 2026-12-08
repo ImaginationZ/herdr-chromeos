@@ -85,8 +85,8 @@ upstream, and Tailscale first.
   full, through the tailnet, and every other host with the carrier as
   before. So `hc machine add devbox`, Add machine's `Host`s and `ssh` work
   unchanged: no `ProxyCommand`, as a laptop needs none. PLAN.md's
-  `ProxyCommand tailscale nc %h %p` is not needed for this, and stays
-  unread (docs/ssh-home.md).
+  `ProxyCommand tailscale nc %h %p` is not needed for this, and the app
+  reads it as no `ProxyCommand` (*Xray*; docs/ssh-home.md).
 - **Its state** (machine key, node key, prefs) is a secret of the device
   key's kind: in IndexedDB (`keys`, key `tailnet`), never in the app's
   home, so no export carries it; kept across updates. It is plain bytes
@@ -115,6 +115,48 @@ upstream, and Tailscale first.
   or a test-only Tailscale package in the wasm. `scripts/repro-check.mjs`
   checks a release: its `herdr-ssh.wasm` was built from the tag's clean
   commit with go.sum's modules, and rebuilds to the same bytes.
+
+### Xray (on the branch `xray`, 2026-12-07; the deviation proposed)
+
+Step 2 of PLAN.md, *After M5: networks and personal mods*: upstream
+Xray-core v26.11.9 in the app's WebAssembly, in the owner's variant and
+custom builds only (docs/xray.md). The owner's decisions, 2026-12-07: Go
+1.27.4 and Xray-core's latest release, with the smallest `js/wasm` patches.
+
+- **As on a laptop running Xray**: This computer's shell has `xray
+  up|down|status|log|test|run|version`. Its config is an ordinary Xray JSON
+  config, by default `~/.config/xray/config.json` in the app's home. `xray
+  up` starts it and keeps it, so it starts again with the app, as a service
+  would, until `xray down`.
+- **The app's SSH through it, as OpenSSH with `nc`**: a `Host` whose
+  `ProxyCommand` is `nc -X 5 -x 127.0.0.1:<port> %h %p` (or `-X connect`)
+  reaches its machine through that proxy, which the app dials itself, with
+  no program run. Add machine, `hc machine add` and `ssh` see an ordinary
+  `Host`.
+- **ChromeOS's proxy**: each inbound also listens on a real port of
+  `127.0.0.1` (a `TCPServerSocket`, in the installed IWA only), so
+  ChromeOS's manual proxy setting can name it. Only while the window is
+  open; the hidden window's release keeps Xray, its listeners and its
+  connections (docs/power.md).
+- **Its outbound TCP** is a Direct Sockets `TCPSocket` (Xray's system
+  dialer), never the browser's `fetch` or WebSocket. No UDP yet, no geo
+  files and no files by path (docs/xray.md, *What it leaves out*).
+- **Xray-core's code as published plus two patches**: the one patched
+  module, a git-ignored copy that `scripts/xray-core.mjs` makes from the
+  module go.sum vouches for and `patches/xray-core/`;
+  `scripts/upstream-check.mjs` checks it file by file and that builds
+  without Xray link none of it. `scripts/repro-check.mjs` accepts that one
+  `replace`.
+- **Proposed, for the owner to agree**: a change to the deviation on
+  `ProxyCommand` (docs/ssh-home.md, *Where the app differs from OpenSSH*).
+  Before, the app ignored every `ProxyCommand`. Now it takes the one `nc`
+  form above, in every variant (in a build without Xray nothing listens
+  there, so it fails with the proxy's address); `none` and `tailscale nc
+  %h %p` are read as no `ProxyCommand`, as before; and any other
+  `ProxyCommand` is an error that names the `nc` form, where before it was
+  ignored and the app connected directly. An error, not a skip, because
+  connecting directly where the config says to go through a proxy would
+  bypass it unseen.
 
 ## Deviations
 
