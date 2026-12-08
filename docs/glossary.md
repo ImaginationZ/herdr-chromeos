@@ -47,7 +47,7 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
   also means GPUI's UI components and WASI's component model here (the
   owner's word is 组件, 2026-12-07).
 - **Network page**: the app's Settings > Network (`app/network.ts`,
-  deviation 17, proposed): a group per network component the build has,
+  deviation 17): a group per network component the build has,
   over the same state as its shell command. ChromeOS's own **Settings >
   Network**, where ChromeOS's proxy is set, is another page: say *ChromeOS's
   network settings* for it, and *the app's Settings > Network* where both

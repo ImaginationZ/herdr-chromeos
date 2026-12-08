@@ -116,7 +116,7 @@ upstream, and Tailscale first.
   checks a release: its `herdr-ssh.wasm` was built from the tag's clean
   commit with go.sum's modules, and rebuilds to the same bytes.
 
-### WireGuard (proposed, 2026-12-07)
+### WireGuard (agreed, 2026-12-07; released in 0.8.0)
 
 Step 3 of PLAN.md, *After M5: networks and personal mods*: the app brings
 up WireGuard tunnels of its own, as wg-quick does on a laptop, each a
@@ -125,8 +125,8 @@ WebAssembly (`go/wgquick`; docs/spike-networks.md, *WireGuard*). The
 owner's decisions, 2026-12-07: network component `wireguard` (Go tag
 `herdr_wireguard`), a public variant of its own and in the owner's
 variant, wireguard-go at its latest commit, unmodified, and the behavior
-of wg-quick on a laptop. The rest of this section is proposed: the owner
-agrees to it, or changes it, later.
+of wg-quick on a laptop. The owner agreed to the rest of this section,
+2026-12-07.
 
 - **As on a laptop running wg-quick**: This computer's shell has
   `wg-quick up|down NAME` (or a path to `NAME.conf`), `wg show [NAME |
@@ -172,7 +172,7 @@ agrees to it, or changes it, later.
   their sockets go with the other connections (no keepalives, no
   handshakes), and the next connection through a tunnel opens them again
   (docs/power.md).
-- **What it lacks**, proposed as deviations:
+- **What it lacks**, as deviations (agreed, 2026-12-07):
   1. UDP is Direct Sockets' `UDPSocket` in connected mode, so in the
      installed IWA only (the test build carries datagrams through its
      relay). Each peer gets one socket connected to its endpoint: a peer
@@ -195,7 +195,7 @@ agrees to it, or changes it, later.
   build without network components links wireguard-go or gVisor, when
   one with Tailscale alone links wireguard-go, or when wireguard-go's
   source is copied in.
-### Xray (on the branch `xray`, 2026-12-07; the deviation proposed)
+### Xray (agreed, 2026-12-07; released in 0.8.0)
 
 Step 2 of PLAN.md, *After M5: networks and personal mods*: upstream
 Xray-core v26.11.9 in the app's WebAssembly, in the owner's variant and
@@ -226,7 +226,7 @@ custom builds only (docs/xray.md). The owner's decisions, 2026-12-07: Go
   `scripts/upstream-check.mjs` checks it file by file and that builds
   without Xray link none of it. `scripts/repro-check.mjs` accepts that one
   `replace`.
-- **Proposed, for the owner to agree**: a change to the deviation on
+- **Agreed with the owner, 2026-12-07**: a change to the deviation on
   `ProxyCommand` (docs/ssh-home.md, *Where the app differs from OpenSSH*).
   Before, the app ignored every `ProxyCommand`. Now it takes the one `nc`
   form above, in every variant (in a build without Xray nothing listens
@@ -237,7 +237,7 @@ custom builds only (docs/xray.md). The owner's decisions, 2026-12-07: Go
   connecting directly where the config says to go through a proxy would
   bypass it unseen.
 
-### Settings > Network (on the branch `network-settings`, 2026-12-07; deviation 17 proposed)
+### Settings > Network (deviation 17, agreed 2026-12-07; released in 0.8.0)
 
 The owner asked, 2026-12-07, for a page of its own in Settings for the
 network components. Patch 0013 adds it to herdr-app's Settings frame; the
@@ -282,7 +282,7 @@ app's side is `app/network.ts`, given to the herdr module as `network`
 
 ## Deviations
 
-Agreed with the owner on 2026-12-04; 17 proposed on 2026-12-07.
+Agreed with the owner on 2026-12-04; 16 and 17 on 2026-12-07.
 "As the Herdr app" means no deviation: the app does what herdr-app does,
 through the in-app core.
 
@@ -304,7 +304,7 @@ through the in-app core.
 | 14 | Layouts | Herdr, Terminals, Herdr 98 (`win98`) | Herdr's default layout (`layouts/main.json`) only |
 | 15 | Terminals of panes not shown (another tab or space) | Every tab's terminals stay attached while the window is open (`src/window.rs:1761`) | A terminal attaches when its pane is first drawn; one whose pane has not been drawn for 2 minutes lets go of its stream, and attaches again when its pane is drawn, the core repainting its screen and history. Its status and agent state come from the core's listing and events, so the sidebar and tab marks stay right; `terminalRows()` answers null meanwhile, as without a view. Agreed with the owner, 2026-12-05: a terminal printing in another space cost the main thread about 8% with nothing of it on screen, 3.5% once detached (docs/power.md) |
 | 16 | Backup (Settings > Machines) | None: a laptop's files are the person's to copy | Export writes the app's home (the device key among it), the machines and the layouts as plain files into a folder picked in ChromeOS's picker; Import brings such a folder back into another install or variant, replacing what is there, and reloads the window (`app/backup.ts`; the owner, 2026-12-07). Not encrypted: who has the folder has the key |
-| 17 | Settings > Network (proposed, for the owner to agree) | None: on a laptop Tailscale, WireGuard and Xray have their own apps and commands | In a build with network components, a Network page after Machines, a group for each one: Tailscale (state, name, addresses, peers; Up with an optional auth key and login server and the login link; Down; Log out after a confirm), WireGuard (each `~/.config/wireguard/NAME.conf` with a toggle and its status; Import a .conf; New key pair, only the public key shown), Xray (running, its file, its inbounds with ChromeOS's proxy setting for each; Start and Stop; its last log lines; Import config.json). It drives the same device, tunnels and Xray as This computer's shell and reads them every 1.5 s while it shows; no private value shows. A build with none has no page (`app/network.ts`; *Settings > Network*) |
+| 17 | Settings > Network (agreed, 2026-12-07) | None: on a laptop Tailscale, WireGuard and Xray have their own apps and commands | In a build with network components, a Network page after Machines, a group for each one: Tailscale (state, name, addresses, peers; Up with an optional auth key and login server and the login link; Down; Log out after a confirm), WireGuard (each `~/.config/wireguard/NAME.conf` with a toggle and its status; Import a .conf; New key pair, only the public key shown), Xray (running, its file, its inbounds with ChromeOS's proxy setting for each; Start and Stop; its last log lines; Import config.json). It drives the same device, tunnels and Xray as This computer's shell and reads them every 1.5 s while it shows; no private value shows. A build with none has no page (`app/network.ts`; *Settings > Network*) |
 
 `watchFolder` runs in the Herdr app only for spaces on this computer. In the
 app it never resolves, and Files polls, as remote spaces poll on a laptop.

@@ -474,8 +474,7 @@ the in-app core is unchanged. In order:
    the owner's choice. Left: the owner's try on the Dragonfly against the
    real tailnet; later, direct paths over Direct Sockets UDP, in the IWA
    only.
-2. **Xray**: done on the branch `xray` 2026-12-07, not yet merged or
-   released (docs/milestones.md, *After M5: Xray*; docs/xray.md). The
+2. **Xray**: done 2026-12-07, released in 0.8.0 (the owner's variant) (docs/milestones.md, *After M5: Xray*; docs/xray.md). The
    owner's decisions, 2026-12-07: upstream Xray-core v26.11.9 with the
    smallest `js/wasm` patches (two), Go 1.27.4; in the owner's variant and
    custom builds only. This computer's `xray up` runs an Xray JSON config
@@ -486,8 +485,7 @@ the in-app core is unchanged. In order:
    127.0.0.1:PORT %h %p`) and, while the window is open, for ChromeOS's
    proxy setting. TCP only. Of the three, the one ChromeOS has no route
    for without Android.
-3. **WireGuard**: done on the branch `wireguard` 2026-12-07, not yet
-   released (docs/milestones.md, *After M5: WireGuard*). `wireguard-go`
+3. **WireGuard**: done 2026-12-07, released in 0.8.0 (docs/milestones.md, *After M5: WireGuard*). `wireguard-go`
    at its latest commit with its `tun/netstack` (`go/wgquick`), over
    Direct Sockets UDP in connected mode, in the IWA only; a public variant
    of its own and in the owner's variant (the owner, 2026-12-07). As
@@ -495,8 +493,8 @@ the in-app core is unchanged. In order:
    `~/.config/wireguard/NAME.conf`; addresses in its `AllowedIPs` and, with
    `DNS` set, names that server answers route through it, with no
    `ProxyCommand`; `wg show`, `wg genkey`, `wg pubkey`; tunnels up come
-   back at the app's start (docs/herdr-parity.md, *WireGuard*, proposed).
-   Left: the owner agrees to or changes the proposed deviations, and a try
+   back at the app's start (docs/herdr-parity.md, *WireGuard*, agreed
+   2026-12-07; released in 0.8.0). Left: a try
    on the Dragonfly against a real WireGuard server (the first run of
    Direct Sockets UDP). ChromeOS has WireGuard of its own; what this adds
    is a tunnel for the app alone.
@@ -534,23 +532,13 @@ As of 2026-12-07, after 0.7.1; in no fixed order unless marked.
   (export, a fresh install, import); an update arriving by itself; `tailscale
   up` against the real tailnet; export and import with ChromeOS's real
   picker; the signing keys backed up.
-- **Xray** (*After M5: networks*, 2), done on the branch `xray`: the
-  owner to agree the changed `ProxyCommand` deviation (docs/herdr-parity.md,
-  *Xray*), merge, and try it on the Dragonfly with a real server and
-  ChromeOS's proxy setting. Later, perhaps: UDP over Direct Sockets, geo
-  files.
-- **WireGuard** (*After M5: networks*, 3): built on the branch `wireguard`,
-  2026-12-07, not yet merged or released. Left: the owner's agreement on
-  the deviations proposed in docs/herdr-parity.md, *WireGuard*, and a try
-  on the Dragonfly against a real server (Direct Sockets UDP has run only
-  through the test build's relay).
-- **Settings > Network** (the owner, 2026-12-07: a page in Settings for
-  the network components), built on the branch `network-settings` off
-  `herdr-interface`, not yet merged or released. Left: the owner's
-  agreement on deviation 17 (docs/herdr-parity.md, *Settings > Network*)
-  and the decisions listed in docs/milestones.md, *After M5: Settings >
-  Network*; then a try on the Dragonfly with ChromeOS's real file picker
-  and a real tailnet, tunnel and Xray server.
+- **On the Dragonfly, after 0.8.0**: WireGuard against a real server (the
+  first run of Direct Sockets UDP), Xray with a real server and ChromeOS's
+  proxy setting, and Settings > Network with ChromeOS's real file picker.
+  The deviations of WireGuard, Xray's `ProxyCommand` and Settings > Network
+  (17) were agreed 2026-12-07.
+- **Xray, later perhaps**: UDP over Direct Sockets, geo files; the two
+  `js/wasm` patches proposed upstream, only when the owner asks.
 - **Tailscale's direct paths** over Direct Sockets UDP, in place of DERP
   only.
 - **Personal mods** (*After M5: networks and personal mods*): where they
