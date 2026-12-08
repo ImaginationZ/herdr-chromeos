@@ -30,6 +30,13 @@ This computer's shell has `xray`:
 | `xray run -c FILE` | Runs Xray in this terminal until Ctrl-C, its log shown; not kept. |
 | `xray version` | Xray's version lines, as `xray version` prints them. |
 
+The app's Settings > Network has an Xray group over the same service
+(docs/herdr-parity.md, *Settings > Network*): whether it runs and from which
+file, each inbound with what ChromeOS's proxy setting takes for it, Start
+(`xray up`) and Stop (`xray down`), the last log lines with user IDs and
+emails hidden, and Import config.json, which writes a picked file to
+`~/.config/xray/config.json` after `xray test`'s check and a confirm.
+
 The config is a file of the app's home, so `edit ~/.config/xray/config.json`
 writes it and an export carries it (docs/ssh-home.md). What `xray up` keeps
 is only the file's path, in IndexedDB (store `keys`, key `xray`). The user
@@ -92,7 +99,7 @@ follow the system proxy) through the app's Xray:
 
 1. Run `xray up` with a config that has a SOCKS or HTTP inbound on
    `127.0.0.1`, and check that `xray status` shows it `listening`.
-1. Open **Settings > Network**, then the network you use (Wi-Fi or
+1. Open ChromeOS's **Settings > Network**, then the network you use (Wi-Fi or
    Ethernet), then **Proxy**.
 1. Set **Connection type** to **Manual proxy configuration**.
 1. Enter the inbound: for an HTTP inbound, `127.0.0.1` and its port under
