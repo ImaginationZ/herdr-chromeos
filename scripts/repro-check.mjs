@@ -22,6 +22,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import * as wbn from "wbn";
 
 const root = join(import.meta.dirname, "..");
@@ -51,12 +52,14 @@ try {
     const at = signed.indexOf(magic);
     if (at < 1) throw new Error(`${swbn}: no web bundle in it`);
     const bundle = new wbn.Bundle(signed.subarray(at - 1));
+    const has = (path) => bundle.urls.some((u) => u.endsWith(path));
     const file = (path) => {
       const url = bundle.urls.find((u) => u.endsWith(path));
       if (!url) throw new Error(`${swbn}: no ${path.slice(1)}`);
       return Buffer.from(bundle.getResponse(url).body);
     };
-    const released = file("/app/herdr-ssh.wasm");
+    // 0.8.1 and later gzip it (scripts/build-iwa.mjs).
+    const released = has("/app/herdr-ssh.wasm.gz") ? gunzipSync(file("/app/herdr-ssh.wasm.gz")) : file("/app/herdr-ssh.wasm");
     const build = JSON.parse(file("/app/build.json").toString("utf-8"));
     const name = basename(swbn);
 

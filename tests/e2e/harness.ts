@@ -20,7 +20,7 @@ export const log = (s: string) => console.log(`${new Date().toISOString().slice(
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
-  ".webmanifest": "application/manifest+json", ".wasm": "application/wasm", ".png": "image/png", ".svg": "image/svg+xml",
+  ".webmanifest": "application/manifest+json", ".wasm": "application/wasm", ".gz": "application/gzip", ".png": "image/png", ".svg": "image/svg+xml",
   ".woff2": "font/woff2", ".ttf": "font/ttf", ".ico": "image/x-icon", ".txt": "text/plain", ".mjs": "text/javascript",
   ".pfb": "application/x-font-type1",
 };

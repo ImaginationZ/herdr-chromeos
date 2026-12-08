@@ -77,7 +77,8 @@ let loading: Promise<HerdrSshGlobal> | undefined;
 /**
  * Starts the WebAssembly module once. `wasm` is its bytes or a same-origin
  * URL (compiled with compileStreaming, which the IWA's 'wasm-unsafe-eval'
- * allows). Go's wasm_exec.js must already have defined globalThis.Go.
+ * allows); a URL ending in .gz is gzipped and unpacked on the way. Go's
+ * wasm_exec.js must already have defined globalThis.Go.
  */
 export function loadSsh(wasm: BufferSource | URL | string): Promise<HerdrSshGlobal> {
   loading ??= (async () => {
@@ -87,7 +88,7 @@ export function loadSsh(wasm: BufferSource | URL | string): Promise<HerdrSshGlob
     const go = new GoRuntime();
     const module =
       typeof wasm === "string" || wasm instanceof URL
-        ? await WebAssembly.compileStreaming(fetch(wasm))
+        ? await WebAssembly.compileStreaming(fetchWasm(wasm))
         : await WebAssembly.compile(wasm);
     const instance = await WebAssembly.instantiate(module, go.importObject);
     void go.run(instance);
@@ -96,6 +97,14 @@ export function loadSsh(wasm: BufferSource | URL | string): Promise<HerdrSshGlob
     return globalThis.herdrSsh;
   })();
   return loading;
+}
+
+async function fetchWasm(url: URL | string): Promise<Response> {
+  const response = await fetch(url);
+  if (!response.ok || !response.body) throw new Error(`${url}: ${response.status}`);
+  if (!String(url).endsWith(".gz")) return response;
+  const body = response.body.pipeThrough(new DecompressionStream("gzip"));
+  return new Response(body, { headers: { "content-type": "application/wasm" } });
 }
 
 /** One authenticated SSH connection to a target machine. */
