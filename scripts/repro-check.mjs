@@ -73,9 +73,11 @@ try {
     for (let p = start; ; ) {
       const nl = text.indexOf("\n", p);
       const line = text.slice(p, nl);
+      p = nl + 1;
+      // A replace to a folder (=> path (devel), with no hash: the patched modules') is followed by an empty line.
+      if (line === "" && lines.at(-1)?.startsWith("=>\t")) continue;
       if (!/^(path|mod|dep|=>|build)\t/.test(line)) break;
       lines.push(line);
-      p = nl + 1;
     }
     const info = lines.map((l) => `\t${l}`).join("\n") + "\n";
     const versions = [...new Set(text.match(/go1\.\d+\.\d+/g) ?? [])];
