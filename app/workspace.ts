@@ -43,6 +43,8 @@ export async function startWindow(o: {
   exec?: (argv: string[], cwd: string | null, timeoutMs: number) => Promise<ShellExecResult>;
   /** Settings' export and import (app/backup.ts). */
   backup?: herdr.Backup;
+  /** Settings > Network, for the network components the build has (app/network.ts). */
+  network?: herdr.Network;
 }): Promise<AppWindowHandle> {
   config.assets = DEFAULTS;
   // The mods load before the window draws, as herdr-app finds them in mods/ at start.
@@ -76,6 +78,7 @@ export async function startWindow(o: {
     // herdr-app's exec on this computer, in the app's shell (src/herdr ThisComputer).
     ...(o.exec ? { thisComputer: { exec: o.exec } } : {}),
     ...(o.backup ? { backup: o.backup } : {}),
+    ...(o.network && o.network.components.length ? { network: o.network } : {}),
     // Settings edits ~/.ssh/config in the app's home (deviation 4).
     homeWriter: o.home,
     mods: MODS,

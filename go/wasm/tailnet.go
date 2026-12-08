@@ -15,10 +15,19 @@ package main
 //	const carrier = await herdrSsh.tailnet.dial(host, port) // a TcpCarrier
 //	herdrSsh.tailnet.release();             // the window hidden for long
 //
+// Settings > Network (app/network.ts) reads and drives the same device as
+// This computer's `tailscale` does:
+//
+//	await herdrSsh.tailnet.status()  // { state, authURL, self: { name, dns, ips }, peers, online }
+//	await herdrSsh.tailnet.up({ authKey, loginServer }, browse) // as tailscale up: "running" or "cancelled"
+//	herdrSsh.tailnet.cancelUp();     // the up in progress ends
+//	await herdrSsh.tailnet.down(); await herdrSsh.tailnet.logout();
+//
 // This computer's shell reaches the same device as `tailscale`.
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -45,6 +54,34 @@ func tailnetObject() js.Value {
 		"start":  js.FuncOf(tailnetStart),
 		"routes": js.FuncOf(tailnetRoutes),
 		"dial":   js.FuncOf(tailnetDial),
+		"status": js.FuncOf(tailnetStatusJS),
+		"up":     js.FuncOf(tailnetUpJS),
+		"cancelUp": js.FuncOf(func(js.Value, []js.Value) any {
+			cancelGuiUp()
+			return nil
+		}),
+		"down": js.FuncOf(func(js.Value, []js.Value) any {
+			return promise(func() (any, error) {
+				cancelGuiUp()
+				t, err := shellDevice()
+				if err != nil {
+					return nil, err
+				}
+				return nil, t.Down()
+			})
+		}),
+		"logout": js.FuncOf(func(js.Value, []js.Value) any {
+			return promise(func() (any, error) {
+				cancelGuiUp()
+				t, err := shellDevice()
+				if err != nil {
+					return nil, err
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				return nil, t.Logout(ctx)
+			})
+		}),
 		// Not in the callback: Shutdown waits on goroutines that need the event loop.
 		"release": js.FuncOf(func(js.Value, []js.Value) any { go tailnetRelease(); return nil }),
 	})
@@ -155,4 +192,90 @@ func (t shellTailnet) Status() shell.TailnetStatus {
 		out.Peers = append(out.Peers, peer(p))
 	}
 	return out
+}
+
+// Settings > Network's calls: the device as the shell sees it (shellTailnet),
+// so the page and `tailscale` always agree.
+
+var (
+	guiUpMu     sync.Mutex
+	guiUpCancel context.CancelFunc
+)
+
+func cancelGuiUp() {
+	guiUpMu.Lock()
+	c := guiUpCancel
+	guiUpCancel = nil
+	guiUpMu.Unlock()
+	if c != nil {
+		c()
+	}
+}
+
+func shellDevice() (shellTailnet, error) {
+	d := theDevice()
+	if d == nil {
+		return shellTailnet{}, tailnet.ErrNotUp
+	}
+	return shellTailnet{d}, nil
+}
+
+func tailnetStatusJS(js.Value, []js.Value) any {
+	return promise(func() (any, error) {
+		t, err := shellDevice()
+		if err != nil {
+			return nil, err
+		}
+		s := t.Status()
+		online := 0
+		for _, p := range s.Peers {
+			if p.Online {
+				online++
+			}
+		}
+		return js.ValueOf(map[string]any{
+			"state":   s.State,
+			"authURL": s.AuthURL,
+			"self":    map[string]any{"name": s.Self.Name, "dns": s.Self.DNS, "ips": anyList(s.Self.IPs)},
+			"peers":   len(s.Peers),
+			"online":  online,
+		}), nil
+	})
+}
+
+// tailnetUpJS is `tailscale up` from the page: it resolves "running" once
+// the device runs, or "cancelled" when cancelUp, down or logout ended it;
+// browse gets each URL to sign in at ("" while the tailnet's admin has to
+// approve the device).
+func tailnetUpJS(_ js.Value, args []js.Value) any {
+	o := arg(args)
+	var browse js.Value
+	if len(args) > 1 && args[1].Type() == js.TypeFunction {
+		browse = args[1]
+	}
+	up := shell.TailnetUp{AuthKey: optString(o, "authKey"), LoginServer: optString(o, "loginServer"), Hostname: optString(o, "hostname")}
+	return promise(func() (any, error) {
+		t, err := shellDevice()
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		cancelGuiUp()
+		guiUpMu.Lock()
+		guiUpCancel = cancel
+		guiUpMu.Unlock()
+		err = t.Up(ctx, up, func(url string) {
+			if browse.Type() == js.TypeFunction {
+				browse.Invoke(url)
+			}
+		}, nil)
+		if errors.Is(err, context.Canceled) {
+			return "cancelled", nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return "running", nil
+	})
 }

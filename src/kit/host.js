@@ -144,14 +144,18 @@ function context(copy) {
         copy.timers.add(id);
         return { cancel: () => clearTimeout(id), is_done: () => !copy.timers.has(id) };
       },
+      // Ends with the copy, as GPUI drops a view's timers: none fires after close.
       every(ms, handler) {
         let id;
+        let cancelled = false;
         const tick = () => {
+          copy.timers.delete(id);
+          if (copy.closed || cancelled) return;
           within(copy, "task", () => handler(cx));
-          if (!copy.closed) id = setTimeout(tick, ms);
+          if (!copy.closed && !cancelled) copy.timers.add((id = setTimeout(tick, ms)));
         };
-        id = setTimeout(tick, ms);
-        return { cancel: () => clearTimeout(id), is_done: () => false };
+        copy.timers.add((id = setTimeout(tick, ms)));
+        return { cancel: () => ((cancelled = true), clearTimeout(id), copy.timers.delete(id)), is_done: () => cancelled || copy.closed };
       },
     },
     write_to_clipboard: (text) => void navigator.clipboard?.writeText(text).catch(() => {}),

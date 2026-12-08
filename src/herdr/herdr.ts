@@ -72,6 +72,8 @@ export interface HerdrOptions {
   thisComputer?: ThisComputer;
   /** This app's export and import of its home, machines and layouts (deviation 16, app/backup.ts). */
   backup?: Backup;
+  /** Settings > Network: the network components this build has (deviation 17, app/network.ts). */
+  network?: Network;
   /** This app's version (package.json) and its CHANGELOG.md text (deviation 10); by default, the repository's. */
   version?: string;
   changelog?: string;
@@ -85,6 +87,7 @@ export interface TerminalRows {
 let rowsOf: HerdrOptions["terminalRows"] = undefined;
 let computer: ThisComputer | null = null;
 let backup: Backup | null = null;
+let network: Network | null = null;
 
 /**
  * Export and import (deviation 16): each opens ChromeOS's folder picker and
@@ -94,6 +97,18 @@ let backup: Backup | null = null;
 export interface Backup {
   exportTo(): Promise<string | null>;
   importFrom(): Promise<string | null>;
+}
+
+/**
+ * Settings > Network (deviation 17): the network components this build has
+ * (`tailscale`, `wireguard`, `xray`; none: no page), each one's state now,
+ * and its actions, over the same device, tunnels and service as This
+ * computer's shell (app/network.ts).
+ */
+export interface Network {
+  readonly components: string[];
+  status(): Promise<Record<string, unknown>>;
+  run(component: string, action: string, args?: Record<string, unknown>): Promise<unknown>;
 }
 
 /** What exec resolves on this computer, as on a machine. */
@@ -118,6 +133,7 @@ export function startHerdr(o: HerdrOptions): AppWindow {
   rowsOf = o.terminalRows;
   computer = o.thisComputer ?? null;
   backup = o.backup ?? null;
+  network = o.network ?? null;
   homeWriter = o.homeWriter ?? null;
   modNames = o.mods ?? [];
   const hooks = o.hooks ?? {};
@@ -290,6 +306,11 @@ async function knownNow(options: { on?: string | null } = {}) {
 // Settings' Backup group (deviation 16).
 export const exportBackup = (): Promise<string | null> => asCopy(backup ? backup.exportTo() : Promise.reject(new Error("This app has no export here.")));
 export const importBackup = (): Promise<string | null> => asCopy(backup ? backup.importFrom() : Promise.reject(new Error("This app has no import here.")));
+// Settings' Network page (deviation 17): none in a build without network components.
+export const networkComponents = (): string[] => [...(network?.components ?? [])];
+export const networkStatus = (): Promise<Record<string, unknown>> => asCopy(network ? network.status() : Promise.resolve({}));
+export const networkRun = (component: string, action: string, args: Record<string, unknown> = {}): Promise<unknown> =>
+  asCopy(network ? network.run(component, action, args) : Promise.reject(new Error("This app has no network components here.")));
 export const pickFolder = (_o?: unknown): Promise<string | null> => asCopy(Promise.resolve(null));
 export const pickFiles = (_o?: unknown): Promise<string[] | null> => asCopy(Promise.resolve(null));
 export const playSound = (_sound: string): null => null;

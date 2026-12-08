@@ -12,8 +12,10 @@
 //      where `hc machine add` and `hc machine login` ask what ssh asks;
 //      0.3.0's one saved machine carries over, with no question;
 //   4. draws the window: herdr-app's interface over the in-app core
-//      (app/workspace.ts). With no machine (the first run), herdr-app's Add
-//      machine opens, as its sidebar's Add machine does;
+//      (app/workspace.ts), its Settings with the export and import
+//      (app/backup.ts) and, where the build has network components, the
+//      Network page (app/network.ts). With no machine (the first run),
+//      herdr-app's Add machine opens, as its sidebar's Add machine does;
 //   5. revalidates the connections on wake, a network change or the window
 //      shown again, holding what is typed meanwhile, and lets them go once
 //      the window has been hidden for 10 minutes (docs/power.md).
@@ -38,6 +40,7 @@ import { releaseTailnet, startTailnet, viaTailnet } from "./tailnet.ts";
 import { releaseWireguard, startWireguard, viaWireguard } from "./wireguard.ts";
 import { startXray } from "./xray.ts";
 import { viaProxy } from "./proxy.ts";
+import { networkIn, pickFileInChromeOS } from "./network.ts";
 import { startWindow, type AppWindowHandle } from "./workspace.ts";
 /** The carriers this build may use, in order of preference (scripts/build-iwa.mjs --carriers). */
 declare const HERDR_CARRIERS: string;
@@ -222,7 +225,7 @@ async function main(): Promise<void> {
   const root = document.createElement("div");
   root.id = "herdr";
   document.body.append(root);
-  const win = await startWindow({ core: app, home, questions, root, exec: shellExec(() => host), backup: backupIn(home, store) });
+  const win = await startWindow({ core: app, home, questions, root, exec: shellExec(() => host), backup: backupIn(home, store), network: networkIn({ home, pickFile: pickFileInChromeOS, open: (url) => void window.open(url, "_blank", "noopener,noreferrer") }) });
   // As herdr-app at start (window.rs:926): the welcome on a first install,
   // whose second page adds machines, else What's new for a spotlight not
   // shown yet. Welcomed before but with no machine (every one removed):
