@@ -738,3 +738,21 @@ For the owner: agree to or change deviation 17; decide the open points
 (the page's name and place, the buttons' words, the 1.5 s poll, whether
 Xray's import restarts a running Xray); then try it on the Dragonfly with
 ChromeOS's real file picker.
+
+## 0.8.0: released
+
+Released 2026-12-07 (`v0.8.0`): WireGuard, with a public variant of its
+own (key `keys/wireguard.pem`, made at this signing); Xray in the owner's
+variant; Settings > Network; the deviations of WireGuard, Xray's
+`ProxyCommand` and Settings > Network (17) agreed by the owner. The
+release holds the base, Tailscale and WireGuard bundles and manifests and
+`update.json` (the base's); the owner's bundle (95,160,328 bytes, under
+GitHub's 100 MiB limit for a file in a gist) is on its gist, served without
+a login. `repro-check v0.8.0` rebuilds all four bundles' `herdr-ssh.wasm`
+byte for byte (the owner's as a local file).
+
+For the owner, on the Dragonfly: the owner's variant updating to 0.8.0 by
+itself; `wg-quick up` against a real server; `xray up` with a real server,
+`hc machine add` through its `ProxyCommand`, and ChromeOS's proxy setting;
+Settings > Network with ChromeOS's real file picker; `keys/wireguard.pem`
+backed up with the other keys.
