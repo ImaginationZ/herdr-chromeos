@@ -113,8 +113,10 @@ without([], "the components", (d) => /^(tailscale\.com|gvisor\.dev|golang\.zx2c4
 without(Object.keys(components).filter((id) => id !== "xray"), "Xray", (d) => d.startsWith("github.com/xtls/") || d === "github.com/ImaginationZ/herdr-chromeos/go/xray");
 without(Object.keys(components).filter((id) => id !== "tailscale"), "Tailscale", (d) => d.startsWith("tailscale.com/") || d === "github.com/ImaginationZ/herdr-chromeos/go/tailnet");
 
-// Every build without WireGuard links none of wireguard-go (Tailscale has its own fork).
-without(Object.keys(components).filter((id) => id !== "wireguard"), "WireGuard", (d) => (d.startsWith("golang.zx2c4.com/wireguard/") && !d.startsWith("golang.zx2c4.com/wireguard/windows")) || d === "github.com/ImaginationZ/herdr-chromeos/go/wgquick");
+// Every build without WireGuard links none of go/wgquick, and, unless Xray is in it (Xray-core has a
+// WireGuard outbound of its own), none of wireguard-go (Tailscale has its own fork).
+without(Object.keys(components).filter((id) => id !== "wireguard"), "go/wgquick", (d) => d === "github.com/ImaginationZ/herdr-chromeos/go/wgquick");
+without(Object.keys(components).filter((id) => id !== "wireguard" && id !== "xray"), "WireGuard", (d) => d.startsWith("golang.zx2c4.com/wireguard/") && !d.startsWith("golang.zx2c4.com/wireguard/windows"));
 
 // A build with Tailscale alone links no wireguard-go (Tailscale has its own fork), and one with WireGuard links it.
 const depsOf = (ids) => run("go", ["list", "-tags", goTags(ids), "-deps", "./wasm"], { env: { ...process.env, GOOS: "js", GOARCH: "wasm" } }).split("\n");
