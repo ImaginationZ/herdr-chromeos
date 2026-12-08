@@ -19,11 +19,13 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { prepareXrayCore } from "./xray-core.mjs";
 
 /** Each component: its Go build tag, and what it adds. */
 export const components = {
   tailscale: { tag: "herdr_tailscale", what: "Tailscale: the app's own tailnet device, `tailscale` in This computer" },
   wireguard: { tag: "herdr_wireguard", what: "WireGuard: wg-quick's tunnels over Direct Sockets UDP, `wg-quick` and `wg` in This computer" },
+  xray: { tag: "herdr_xray", what: "Xray: upstream Xray-core from a config.json, `xray` in This computer; no public variant" },
 };
 
 const releases = "https://github.com/ImaginationZ/herdr-chromeos/releases";
@@ -38,7 +40,7 @@ export const variants = {
   base: { name: "Herdr", components: [], key: "keys/base.pem", file: "herdr-chromeos-base", update: "update-base.json" },
   tailscale: { name: "Herdr (Tailscale)", components: ["tailscale"], key: "keys/tailscale.pem", file: "herdr-chromeos-tailscale", update: "update-tailscale.json" },
   wireguard: { name: "Herdr (WireGuard)", components: ["wireguard"], key: "keys/wireguard.pem", file: "herdr-chromeos-wireguard", update: "update-wireguard.json" },
-  owner: { name: "Herdr", components: ["tailscale", "wireguard"], key: "keys/owner.pem", file: "herdr-chromeos-owner", update: "update.json", private: true },
+  owner: { name: "Herdr", components: ["tailscale", "wireguard", "xray"], key: "keys/owner.pem", file: "herdr-chromeos-owner", update: "update.json", private: true },
 };
 
 /** The public update.json: the base variant's manifest, under the name 0.5.x and 0.6.x were installed from. */
@@ -59,8 +61,12 @@ export const updateUrl = (v) => (v.private ? `${ownerGist().raw}/${v.update}` : 
 /** A bundle's download URL, which the update manifest names. */
 export const bundleUrl = (v, version) => (v.private ? `${ownerGist().raw}/${v.file}-${version}.swbn` : `${releases}/download/v${version}/${v.file}-${version}.swbn`);
 
-/** The Go build tags for a set of components: Tailscale's own (go/cmd/tstags) and theirs. */
+/**
+ * The Go build tags for a set of components: Tailscale's own (go/cmd/tstags) and theirs. Every go
+ * command in go/ needs the patched Xray-core go/go.mod replaces (scripts/xray-core.mjs): this makes it first.
+ */
 export function goTags(ids) {
+  prepareXrayCore();
   const go = new URL("../go", import.meta.url).pathname;
   const ts = execFileSync("go", ["run", "./cmd/tstags"], { cwd: go, encoding: "utf-8" }).trim();
   return [ts, ...ids.map((id) => components[id].tag)].join(",");

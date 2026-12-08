@@ -34,7 +34,9 @@ export function goNotices(ids) {
   for (const m of [...modules.values()].sort((a, b) => a.path.localeCompare(b.path))) {
     const files = readdirSync(m.dir, { withFileTypes: true }).filter((f) => f.isFile() && /^(LICEN[CS]E|COPYING|UNLICENSE|NOTICE|PATENTS)/i.test(f.name)).map((f) => f.name).sort();
     if (!files.length) throw new Error(`${m.path} ${m.version} ships no license file in ${m.dir}`);
-    out.push("-".repeat(72), `${m.path} ${m.version}`, "");
+    // Xray-core is the one module built with patches of this project's (scripts/xray-core.mjs).
+    const patched = m.path === "github.com/xtls/xray-core" ? " with this project's js/wasm patches (patches/xray-core)" : "";
+    out.push("-".repeat(72), `${m.path} ${m.version}${patched}`, "");
     for (const f of files) out.push(`${f}:`, "", readFileSync(join(m.dir, f), "utf8").trimEnd(), "");
   }
   return out.join("\n");

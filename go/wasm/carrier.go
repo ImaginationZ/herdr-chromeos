@@ -2,8 +2,10 @@
 
 package main
 
-// A connection a network component dialed (tailnet.go, wireguard.go), handed
-// to the page as a carrier.
+// A net.Conn and the page's TcpCarrier (src/carrier/carrier.ts), each as
+// the other: for connections Go makes (the tailnet's, a WireGuard tunnel's,
+// a ProxyCommand's) and ones the page hands Go (Xray's outbound carriers, its
+// loopback listener's).
 
 import (
 	"errors"
@@ -113,4 +115,18 @@ func callEnd(cb js.Value, reason string) {
 	} else {
 		cb.Invoke(reason)
 	}
+}
+
+// connOf is a page's TcpCarrier as a net.Conn.
+func connOf(carrier js.Value) net.Conn {
+	conn := newJSConn(carrier.Get("write"), carrier.Get("close"))
+	carrier.Call("onData", js.FuncOf(func(_ js.Value, a []js.Value) any {
+		conn.push(bytesOf(arg(a)))
+		return nil
+	}))
+	carrier.Call("onEnd", js.FuncOf(func(_ js.Value, a []js.Value) any {
+		conn.ended(jsString(arg(a)))
+		return nil
+	}))
+	return conn
 }

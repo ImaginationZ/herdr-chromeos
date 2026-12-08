@@ -1,6 +1,7 @@
 // `~/.ssh/config` in the app's home, read as ssh reads it (ssh_config(5)),
 // for the keywords the app's SSH uses: Host, Match all, Include, HostName,
-// User, Port and IdentityFile. For each keyword the first value found wins,
+// User, Port, IdentityFile and ProxyCommand (one form only: a proxy on the
+// app's loopback, `nc -X 5 -x 127.0.0.1:PORT %h %p`). For each keyword the first value found wins,
 // IdentityFile adds up, and a target's own user and port come before the
 // file's. Other keywords are skipped, as `IgnoreUnknown *` would; a line ssh
 // would refuse is skipped with a warning, so it never stops a connection.
@@ -24,6 +25,52 @@ export interface Resolved {
   user: string;
   identityFiles: string[];
   warnings: string[];
+  /** The ProxyCommand, where there is one (not `none`). */
+  proxy?: Proxy;
+}
+
+/**
+ * A ProxyCommand of the one form the app takes, as OpenBSD netcat runs it on
+ * a laptop: `nc -X 5 -x 127.0.0.1:PORT %h %p` (SOCKS5) or `nc -X connect -x
+ * 127.0.0.1:PORT %h %p` (HTTP CONNECT). The app's SSH runs no program: it
+ * does what nc would, to the app's own loopback, where the app's Xray
+ * listens (go/proxydial). Every other ProxyCommand is an error to show.
+ */
+export interface Proxy {
+  kind: "socks5" | "http";
+  port: number;
+}
+
+/** The form the app takes, for the error a ProxyCommand of another form gets. */
+export const PROXY_FORM = "`nc -X 5 -x 127.0.0.1:PORT %h %p` (or -X connect)";
+
+/**
+ * A ProxyCommand's words as the app takes them: a proxy; null for `none` and
+ * for `tailscale nc %h %p` (the app's own tailnet device routes tailnet hosts
+ * with no ProxyCommand, as before, and every other host directly); or
+ * undefined for any other form.
+ */
+export function parseProxyCommand(args: string[]): Proxy | null | undefined {
+  if (args.length === 1 && args[0]!.toLowerCase() === "none") return null;
+  if (args.join(" ") === "tailscale nc %h %p") return null;
+  if (args[0] !== "nc" || args.length !== 7 || args[5] !== "%h" || args[6] !== "%p") return undefined;
+  let kind: Proxy["kind"] | undefined;
+  let address: string | undefined;
+  for (let i = 1; i < 5; i += 2) {
+    const flag = args[i];
+    const value = args[i + 1]!;
+    if (flag === "-X" && kind === undefined) {
+      kind = value === "5" ? "socks5" : value.toLowerCase() === "connect" ? "http" : undefined;
+      if (kind === undefined) return undefined;
+    } else if (flag === "-x" && address === undefined) address = value;
+    else return undefined;
+  }
+  // nc's own default ports: 1080 for SOCKS, 3128 for CONNECT.
+  const m = /^(127\.0\.0\.1|localhost)(?::([0-9]{1,5}))?$/.exec(address ?? "");
+  if (!kind || !m) return undefined;
+  const port = m[2] !== undefined ? Number(m[2]) : kind === "socks5" ? 1080 : 3128;
+  if (port < 1 || port > 65535) return undefined;
+  return { kind, port };
 }
 
 const unreachable = (message: string) => Object.assign(new Error(message), { kind: "unreachable" });
@@ -137,6 +184,8 @@ interface Found {
   port?: number;
   identityFiles: string[];
   warnings: string[];
+  /** The first ProxyCommand: a proxy, null for `none`, or where a line of another form is. */
+  proxy?: Proxy | null | { other: string };
 }
 
 interface Source {
@@ -205,6 +254,12 @@ async function readConfig(src: Source, alias: string, path: string, found: Found
       case "identityfile":
         if (value.toLowerCase() !== "none") found.identityFiles.push(expandPath(value, HOME));
         break;
+      case "proxycommand":
+        if (found.proxy === undefined) {
+          const p = parseProxyCommand(args);
+          found.proxy = p === undefined ? { other: `${where(n)}: ProxyCommand ${args.join(" ")}` } : p;
+        }
+        break;
       default:
       // Not one the app's SSH uses: skipped, as `IgnoreUnknown *` would.
     }
@@ -233,7 +288,13 @@ export async function resolveTarget(home: AppHome, target: string, read?: ReadFi
       `~/.ssh/config gives ${t.host} IdentityFile ${other.replace(HOME, "~")}: the app's SSH signs only with this app's key, ~/.ssh/id_ed25519. Remove that IdentityFile, or name ~/.ssh/id_ed25519.`,
     );
   }
-  return { alias: t.host, host: found.hostname ?? t.host, port: t.port ?? found.port ?? 22, user, identityFiles: found.identityFiles, warnings: found.warnings };
+  if (found.proxy && "other" in found.proxy) {
+    throw unreachable(
+      `${found.proxy.other}: the app's SSH runs no program; the one ProxyCommand it takes is ${PROXY_FORM}, to a proxy of the app's Xray. Remove that ProxyCommand, or write it in that form.`,
+    );
+  }
+  const proxy = found.proxy ? { proxy: found.proxy } : {};
+  return { alias: t.host, host: found.hostname ?? t.host, port: t.port ?? found.port ?? 22, user, identityFiles: found.identityFiles, warnings: found.warnings, ...proxy };
 }
 
 /** A Host that names hosts, as Add machine lists them: its first name, its other names, and its HostName and User if given. */

@@ -1,6 +1,7 @@
 // A TcpCarrier over Chrome's Direct Sockets (TCPSocket), which only an
-// Isolated Web App gets; and a UdpCarrier over its UDPSocket in connected
-// mode, for WireGuard.
+// Isolated Web App gets; a UdpCarrier over its UDPSocket in connected
+// mode, for WireGuard; and a loopback listener (TCPServerSocket) whose
+// connections are carriers too, for the app's Xray (app/xray.ts).
 
 import type { TcpCarrier, UdpCarrier } from "./carrier.ts";
 
@@ -17,7 +18,14 @@ interface TCPSocketLike {
   close(): Promise<void>;
 }
 
+interface TCPServerSocketLike {
+  opened: Promise<{ readable: ReadableStream<TCPSocketLike>; localAddress: string; localPort: number }>;
+  closed: Promise<void>;
+  close(): Promise<void>;
+}
+
 declare const TCPSocket: (new (host: string, port: number, options?: { noDelay?: boolean; keepAliveDelay?: number }) => TCPSocketLike) | undefined;
+declare const TCPServerSocket: (new (address: string, options?: { localPort?: number; backlog?: number }) => TCPServerSocketLike) | undefined;
 
 export function directSocketsAvailable(): boolean {
   return typeof TCPSocket === "function";
@@ -27,7 +35,11 @@ export function directSocketsAvailable(): boolean {
 export async function openDirectSocket(host: string, port: number): Promise<TcpCarrier> {
   if (typeof TCPSocket !== "function") throw new Error("Direct Sockets are not available: the app must run as an installed Isolated Web App");
   const socket = new TCPSocket(host, port, { noDelay: true, keepAliveDelay: 30_000 });
-  const { readable, writable } = await socket.opened;
+  return carrierOf(socket, await socket.opened);
+}
+
+/** An open socket as a carrier. */
+function carrierOf(socket: TCPSocketLike, { readable, writable }: Pick<TCPSocketOpenInfo, "readable" | "writable">): TcpCarrier {
   const writer = writable.getWriter();
   const reader = readable.getReader();
   const data: Array<(bytes: Uint8Array) => void> = [];
@@ -135,6 +147,44 @@ export async function openDirectUdp(host: string, port: number): Promise<UdpCarr
     },
     onEnd(listener) {
       end.push(listener);
+    },
+  };
+}
+
+/**
+ * Listens on 127.0.0.1:port (TCPServerSocket, in an Isolated Web App only)
+ * and hands each connection it accepts to `accept` as a carrier; rejects
+ * when it cannot listen (no Direct Sockets, the port taken).
+ */
+export async function listenLoopback(port: number, accept: (carrier: TcpCarrier) => void): Promise<{ close(): void }> {
+  if (typeof TCPServerSocket !== "function") throw new Error("no TCPServerSocket here: the app must run as an installed Isolated Web App");
+  const server = new TCPServerSocket("127.0.0.1", { localPort: port });
+  const { readable } = await server.opened;
+  const reader = readable.getReader();
+  let closed = false;
+  void (async () => {
+    try {
+      for (;;) {
+        const { value: socket, done } = await reader.read();
+        if (done || !socket) break;
+        void socket.opened.then(
+          (info) => (closed ? void socket.close().catch(() => {}) : accept(carrierOf(socket, info))),
+          () => {},
+        );
+      }
+    } catch {
+      // closed
+    }
+  })();
+  return {
+    close() {
+      closed = true;
+      // The server closes only once its readable is no longer locked: the reader lets go first.
+      void reader
+        .cancel()
+        .catch(() => {})
+        .then(() => server.close())
+        .catch(() => {});
     },
   };
 }

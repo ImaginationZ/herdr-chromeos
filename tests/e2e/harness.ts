@@ -5,10 +5,11 @@
 // herdr-app's Add machine, and `hc machine add` typed in This computer's
 // terminal where Add machine says to (a host key, a refused device key).
 
-import { appendFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { connect as tcp } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { IWA_CSP, LAUNCH_ARGS } from "../../scripts/csp-check.mjs";
 import { HcConnection } from "../../upstream/doriterm/packages/client/src/connection.ts";
 import { SshByteLink } from "../../src/ssh/ssh-link.ts";
@@ -238,6 +239,43 @@ export async function startRig(opts: { headed?: boolean; args?: string[]; connec
   };
 }
 
+/**
+ * The rig's page installed as a dev-mode IWA, in a profile of its own: Chrome
+ * serves isolated-app://<id>/ from the rig's server and gives it what an
+ * installed app has, Direct Sockets (TCPSocket, TCPServerSocket) included,
+ * which a plain page never gets. Resolves the context and the app's origin.
+ */
+export async function installIwa(rig: Rig, args: string[] = LAUNCH_ARGS): Promise<{ ctx: BrowserContext; origin: string; close(): Promise<void> }> {
+  const dir = await mkdtemp(join(tmpdir(), "herdr-iwa-"));
+  const ctx = await chromium.launchPersistentContext(dir, {
+    channel: "chromium",
+    headless: true,
+    viewport: { width: 1100, height: 760 },
+    args: [...args, "--enable-features=IsolatedWebApps,IsolatedWebAppDevMode,DirectSockets", `--install-isolated-web-app-from-url=${rig.origin}`],
+  });
+  // The install's app ID is in the profile's preferences once Chrome writes them.
+  let origin = "";
+  for (const end = Date.now() + 3 * STEP; !origin; await Bun.sleep(300)) {
+    const prefs = await readFile(join(dir, "Default/Preferences"), "utf8").catch(() => "");
+    origin = /isolated-app:\/\/[a-z0-9]+/.exec(prefs)?.[0] ?? "";
+    if (!origin && Date.now() > end) {
+      await ctx.close();
+      throw new Error(`Chrome did not install ${rig.origin} as an IWA`);
+    }
+  }
+  // A TCPSocket to loopback or the local network needs Chrome's local network access: where Chrome asks the
+  // owner once, a test grants it (to every origin: Chrome takes no isolated-app: origin here).
+  await ctx.grantPermissions(["local-network-access"]);
+  return {
+    ctx,
+    origin,
+    async close() {
+      await ctx.close().catch(() => {});
+      await rm(dir, { recursive: true, force: true });
+    },
+  };
+}
+
 /** Collects console errors, page errors and CSP violations. */
 export function watch(page: Page, problems: string[]): void {
   page.on("console", (m) => {
@@ -252,13 +290,18 @@ export const appUrl = (rig: Rig, query = ""): string => `${rig.origin}/?relay=${
 
 /** Loads the app and waits until its window is drawn. */
 export async function load(rig: Rig, page: Page, query = ""): Promise<void> {
+  await loadAt(page, appUrl(rig, query));
+}
+
+/** Loads the app from `url` (the rig's page, or an installed IWA's: installIwa) and waits until its window is drawn. */
+export async function loadAt(page: Page, url: string): Promise<void> {
   await watchQuestions(page);
   await page.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (e) =>
       console.error(`CSP ${e.effectiveDirective} blocked ${e.blockedURI || "(inline)"} at ${e.sourceFile}:${e.lineNumber} sample=${e.sample}`),
     );
   });
-  await page.goto(appUrl(rig, query));
+  await page.goto(url);
   if (!(await page.evaluate(() => self.crossOriginIsolated))) throw new Error("the page is not cross-origin isolated");
   await page.waitForSelector("body[data-ready]", { timeout: STEP });
 }
