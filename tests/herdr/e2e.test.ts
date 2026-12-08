@@ -86,7 +86,7 @@ function serve(dir: string) {
   });
 }
 
-async function screen(width = 1280, height = 720): Promise<Page> {
+async function screen(width = 1280, height = 720, query = ""): Promise<Page> {
   const context = await browser.newContext({ viewport: { width, height } });
   const page = await context.newPage();
   const n = pages.length;
@@ -95,7 +95,7 @@ async function screen(width = 1280, height = 720): Promise<Page> {
     addEventListener("securitypolicyviolation", (e) => (window as any).__violation(`${e.violatedDirective} ${e.blockedURI}`)));
   page.on("pageerror", (e) => problems.push(`screen ${n}: ${e.message}`));
   page.on("console", (m) => m.type() === "error" && problems.push(`screen ${n} console: ${m.text()}`));
-  await page.goto(`http://127.0.0.1:${server.port}/`);
+  await page.goto(`http://127.0.0.1:${server.port}/${query}`);
   await page.waitForSelector("body[data-ready]", { timeout: STEP });
   await page.evaluate(() => document.fonts.ready);
   pages.push(page);
@@ -652,6 +652,170 @@ describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
     expect(await e2e(c, "s.missing()")).toEqual([]);
     expect(problems).toEqual([]);
   });
+});
+
+// Settings > Network (deviation 17, patch 0013) on a screen whose build has
+// network components: app/network.ts over stand-ins for herdrSsh's
+// tailnet, wireguard and xray (page/fake-network.js). The real components
+// drive it in tests/e2e/tailnet.ts, wireguard.ts and xray.ts; the frames'
+// screen above has none, and no Network page.
+describe("Settings > Network (deviation 17)", () => {
+  let n: Page;
+  const WG = "/home/herdr-chromeos/.config/wireguard";
+  const XRAY = "/home/herdr-chromeos/.config/xray/config.json";
+  const WG0 = "[Interface]\nPrivateKey = b2xkLWtleQ==\nAddress = 10.9.0.2/32\n\n[Peer]\nPublicKey = cGVlcg==\nEndpoint = 127.0.0.1:51820\nAllowedIPs = 10.9.0.0/24\n";
+  const click = (id: string) => n.locator(`[data-gk-id="${id}"]`).first().click();
+  const page = () => n.locator('[data-gk-id="st-body"]');
+  const shows = (text: string, what = text) => until(async () => (await page().innerText()).includes(text), what);
+  const file = (path: string) => e2e(n, `s.homeStore.files.get(${JSON.stringify(path)}) ?? null`) as Promise<string | null>;
+  const calls = () => e2e(n, "s.net.calls") as Promise<any[]>;
+  const net = (f: string) => e2e(n, `s.net.${f}`);
+
+  test("the page follows Machines, a group per component, and reads the state live", async () => {
+    n = await screen(1280, 800, "?network=1");
+    await e2e(n, `(s.homeStore.files.set(${JSON.stringify(`${WG}/wg0.conf`)}, ${JSON.stringify(WG0)}), s.homeStore.files.set(${JSON.stringify(XRAY)}, '{"inbounds":[]}'))`);
+    await e2e(n, `s.herdr.run("app.settings", { section: "network" })`);
+    await until(async () => (await n.locator('[data-gk-id="st-nav"]').count()) > 0, "Settings");
+    const nav = (await n.locator('[data-gk-id="st-nav"]').innerText()).split("\n").filter(Boolean);
+    expect(nav).toEqual(["Settings", "Look", "Machines", "Network", "Alerts", "Updates"]);
+    await shows("This device: Logged out");
+    for (const g of ["Tailscale", "WireGuard", "Xray"]) expect(await page().innerText()).toContain(g);
+    await shows("Down · ~/.config/wireguard/wg0.conf", "wg0 listed, down");
+    await shows("Not running. Start runs ~/.config/xray/config.json, as xray up.");
+    // A change made elsewhere (This computer's shell) shows within a poll.
+    await e2e(n, `s.net.modules.xray.up(${JSON.stringify(XRAY)}, "{}")`);
+    await shows("Running from ~/.config/xray/config.json since", "Xray started in the terminal shows");
+    await e2e(n, "s.net.modules.xray.down()");
+    await shows("Not running.");
+    await n.screenshot({ path: join(SHOTS, "settings-network.png") });
+  }, 60_000);
+
+  test("Tailscale: Up with a login link, Down, Up again, Log out after a confirm, Up with an auth key", async () => {
+    await n.locator('[data-gk-id="st-ts-server"] input').fill("https://control.tailnet.test");
+    await click("st-ts-up");
+    await until(async () => (await n.locator('[data-gk-id="st-ts-login"]').count()) > 0, "the login link");
+    expect(await n.locator('[data-gk-id="st-ts-login"]').innerText()).toBe("https://login.tailnet.test/a/0123abcd");
+    await n.screenshot({ path: join(SHOTS, "settings-network-tailscale-login.png") });
+    await click("st-ts-login");
+    await until(async () => (await net("opened")).length === 1, "the link opened");
+    expect(await net("opened")).toEqual(["https://login.tailnet.test/a/0123abcd"]);
+    await net("completeLogin()");
+    await shows("This device: Running");
+    await shows("herdr-chromeos · 100.64.0.7, fd7a:115c:a1e0::7 · 2 other devices, 1 online");
+    expect((await calls()).find((c) => c[0] === "tailscale.up")).toEqual(["tailscale.up", { loginServer: "https://control.tailnet.test" }]);
+    await click("st-ts-down");
+    await shows("This device: Stopped");
+    await click("st-ts-up");
+    await shows("This device: Running", "up again, no login");
+    await click("st-ts-logout");
+    await shows("Log out? This device leaves the tailnet and is forgotten");
+    await click("st-ts-logout-confirm");
+    await shows("This device: Logged out");
+    await n.locator('[data-gk-id="st-ts-key"] input').fill("tskey-auth-secret-0001");
+    expect(await n.locator('[data-gk-id="st-ts-key"] input').getAttribute("type")).toBe("password");
+    await click("st-ts-up");
+    await shows("This device: Running", "up with an auth key");
+    expect((await calls()).filter((c) => c[0] === "tailscale.up").at(-1)[1].authKey).toBe("tskey-auth-secret-0001");
+    expect(await n.evaluate(() => document.body.innerText)).not.toContain("tskey-auth-secret");
+  }, 60_000);
+
+  test("WireGuard: toggles, Import a .conf (a confirm before it replaces one), New key pair with the private key off the screen", async () => {
+    await click("st-wg-toggle-wg0");
+    await shows("10.9.0.2/32 · peer 127.0.0.1:51820 · AllowedIPs 10.9.0.0/24 · latest handshake 1 minute, 5 seconds ago", "wg0 up, its status");
+    expect(await net("upNames()")).toEqual(["wg0"]);
+    expect((await calls()).find((c) => c[0] === "wireguard.up")).toEqual(["wireguard.up", "wg0", `${WG}/wg0.conf`]);
+    await click("st-wg-toggle-wg0");
+    await shows("Down · ~/.config/wireguard/wg0.conf");
+    expect(await net("upNames()")).toEqual([]);
+    // Import: a new file is written as it is; one that would replace a file asks first.
+    const wg1 = WG0.replace("10.9.0.2", "10.9.1.2");
+    await net(`willPick({ name: "wg1.conf", text: ${JSON.stringify(wg1)} })`);
+    await click("st-wg-import");
+    await shows("Imported ~/.config/wireguard/wg1.conf.");
+    expect(await file(`${WG}/wg1.conf`)).toBe(wg1);
+    await shows("Down · ~/.config/wireguard/wg1.conf", "wg1 listed");
+    await net(`willPick({ name: "wg1.conf", text: ${JSON.stringify(`${wg1}# changed\n`)} })`);
+    await click("st-wg-import");
+    await shows("~/.config/wireguard/wg1.conf is there: replace it with the file you picked?");
+    await click("st-wg-import-cancel");
+    await until(async () => !(await page().innerText()).includes("replace it with"), "the confirm gone");
+    expect(await file(`${WG}/wg1.conf`)).toBe(wg1);
+    await net(`willPick({ name: "wg1.conf", text: ${JSON.stringify(`${wg1}# changed\n`)} })`);
+    await click("st-wg-import");
+    await click("st-wg-import-confirm");
+    await until(async () => (await file(`${WG}/wg1.conf`)) === `${wg1}# changed\n`, "wg1.conf replaced");
+    for (const [name, text, error] of [["bad name!.conf", WG0, "a wg-quick file is NAME.conf"], ["wg3.conf", "PrivateKey = x\n", "wg3.conf: line 1"]]) {
+      await net(`willPick({ name: ${JSON.stringify(name)}, text: ${JSON.stringify(text)} })`);
+      await click("st-wg-import");
+      await shows(error!);
+    }
+    // New key pair: a new file, then a key replaced in one that has one, after a confirm.
+    await n.locator('[data-gk-id="st-wg-key-name"] input').fill("wg2");
+    await click("st-wg-key");
+    await shows("Written to ~/.config/wireguard/wg2.conf. The public key, for the peer:");
+    expect(await n.locator('[data-gk-id="st-wg-pub-key"]').innerText()).toBe(`${"Q".repeat(42)}1=`);
+    const wg2 = (await file(`${WG}/wg2.conf`))!;
+    expect(wg2.split("\n").slice(0, 2)).toEqual(["[Interface]", `PrivateKey = ${"P".repeat(42)}1=`]);
+    expect(wg2).toContain("# AllowedIPs = ");
+    await click("st-wg-copy");
+    await shows("Copied");
+    await n.locator('[data-gk-id="st-wg-key-name"] input').fill("wg0");
+    await click("st-wg-key");
+    await shows("~/.config/wireguard/wg0.conf has a private key: replace it? Its peers then need the new public key.");
+    await click("st-wg-key-confirm");
+    await shows("Its private key is now in ~/.config/wireguard/wg0.conf.");
+    expect(await file(`${WG}/wg0.conf`)).toBe(WG0.replace("PrivateKey = b2xkLWtleQ==", `PrivateKey = ${"P".repeat(42)}2=`));
+    const text = await n.evaluate(() => document.body.innerText);
+    expect(text).not.toContain("PPPPPPPP");
+    expect(text).not.toContain("b2xkLWtleQ");
+    await n.screenshot({ path: join(SHOTS, "settings-network-wireguard.png") });
+  }, 60_000);
+
+  test("Xray: Start and Stop, its inbounds with ChromeOS's proxy, the log without user IDs or emails, Import config.json", async () => {
+    await click("st-xr-start");
+    await shows("Running from ~/.config/xray/config.json since");
+    await shows("socks · 127.0.0.1:10808 · ChromeOS's proxy: SOCKS host 127.0.0.1, port 10808");
+    await shows("http · 127.0.0.1:10809 · Not for ChromeOS: no TCPServerSocket: not an installed app");
+    await shows("Warning: inbound socks-in: no listen address");
+    const log = await n.locator('[data-gk-id="st-xr-log"]').innerText();
+    expect(log).toContain("email: (hidden)");
+    expect(log).toContain("user (id hidden) connected");
+    expect(log).not.toContain("0f1e2d3c");
+    expect(log).not.toContain("@host.invalid");
+    await n.screenshot({ path: join(SHOTS, "settings-network-xray.png") });
+    await click("st-xr-stop");
+    await shows("Not running. Start runs ~/.config/xray/config.json");
+    expect((await calls()).filter((c) => c[0].startsWith("xray.")).map((c) => c[0])).toEqual(["xray.up", "xray.down", "xray.up", "xray.down"]);
+    // Import: checked first, then a confirm, as config.json is there.
+    await net(`willPick({ name: "broken.json", text: "{" })`);
+    await click("st-xr-import");
+    await shows("broken.json: infra/conf/serial: failed to read config");
+    await net(`willPick({ name: "client.json", text: '{"inbounds":[{"port":1080}]}' })`);
+    await click("st-xr-import");
+    await shows("Replace ~/.config/xray/config.json with the file you picked?");
+    await click("st-xr-import-confirm");
+    await shows("Imported ~/.config/xray/config.json.");
+    expect(await file(XRAY)).toBe('{"inbounds":[{"port":1080}]}');
+  }, 60_000);
+
+  test("the page stops reading once Settings closes, and the window has no errors", async () => {
+    await until(async () => (await net("polls")) > 0, "polled");
+    await n.keyboard.press("Escape");
+    await until(async () => !(await e2e(n, "s.overlays()")).includes("settings"), "Settings closed");
+    const after = await net("polls");
+    await n.waitForTimeout(4000);
+    expect(await net("polls")).toBe(after);
+    // Elsewhere in Settings, nothing reads the network either.
+    await e2e(n, `s.herdr.run("app.settings", { section: "alerts" })`);
+    await until(async () => (await n.locator('[data-gk-id="st-nav"]').count()) > 0, "Settings again");
+    const there = await net("polls");
+    await n.waitForTimeout(3500);
+    expect(await net("polls")).toBe(there);
+    await n.keyboard.press("Escape");
+    expect(await e2e(n, "s.errors()")).toEqual([]);
+    expect(await e2e(n, "s.missing()")).toEqual([]);
+    expect(problems).toEqual([]);
+  }, 60_000);
 });
 
 test("hc() from node agrees with the screens", async () => {
