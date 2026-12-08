@@ -711,12 +711,12 @@ describe("Settings > Network (deviation 17)", () => {
     await shows("Log out? This device leaves the tailnet and is forgotten");
     await click("st-ts-logout-confirm");
     await shows("This device: Logged out");
-    await n.locator('[data-gk-id="st-ts-key"] input').fill("tskey-auth-secret-0001");
+    await n.locator('[data-gk-id="st-ts-key"] input').fill("test-auth-key-0001");
     expect(await n.locator('[data-gk-id="st-ts-key"] input').getAttribute("type")).toBe("password");
     await click("st-ts-up");
     await shows("This device: Running", "up with an auth key");
-    expect((await calls()).filter((c) => c[0] === "tailscale.up").at(-1)[1].authKey).toBe("tskey-auth-secret-0001");
-    expect(await n.evaluate(() => document.body.innerText)).not.toContain("tskey-auth-secret");
+    expect((await calls()).filter((c) => c[0] === "tailscale.up").at(-1)[1].authKey).toBe("test-auth-key-0001");
+    expect(await n.evaluate(() => document.body.innerText)).not.toContain("test-auth-key");
   }, 60_000);
 
   test("WireGuard: toggles, Import a .conf (a confirm before it replaces one), New key pair with the private key off the screen", async () => {

@@ -72,7 +72,7 @@ func TestTailscale(t *testing.T) {
 	r.wait("100.64.0.9   herdr-chromeos   tagged-devices   js      -\r\n100.64.0.2   devbox           owner@           linux   -\r\n100.64.0.3   x1nano           owner@           linux   offline\r\n")
 	r.typed("tailscale ip -4 devbox; tailscale ip -6; tailscale ip nowhere\r")
 	r.wait("100.64.0.2\r\nfd7a:115c:a1e0::9\r\ntailscale ip: no device named \"nowhere\" in the tailnet\r\n")
-	r.typed("tailscale down; tailscale status; tailscale up --auth-key=tskey-x --login-server=https://hs.example.invalid; echo $?\r")
+	r.typed("tailscale down; tailscale status; tailscale up --auth-key=test-key --login-server=https://hs.example.invalid; echo $?\r")
 	r.wait("Tailscale is stopped.\r\n0\r\n")
 	r.typed("tailscale bogus\r")
 	r.wait("tailscale: unknown command \"bogus\"\r\nusage: tailscale <command> [flags]\r\n")
@@ -80,7 +80,7 @@ func TestTailscale(t *testing.T) {
 	r.wait("Logged out.\r\n")
 	tn.mu.Lock()
 	defer tn.mu.Unlock()
-	if len(tn.ups) != 2 || tn.ups[0] != (TailnetUp{Hostname: "herdr-dragonfly"}) || tn.ups[1] != (TailnetUp{AuthKey: "tskey-x", LoginServer: "https://hs.example.invalid"}) {
+	if len(tn.ups) != 2 || tn.ups[0] != (TailnetUp{Hostname: "herdr-dragonfly"}) || tn.ups[1] != (TailnetUp{AuthKey: "test-key", LoginServer: "https://hs.example.invalid"}) {
 		t.Fatalf("up got %+v", tn.ups)
 	}
 }
