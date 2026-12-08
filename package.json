@@ -12,7 +12,7 @@
     "build:ssh": "node scripts/build-ssh.mjs",
     "build:syntax": "cd rust/syntax && cargo build --locked --release --target wasm32-unknown-unknown && mkdir -p ../../dist && wasm-opt -Oz target/wasm32-unknown-unknown/release/herdr_syntax.wasm -o ../../dist/herdr-syntax.wasm && node ../../scripts/rust-notices.mjs ../../dist/herdr-syntax-notices.txt",
     "test:rust": "cd rust/syntax && cargo test --locked --release",
-    "test:go": "cd go && go vet ./... && go vet -tags herdr_tailscale ./... && go test -race ./... && go test -race -tags herdr_tailscale ./... && node ../scripts/upstream-check.mjs",
+    "test:go": "node scripts/xray-core.mjs && cd go && go vet ./... && go vet -tags herdr_tailscale ./... && go vet -tags herdr_xray ./... && go test -race ./... && go test -race -tags herdr_tailscale ./... && go test -race -tags herdr_xray ./... && node ../scripts/upstream-check.mjs",
     "test": "bun run build:ssh && bun run build:syntax && bun test",
     "check:csp": "node scripts/csp-check.mjs",
     "build:iwa": "node scripts/build-iwa.mjs",

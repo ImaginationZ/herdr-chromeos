@@ -1,0 +1,109 @@
+From: herdr-chromeos
+Subject: [PATCH 2/2] pad abstract unix socket names without syscall.RawSockaddrUnix
+
+Five places pad an "@@" abstract unix socket name to
+len(syscall.RawSockaddrUnix{}.Path), only on Linux and Android, where it
+is 108 (sun_path). js/wasm has no syscall.RawSockaddrUnix, so these
+packages do not build for GOOS=js. Write the length out; on Linux and
+Android it is the same, and other systems never reach it. Drop the
+syscall imports this leaves unused.
+---
+ common/utils/unixsocket.go           | 3 +--
+ infra/conf/transport_security.go     | 3 +--
+ infra/conf/trojan.go                 | 3 +--
+ infra/conf/vless.go                  | 3 +--
+ transport/internet/system_listener.go | 2 +-
+ 5 files changed, 5 insertions(+), 9 deletions(-)
+
+diff --git a/common/utils/unixsocket.go b/common/utils/unixsocket.go
+--- a/common/utils/unixsocket.go
++++ b/common/utils/unixsocket.go
+@@ -4,7 +4,6 @@
+ 	"path/filepath"
+ 	"runtime"
+ 	"strings"
+-	"syscall"
+ )
+
+ // ResolveSocketPath applies platform-specific transformations to a Unix
+@@ -26,7 +25,7 @@
+ 		return path
+ 	}
+ 	if len(path) > 1 && path[1] == '@' {
+-		fullAddr := make([]byte, len(syscall.RawSockaddrUnix{}.Path))
++		fullAddr := make([]byte, 108) // sun_path on Linux and Android
+ 		copy(fullAddr, path[1:])
+ 		return string(fullAddr)
+ 	}
+diff --git a/infra/conf/transport_security.go b/infra/conf/transport_security.go
+--- a/infra/conf/transport_security.go
++++ b/infra/conf/transport_security.go
+@@ -9,7 +9,6 @@
+ 	"runtime"
+ 	"strconv"
+ 	"strings"
+-	"syscall"
+
+ 	"github.com/xtls/xray-core/common/errors"
+ 	"github.com/xtls/xray-core/common/net"
+@@ -72,7 +71,7 @@
+ 			case '@', '/':
+ 				c.Type = "unix"
+ 				if s[0] == '@' && len(s) > 1 && s[1] == '@' && (runtime.GOOS == "linux" || runtime.GOOS == "android") {
+-					fullAddr := make([]byte, len(syscall.RawSockaddrUnix{}.Path)) // may need padding to work with haproxy
++					fullAddr := make([]byte, 108) // sun_path on Linux and Android; may need padding to work with haproxy
+ 					copy(fullAddr, s[1:])
+ 					s = string(fullAddr)
+ 				}
+diff --git a/infra/conf/trojan.go b/infra/conf/trojan.go
+--- a/infra/conf/trojan.go
++++ b/infra/conf/trojan.go
+@@ -6,7 +6,6 @@
+ 	"runtime"
+ 	"strconv"
+ 	"strings"
+-	"syscall"
+
+ 	"github.com/xtls/xray-core/common/errors"
+ 	"github.com/xtls/xray-core/common/net"
+@@ -180,7 +179,7 @@
+ 			} else if filepath.IsAbs(fb.Dest) || fb.Dest[0] == '@' {
+ 				fb.Type = "unix"
+ 				if strings.HasPrefix(fb.Dest, "@@") && (runtime.GOOS == "linux" || runtime.GOOS == "android") {
+-					fullAddr := make([]byte, len(syscall.RawSockaddrUnix{}.Path)) // may need padding to work with haproxy
++					fullAddr := make([]byte, 108) // sun_path on Linux and Android; may need padding to work with haproxy
+ 					copy(fullAddr, fb.Dest[1:])
+ 					fb.Dest = string(fullAddr)
+ 				}
+diff --git a/infra/conf/vless.go b/infra/conf/vless.go
+--- a/infra/conf/vless.go
++++ b/infra/conf/vless.go
+@@ -7,7 +7,6 @@
+ 	"runtime"
+ 	"strconv"
+ 	"strings"
+-	"syscall"
+
+ 	"github.com/xtls/xray-core/common/errors"
+ 	"github.com/xtls/xray-core/common/net"
+@@ -190,7 +189,7 @@
+ 			} else if filepath.IsAbs(fb.Dest) || fb.Dest[0] == '@' {
+ 				fb.Type = "unix"
+ 				if strings.HasPrefix(fb.Dest, "@@") && (runtime.GOOS == "linux" || runtime.GOOS == "android") {
+-					fullAddr := make([]byte, len(syscall.RawSockaddrUnix{}.Path)) // may need padding to work with haproxy
++					fullAddr := make([]byte, 108) // sun_path on Linux and Android; may need padding to work with haproxy
+ 					copy(fullAddr, fb.Dest[1:])
+ 					fb.Dest = string(fullAddr)
+ 				}
+diff --git a/transport/internet/system_listener.go b/transport/internet/system_listener.go
+--- a/transport/internet/system_listener.go
++++ b/transport/internet/system_listener.go
+@@ -121,7 +121,7 @@
+ 			// linux abstract unix domain socket is lockfree
+ 			if len(address) > 1 && address[1] == '@' {
+ 				// but may need padding to work with haproxy
+-				fullAddr := make([]byte, len(syscall.RawSockaddrUnix{}.Path))
++				fullAddr := make([]byte, 108) // sun_path on Linux and Android
+ 				copy(fullAddr, address[1:])
+ 				address = string(fullAddr)
+ 			}
