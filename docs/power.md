@@ -102,6 +102,10 @@ minutes; shown again, its screen comes back as after a reconnect.
   again with the first connection through it (`app/tailnet.ts`): about
   0.1 s from its kept state on loopback, plus control's round trips
   (docs/spike-networks.md). Running, it cost 0.06% of a core when idle there.
+  WireGuard tunnels let their UDP sockets go too (`app/wireguard.ts`), so
+  no keepalive or handshake goes out while hidden; the next connection
+  through a tunnel opens its socket again, and its first packet does the
+  handshake.
 - **What is left while released** is the window's own timers (the mods'
   polls, such as `sheet-side`'s 250 ms check, which skips work while the
   window is hidden, and its 15 s machine list), all of which a real hidden
