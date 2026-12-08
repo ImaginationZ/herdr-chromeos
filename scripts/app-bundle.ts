@@ -127,8 +127,10 @@ export function licenses(out: string): void {
     [join(root, "dist/herdr-ssh-notices.txt"), "THIRD-PARTY-go.txt"],
   ];
   for (const [from, to] of files) cpSync(from, join(dir, to));
-  // Tailscale is in the wasm only in builds with it (scripts/variants.mjs); its notices say which.
-  const tailscale = readFileSync(join(root, "dist/herdr-ssh-notices.txt"), "utf8").includes("\ntailscale.com ");
+  // Tailscale and WireGuard are in the wasm only in builds with them (scripts/variants.mjs); its notices say which.
+  const goNotices = readFileSync(join(root, "dist/herdr-ssh-notices.txt"), "utf8");
+  const tailscale = goNotices.includes("\ntailscale.com ");
+  const wireguard = goNotices.includes("\ngolang.zx2c4.com/wireguard ");
   writeFileSync(join(dir, "NOTICE"), [
     "Herdr for ChromeOS",
     "",
@@ -151,7 +153,15 @@ export function licenses(out: string): void {
     "its bundled grammars), built from rust/syntax; its crates and their",
     "licenses are in THIRD-PARTY-rust-syntax.txt.",
     "",
-    ...(tailscale
+    ...(wireguard
+      ? [
+          `herdr-ssh.wasm is this app's SSH, its shell${tailscale ? ", its tailnet device" : ""} and its WireGuard`,
+          "tunnels, built from go with Go's standard library, golang.org/x/crypto,",
+          `mvdan.cc/sh${tailscale ? ", Tailscale (tailscale.com, BSD-3-Clause)" : ""} and wireguard-go`,
+          "(golang.zx2c4.com/wireguard, MIT, with gVisor); the modules and their",
+          "licenses are in THIRD-PARTY-go.txt.",
+        ]
+      : tailscale
       ? [
           "herdr-ssh.wasm is this app's SSH, its shell and its tailnet device,",
           "built from go with Go's standard library, golang.org/x/crypto,",

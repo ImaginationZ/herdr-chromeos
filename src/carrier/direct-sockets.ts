@@ -1,7 +1,8 @@
 // A TcpCarrier over Chrome's Direct Sockets (TCPSocket), which only an
-// Isolated Web App gets.
+// Isolated Web App gets; and a UdpCarrier over its UDPSocket in connected
+// mode, for WireGuard.
 
-import type { TcpCarrier } from "./carrier.ts";
+import type { TcpCarrier, UdpCarrier } from "./carrier.ts";
 
 interface TCPSocketOpenInfo {
   readable: ReadableStream<Uint8Array>;
@@ -71,9 +72,77 @@ export async function openDirectSocket(host: string, port: number): Promise<TcpC
   };
 }
 
+interface UDPMessage {
+  data: ArrayBuffer | ArrayBufferView;
+}
+
+interface UDPSocketOpenInfo {
+  readable: ReadableStream<UDPMessage>;
+  writable: WritableStream<UDPMessage>;
+  remoteAddress: string;
+  remotePort: number;
+}
+
+interface UDPSocketLike {
+  opened: Promise<UDPSocketOpenInfo>;
+  close(): Promise<void>;
+}
+
+declare const UDPSocket: (new (options: { remoteAddress: string; remotePort: number }) => UDPSocketLike) | undefined;
+
+/** Opens a UDP socket connected to host:port (Chrome resolves a name); one message per datagram. */
+export async function openDirectUdp(host: string, port: number): Promise<UdpCarrier> {
+  if (typeof UDPSocket !== "function") throw new Error("Direct Sockets are not available: the app must run as an installed Isolated Web App");
+  const socket = new UDPSocket({ remoteAddress: host, remotePort: port });
+  const { readable, writable, remoteAddress } = await socket.opened;
+  const writer = writable.getWriter();
+  const reader = readable.getReader();
+  const data: Array<(datagram: Uint8Array) => void> = [];
+  const end: Array<(reason?: string) => void> = [];
+  let ended = false;
+  const finish = (reason?: string) => {
+    if (ended) return;
+    ended = true;
+    for (const listener of end) listener(reason);
+  };
+  void (async () => {
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        const d = value.data;
+        const bytes = d instanceof ArrayBuffer ? new Uint8Array(d) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
+        for (const listener of data) listener(bytes);
+      }
+      finish();
+    } catch (error) {
+      finish(error instanceof Error ? error.message : String(error));
+    }
+  })();
+  return {
+    remoteAddress,
+    send(datagram) {
+      // A datagram that cannot go is lost, as UDP's are; the socket stays.
+      void writer.write({ data: datagram.slice() }).catch(() => {});
+    },
+    close() {
+      void socket.close().catch(() => {});
+      finish();
+    },
+    onMessage(listener) {
+      data.push(listener);
+    },
+    onEnd(listener) {
+      end.push(listener);
+    },
+  };
+}
+
 export const directSockets: import("./carrier.ts").CarrierKind = {
   id: "direct-sockets",
   label: "Direct",
   available: directSocketsAvailable,
   open: (host, port) => openDirectSocket(host, port),
+  openUdp: (host, port) => openDirectUdp(host, port),
 };

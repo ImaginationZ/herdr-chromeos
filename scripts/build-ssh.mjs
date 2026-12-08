@@ -39,6 +39,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     chmodSync(join(root, "dist/wasm_exec.js"), 0o644);
     run(["build", "-o", join(root, "dist/testsshd"), "./cmd/testsshd"]);
     run(["build", "-o", join(root, "dist/testtailnet"), "./cmd/testtailnet"]);
+    run(["build", "-o", join(root, "dist/testwireguard"), "./cmd/testwireguard"]);
     writeGoNotices(join(root, "dist/herdr-ssh-notices.txt"), ids);
   }
 }
