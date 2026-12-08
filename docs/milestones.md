@@ -756,3 +756,21 @@ itself; `wg-quick up` against a real server; `xray up` with a real server,
 `hc machine add` through its `ProxyCommand`, and ChromeOS's proxy setting;
 Settings > Network with ChromeOS's real file picker; `keys/wireguard.pem`
 backed up with the other keys.
+
+## 0.8.1: released
+
+Released 2026-12-07 (`v0.8.1`): Tailscale's direct paths (the owner,
+2026-12-07, first in *To do*): a Direct Sockets `UDPSocket` in bound mode
+lent to magicsock through `patches/tailscale` (`magicsock.SetJSPacketListener`;
+`scripts/patched-modules.mjs`, which Xray-core's copy moved to), the wasm
+keeping `udptransport` and `nattraversal`, DERP as the fallback;
+`tests/e2e/tailnet.ts` checks a peer goes direct over the relay's bound UDP
+stand-in and a loopback STUN. And `herdr-ssh.wasm` gzipped in each bundle,
+unpacked by the page with `DecompressionStream`: base 9.8 MB (was 19.0),
+Tailscale 14.3 (39.0), WireGuard 11.0 (25.2), the owner's 24.7 (95.2, now
+far under a gist file's 100 MiB). `panels.test.ts`'s one hang was a run
+beside a release build rewriting `dist/`: three runs alone pass.
+
+For the owner, on the Dragonfly: a bound `UDPSocket` in a real IWA (never
+run before) and `tailscale status` showing `active; direct` to devbox; the
+checks left from 0.8.0.

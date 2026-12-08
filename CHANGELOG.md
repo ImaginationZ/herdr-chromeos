@@ -4,8 +4,18 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
-## [0.8.0] - 2026-12-07
+## [0.8.1] - 2026-12-07
 <!-- spotlight -->
+
+### New
+
+- **Tailscale goes direct, in the Tailscale variant.** The app's device now reaches a tailnet peer directly over UDP once it finds a way through the network, as Tailscale on a laptop does, and through Tailscale's relays (DERP) until then, or where no way is found. tailscale status shows each active peer's path: active; direct and the address, or active; relay and the relay's region.
+
+### Changed
+
+- **Smaller downloads.** Each variant's bundle holds its network code compressed: about half its former size for the base variant and about a third for the Tailscale variant, so installs and updates download faster.
+
+## [0.8.0] - 2026-12-07
 
 ### New
 

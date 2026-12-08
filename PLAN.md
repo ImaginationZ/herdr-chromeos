@@ -472,8 +472,8 @@ the in-app core is unchanged. In order:
    and released when the window is hidden (docs/power.md). A tag and ACL
    in fleet's `tailnet/` and `from=` in `authorized_keys` are optional now,
    the owner's choice. Left: the owner's try on the Dragonfly against the
-   real tailnet; later, direct paths over Direct Sockets UDP, in the IWA
-   only.
+   real tailnet. Direct paths over Direct Sockets UDP: released in 0.8.1
+   (patches/tailscale), DERP as the fallback.
 2. **Xray**: done 2026-12-07, released in 0.8.0 (the owner's variant) (docs/milestones.md, *After M5: Xray*; docs/xray.md). The
    owner's decisions, 2026-12-07: upstream Xray-core v26.11.9 with the
    smallest `js/wasm` patches (two), Go 1.27.4; in the owner's variant and
@@ -526,7 +526,7 @@ Personal layouts stay out with deviation 14.
 
 ## To do
 
-As of 2026-12-07, after 0.8.0; in no fixed order unless marked.
+As of 2026-12-07, after 0.8.1; in no fixed order unless marked.
 
 - **The owner's checks on the Dragonfly**: the move to the owner's variant
   (export, a fresh install, import); an update arriving by itself; `tailscale
@@ -539,8 +539,8 @@ As of 2026-12-07, after 0.8.0; in no fixed order unless marked.
   (17) were agreed 2026-12-07.
 - **Xray, later perhaps**: UDP over Direct Sockets, geo files; the two
   `js/wasm` patches proposed upstream, only when the owner asks.
-- **Tailscale's direct paths** (first, the owner, 2026-12-07): done, not
-  released. A bound Direct Sockets `UDPSocket` for magicsock, DERP as the
+- **Tailscale's direct paths** (first, the owner, 2026-12-07): released in
+  0.8.1. A bound Direct Sockets `UDPSocket` for magicsock, DERP as the
   fallback, with `patches/tailscale` (one patch, `scripts/patched-modules.mjs`)
   and the wasm keeping `udptransport` and `nattraversal`; tested end to end
   over the relay's stand-in (`tests/e2e/tailnet.ts`, step 3). On the
@@ -550,7 +550,4 @@ As of 2026-12-07, after 0.8.0; in no fixed order unless marked.
   come from is the owner's choice.
 - **Two windows on one terminal**: wait for herdr-core's and herdr-app's
   size_control releases, then `hc update` on `devbox` and check again.
-- **Next release (0.8.1)**: the bundles hold `app/herdr-ssh.wasm.gz`, which
-  the page unpacks with `DecompressionStream`: the owner's bundle about
-  24 MB, not 95 MB (a gist file's limit is 100 MiB). Done, not released.
 
