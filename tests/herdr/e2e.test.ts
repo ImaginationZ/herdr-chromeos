@@ -637,9 +637,9 @@ describe("herdr-app's frames: welcome, Settings, palette, What's new", () => {
     await e2e(c, `s.herdr.run("app.whats_new", {})`);
     await shown(c, "whatsnew");
     const n = c.locator('[data-gk-id="whatsnew"]');
-    // The newest version's first headline, as CHANGELOG.md has it.
+    // The newest version's first headline, as CHANGELOG.md has it (an [Unreleased] section is not a version).
     const changelog = readFileSync(join(import.meta.dir, "../../CHANGELOG.md"), "utf8");
-    const headline = /\*\*(.+?)\*\*/.exec(changelog.slice(changelog.indexOf("\n## [")))![1]!;
+    const headline = /\*\*(.+?)\*\*/.exec(changelog.slice(changelog.search(/\n## \[[^\]]+\] - /)))![1]!;
     await until(async () => (await n.innerText()).includes(headline), `the newest version's notes (CHANGELOG.md: ${headline})`);
     expect(await n.innerText()).not.toContain("Send feedback");
     await c.screenshot({ path: join(SHOTS, "whatsnew.png") });

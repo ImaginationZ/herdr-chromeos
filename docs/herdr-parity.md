@@ -116,6 +116,86 @@ upstream, and Tailscale first.
   checks a release: its `herdr-ssh.wasm` was built from the tag's clean
   commit with go.sum's modules, and rebuilds to the same bytes.
 
+### WireGuard (proposed, 2026-12-07)
+
+Step 3 of PLAN.md, *After M5: networks and personal mods*: the app brings
+up WireGuard tunnels of its own, as wg-quick does on a laptop, each a
+wireguard-go device with its tun/netstack compiled into the app's
+WebAssembly (`go/wgquick`; docs/spike-networks.md, *WireGuard*). The
+owner's decisions, 2026-12-07: network component `wireguard` (Go tag
+`herdr_wireguard`), a public variant of its own and in the owner's
+variant, wireguard-go at its latest commit, unmodified, and the behavior
+of wg-quick on a laptop. The rest of this section is proposed: the owner
+agrees to it, or changes it, later.
+
+- **As on a laptop running wg-quick**: This computer's shell has
+  `wg-quick up|down NAME` (or a path to `NAME.conf`), `wg show [NAME |
+  all | interfaces] [public-key]`, `wg genkey`, `wg genpsk` and `wg pubkey`
+  (stdin), with wg's words (`interface:`, `peer:`, `latest handshake:`,
+  `` `wg0' already exists ``). `wg show` prints `private key: (hidden)` and
+  `preshared key: (hidden)`, never a key's value. Several tunnels may be
+  up at once. A key made in the app (`wg genkey > ~/.config/wireguard/wg0.key`)
+  goes into the file as on a laptop.
+- **The files**: wg-quick's format in the app's home, at
+  `~/.config/wireguard/NAME.conf` (a laptop's `/etc/wireguard/NAME.conf`;
+  the app's home has no `/etc`). `[Interface]` takes `PrivateKey`,
+  `Address`, `DNS` (addresses are servers, other entries search domains)
+  and `MTU` (1420 by default); `[Peer]` takes `PublicKey`, `PresharedKey`,
+  `Endpoint`, `AllowedIPs` and `PersistentKeepalive`. The keys are in the
+  files, as the device key is in `~/.ssh/id_ed25519`, so an export carries
+  them (intended, the owner, 2026-12-07).
+- **Routing**: once a tunnel is up, the app's ssh, `hc machine add` and
+  Add machine to an address inside a peer's `AllowedIPs` go through it.
+  The longest prefix wins across tunnels, and on a tie the tunnel up first
+  (a laptop refuses a second route to the same prefix). `AllowedIPs =
+  0.0.0.0/0, ::/0` sends every ssh through the tunnel, but never to a
+  peer's endpoint itself (its address, or the one its name resolved to),
+  as wg-quick on macOS routes the endpoint around the tunnel. A tailnet's addresses
+  and MagicDNS names go to the tailnet first (`viaTailnet` before
+  `viaWireguard`, `app/boot.ts`).
+- **DNS**: while a tunnel whose file sets `DNS` is up (the one up last, as
+  resolvconf orders them), the app looks every host name up with that
+  server, inside the tunnel, a name without a dot first with each search
+  domain, and then routes the address it answers: through a tunnel if one
+  routes it, else with the carrier. A name that server does not know fails,
+  as on the laptop. With no such tunnel up, names are the carrier's to
+  resolve, as before. A peer's `Endpoint` name is always the carrier's.
+- **Kept across restarts**: which tunnels are up is kept in IndexedDB
+  (`keys`, key `wireguard`: names and files only), and they come back up
+  at the app's start, each read again from its file, as `wg-quick@NAME`
+  units do at boot under systemd (the owner, 2026-12-07). On a laptop,
+  `wg-quick up` alone lasts until a reboot; here it lasts until `wg-quick
+  down`. A tunnel whose file is gone or wrong at start is dropped from the
+  list. An export does not carry the list: after an import, `wg-quick up`
+  again.
+- **Power**: after the window has been hidden for a while, the tunnels let
+  their sockets go with the other connections (no keepalives, no
+  handshakes), and the next connection through a tunnel opens them again
+  (docs/power.md).
+- **What it lacks**, proposed as deviations:
+  1. UDP is Direct Sockets' `UDPSocket` in connected mode, so in the
+     installed IWA only (the test build carries datagrams through its
+     relay). Each peer gets one socket connected to its endpoint: a peer
+     with no `Endpoint` is never reached, `ListenPort` is read and ignored,
+     and a peer that roams to another address is not heard, as the
+     app's side cannot listen.
+  2. A tunnel carries the app's own ssh only, not the Chromebook's
+     traffic: ChromeOS has its own WireGuard for that.
+  3. `Table`, `FwMark`, `SaveConfig` and the `PreUp`, `PostUp`, `PreDown`
+     and `PostDown` hooks are read and ignored, with a warning: the app has
+     no routing tables, and its shell runs no outside program. Another
+     unknown key fails, as `wg setconf` fails.
+  4. No `wg set`, `wg setconf`, `wg showconf`, `wg syncconf`, `wg-quick
+     save` or `wg-quick strip`; `wg show` prints no `listening port`.
+- **wireguard-go as published**: `golang.zx2c4.com/wireguard` at its
+  latest commit (b3bc704ef0ee, 2026-10-24) is a module in `go/go.mod`,
+  never copied or patched; with Tailscale in the same build, Go's module
+  selection takes Tailscale's newer gVisor, which wireguard-go's netstack
+  builds and runs with. `scripts/upstream-check.mjs` also fails when a
+  build without network components links wireguard-go or gVisor, when
+  one with Tailscale alone links wireguard-go, or when wireguard-go's
+  source is copied in.
+
 ## Deviations
 
 Agreed with the owner on 2026-12-04.

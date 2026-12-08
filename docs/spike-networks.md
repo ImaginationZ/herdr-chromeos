@@ -462,3 +462,19 @@ since it was served over plain HTTP outside the IWA's policy:
   page: it waits on goroutines that need the event loop. The app releases
   the node from a goroutine.
 
+
+WireGuard went in on 2026-12-07 (docs/herdr-parity.md, *WireGuard*), with
+`wireguard-go` at b3bc704ef0ee, as `go/wgquick`. As with Tailscale, no
+`ProxyCommand`: the app routes by each tunnel's `AllowedIPs`, as wg-quick
+does on a laptop, in place of the `wg nc` proposed above. What changed
+from the spike's `wgnode`:
+
+- The bind has a socket per peer's endpoint, each connected (Direct
+  Sockets' `UDPSocket` with `remoteAddress` and `remotePort`), opened on
+  the first datagram to it, so it opens again after the device's `Down`
+  and `Up` (the window hidden for long, then shown).
+- With Tailscale in the same build, Go's module selection takes
+  Tailscale's gVisor (20261117) over wireguard-go's own (20250503);
+  wireguard-go's netstack builds and passes its tests with it.
+- The test build's relay carries datagrams too (`&udp=1`), so
+  `tests/e2e/wireguard.ts` runs in Chromium with no Direct Sockets.

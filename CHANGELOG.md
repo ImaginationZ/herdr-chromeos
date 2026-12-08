@@ -4,6 +4,12 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
+## [Unreleased]
+
+### New
+
+- **WireGuard, in the WireGuard variant.** Put a wg-quick file in ~/.config/wireguard/NAME.conf and run wg-quick up NAME in This computer's terminal. ssh and hc machine add then reach the addresses in its AllowedIPs through the tunnel, and with DNS set, names are looked up through it too. wg show shows the tunnels, and wg genkey and wg pubkey make a key in the app. Tunnels that are up come back when the app starts, until wg-quick down.
+
 ## [0.7.1] - 2026-12-07
 
 ### Changed

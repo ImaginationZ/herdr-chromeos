@@ -614,3 +614,47 @@ base variant is signed by another key); `ssh-copy-id` per machine, `rm
 ~/.ssh/id_ed25519_webcrypto`, export, install the owner's variant from the
 gist's update URL, import, uninstall the old app. Back up
 `keys/owner.pem` with the other keys.
+
+## After M5: WireGuard
+
+Done on the branch `wireguard`, 2026-12-07, not yet merged or released
+(the owner, 2026-12-07: network component `wireguard`, Go tag
+`herdr_wireguard`, a public variant of its own and in the owner's variant;
+wireguard-go at its latest commit, unmodified; wg-quick's behavior on a
+laptop). `go/wgquick` reads wg-quick's files and runs each tunnel as a
+wireguard-go device (b3bc704ef0ee) with its tun/netstack, over a bind with
+one connected UDP socket per peer's endpoint. This computer's shell has
+`wg-quick up|down`, `wg show`, `wg genkey`, `wg genpsk` and `wg pubkey`
+(`go/shell/wg.go`). Once a tunnel is up, the app's ssh routes addresses in
+its `AllowedIPs` through it (`viaWireguard`, after `viaTailnet`), and with
+`DNS` set, looks names up with that server inside the tunnel. Which tunnels
+are up is kept in IndexedDB (`keys`, key `wireguard`), and they come back
+at the app's start; the window hidden for long lets their sockets go. The
+UDP carrier is Direct Sockets' `UDPSocket` in connected mode
+(`src/carrier/direct-sockets.ts`), and in the test build the relay with
+`&udp=1`. The `wireguard` variant (key `keys/wireguard.pem`, made at its
+first signing) and the README's row are in; the deviations are proposed in
+docs/herdr-parity.md, *WireGuard*, for the owner to agree.
+
+With Tailscale in the same build, Go's module selection takes Tailscale's
+gVisor (20261117) over wireguard-go's (20250503); both build and pass with
+it. `herdr-ssh.wasm`, raw (gzip -9): base 12,507,514 (3,287,332);
+WireGuard alone 18,597,516 (4,490,915), so +6.1 MB (+1.2 MB); Tailscale
+alone 32,398,899 (7,439,542); both 33,282,142 (7,616,012), so WireGuard
+adds 0.9 MB beside Tailscale.
+
+Checked in `devbox`: `bun run test:go` (vet and `-race` tests without a
+network component, with Tailscale and with WireGuard; `upstream-check`,
+which now also fails when the Tailscale-only build links wireguard-go);
+`bun test` 294 pass; `csp-check dist/iwa` no findings; on the full test
+build `tests/e2e/wireguard.ts` (a key made with `wg genkey`, `wg-quick up`,
+`hc machine add` by the tunnel address and by a name the tunnel's DNS
+answers, hidden and released, a reload bringing the tunnel back,
+`wg-quick down`), `tests/e2e/tailnet.ts` and `tests/e2e/iwa.ts` (13 steps)
+pass; `wireguard.ts` also on the WireGuard-only test build, and `iwa.ts`
+on the base one.
+
+Not run: Direct Sockets' `UDPSocket` itself (only an installed IWA has
+it; every UDP datagram here went through the test build's relay), and any
+real WireGuard server. For the owner: agree to or change the proposed
+deviations; on the Dragonfly, `wg-quick up` against a real server.

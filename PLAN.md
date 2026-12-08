@@ -480,9 +480,20 @@ the in-app core is unchanged. In order:
    Sockets in the IWA (REALITY and uTLS there only); over WebSocket also in
    the plain web app. Of the three, the one ChromeOS has no route for
    without Android.
-3. **WireGuard**: `wireguard-go` with its `tun/netstack`, over Direct
-   Sockets UDP, in the IWA only. Last, since ChromeOS has WireGuard of its
-   own; what it adds is a tunnel for the app alone, and on other systems.
+3. **WireGuard**: done on the branch `wireguard` 2026-12-07, not yet
+   released (docs/milestones.md, *After M5: WireGuard*). `wireguard-go`
+   at its latest commit with its `tun/netstack` (`go/wgquick`), over
+   Direct Sockets UDP in connected mode, in the IWA only; a public variant
+   of its own and in the owner's variant (the owner, 2026-12-07). As
+   wg-quick on a laptop: `wg-quick up NAME` reads
+   `~/.config/wireguard/NAME.conf`; addresses in its `AllowedIPs` and, with
+   `DNS` set, names that server answers route through it, with no
+   `ProxyCommand`; `wg show`, `wg genkey`, `wg pubkey`; tunnels up come
+   back at the app's start (docs/herdr-parity.md, *WireGuard*, proposed).
+   Left: the owner agrees to or changes the proposed deviations, and a try
+   on the Dragonfly against a real WireGuard server (the first run of
+   Direct Sockets UDP). ChromeOS has WireGuard of its own; what this adds
+   is a tunnel for the app alone.
 
 Go's WebAssembly is single-threaded and its ciphers pure Go: enough for
 terminals, slower for large file transfers.
@@ -520,7 +531,11 @@ As of 2026-12-07, after 0.7.1; in no fixed order unless marked.
 - **Xray** (*After M5: networks*, 2): not started; put on this list by the
   owner, 2026-12-07, not the next step. Only in the owner's variant and
   custom builds.
-- **WireGuard** (*After M5: networks*, 3), as a public variant of its own.
+- **WireGuard** (*After M5: networks*, 3): built on the branch `wireguard`,
+  2026-12-07, not yet merged or released. Left: the owner's agreement on
+  the deviations proposed in docs/herdr-parity.md, *WireGuard*, and a try
+  on the Dragonfly against a real server (Direct Sockets UDP has run only
+  through the test build's relay).
 - **Tailscale's direct paths** over Direct Sockets UDP, in place of DERP
   only.
 - **Personal mods** (*After M5: networks and personal mods*): where they

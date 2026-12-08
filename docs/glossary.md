@@ -34,7 +34,7 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
   that adds other machines.
 - **Network component**: a network tool built into `herdr-ssh.wasm` under
   its own Go build tag, with its shell command and its dial path:
-  Tailscale now, Xray and WireGuard later (`scripts/variants.mjs`,
+  Tailscale and WireGuard now, Xray later (`scripts/variants.mjs`,
   `components`; `--with=` in the build scripts). A build without it has
   none of its code. Say *network component* in prose: *component* alone
   also means GPUI's UI components and WASI's component model here (the
@@ -57,13 +57,21 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
   with its own key, so with its own Web Bundle ID, data and update
   manifest; variants install side by side and share nothing. The public
   ones are the *base variant* (no network component) and one per network
-  component, such as the *Tailscale variant*; the release's `update.json`
+  component, such as the *Tailscale variant* and the *WireGuard variant*;
+  the release's `update.json`
   is the base variant's. The *owner's variant* has the owner's choice of
   them and is published in a secret gist only (`scripts/variants.mjs`,
   `scripts/publish-owner.mjs`; the owner, 2026-12-07).
   A *custom build* is any other set, signed by whoever builds it. Avoid
   *edition* (DESIGN.md's commercial edition) and *version*, which is the
   version number; Rust's enum variants in upstream code are another meaning.
+- **WireGuard tunnel**: one wg-quick file brought up in the app with
+  `wg-quick up NAME` (`~/.config/wireguard/NAME.conf`), a wireguard-go
+  device with its own netstack (`go/wgquick`). wg and wg-quick call it an
+  *interface*, and their output keeps that word (`interface: wg0`); in
+  prose say *tunnel*, since the app has no network interface of the
+  system. Its *peers* are *WireGuard peers*, qualified where a tailnet's
+  peers are near; a peer's *endpoint* is its `Endpoint` (host:port).
 - **This computer**: the machine the Herdr app runs on, `null` in
   herdr-app's API. In the app it runs terminals only, in the shell; no agents
   (herdr-parity.md, *This computer*).

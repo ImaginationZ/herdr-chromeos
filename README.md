@@ -40,6 +40,7 @@ beside it on this repository's
 | --- | --- | --- |
 | Base | none: SSH and This computer's shell | `https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update-base.json` |
 | Tailscale | Tailscale: the app joins a tailnet as its own device (`tailscale up` in This computer) | `https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update-tailscale.json` |
+| WireGuard | WireGuard: the app brings up wg-quick's tunnels of its own (`wg-quick up` in This computer, files in `~/.config/wireguard/`) | `https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update-wireguard.json` |
 
 Each variant is an app of its own, with its own data: they can be
 installed side by side. To move from one to another, or to a new install,
@@ -98,7 +99,7 @@ syntax highlighter, bun, Node, Playwright's Chromium; fleet
 git submodule update --init
 npm install
 bun run test                          # every bun test: SSH, the in-app core, the window
-bun run test:go                       # go/sshlink, go/shell, go/tailnet, with and without Tailscale; then scripts/upstream-check.mjs
+bun run test:go                       # go/sshlink, go/shell, go/tailnet, go/wgquick, with and without each network component; then scripts/upstream-check.mjs
 bun run test:rust                     # rust/syntax, herdr-app's syntect highlighter
 bun test tests/kit tests/herdr tests/workspace   # the window alone (after bun run build:syntax)
 node scripts/build-iwa.mjs --test     # the test build in dist/iwa/, every network component (--with= for none)
@@ -107,6 +108,7 @@ bun tests/e2e/iwa.ts                  # the whole app in Chromium: Add machine, 
 bun tests/e2e/sleep.ts                # typing after a sleep arrives once
 bun tests/e2e/away.ts                 # live output again after being away, network late
 bun tests/e2e/tailnet.ts              # tailscale up, a machine by its MagicDNS name, a reload
+bun tests/e2e/wireguard.ts            # wg-quick up, a machine by its tunnel address, the tunnel's DNS, a reload
 bun tests/e2e/power.ts                # what the app costs, visible and hidden
 node scripts/build-iwa.mjs --sign --variant=all   # every variant: dist/<variant's file>-<version>.swbn
 ```
