@@ -20,12 +20,13 @@ or Android on the Chromebook, which saves battery: an idle Linux costs about
 - [In-app core](docs/in-app-core.md)
 - [Glossary](docs/glossary.md)
 
-Status (2026-12-07): 0.7.1 draws the Herdr app's window (Herdr's mods over
+Status (2026-12-07): 0.8.0 draws the Herdr app's window (Herdr's mods over
 the in-app core), with Add machine, Settings, Files, Changes and worktrees,
 and This computer as a terminal of the app's own shell. The device key is
 an ordinary `~/.ssh/id_ed25519`, and Settings > Machines > Backup exports
-and imports the app's home and machines. It comes as variants, a base one
-and one with Tailscale; installs from a variant's update manifest update
+and imports the app's home and machines. It comes as variants, a base one,
+one with Tailscale and one with WireGuard, with Settings > Network for
+them; installs from a variant's update manifest update
 themselves. What is left is in [PLAN.md](PLAN.md), *To do*. The Pixelbook
 Go is the eventual daily-use target.
 
