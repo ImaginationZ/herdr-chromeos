@@ -209,9 +209,8 @@ func (c *Client) Err() error {
 
 // Close ends the connection and every channel on it.
 func (c *Client) Close() error {
-	err := c.client.Close()
 	c.end(errors.New("closed by the client"))
-	return err
+	return c.client.Close()
 }
 
 // Probe sends one keepalive and waits for the answer: revalidation after wake
@@ -244,8 +243,9 @@ func (c *Client) keepAlive(every time.Duration) {
 			err := c.Probe(ctx)
 			cancel()
 			if err != nil {
-				c.client.Close()
+				// The reason first: closing makes Wait return, whose end would say only "closed".
 				c.end(fmt.Errorf("keepalive: %w", err))
+				c.client.Close()
 				return
 			}
 		}
