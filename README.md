@@ -20,7 +20,7 @@ or Android on the Chromebook, which saves battery: an idle Linux costs about
 - [In-app core](docs/in-app-core.md)
 - [Glossary](docs/glossary.md)
 
-Status (2026-12-07): 0.8.0 draws the Herdr app's window (Herdr's mods over
+Status (2026-12-07): 0.8.1 draws the Herdr app's window (Herdr's mods over
 the in-app core), with Add machine, Settings, Files, Changes and worktrees,
 and This computer as a terminal of the app's own shell. The device key is
 an ordinary `~/.ssh/id_ed25519`, and Settings > Machines > Backup exports
@@ -40,7 +40,7 @@ beside it on this repository's
 | Variant | Network components | Update manifest |
 | --- | --- | --- |
 | Base | none: SSH and This computer's shell | `https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update-base.json` |
-| Tailscale | Tailscale: the app joins a tailnet as its own device (`tailscale up` in This computer) | `https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update-tailscale.json` |
+| Tailscale | Tailscale: the app joins a tailnet as its own device (`tailscale up` in This computer), direct to peers where it can, through DERP otherwise | `https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update-tailscale.json` |
 | WireGuard | WireGuard: the app brings up wg-quick's tunnels of its own (`wg-quick up` in This computer, files in `~/.config/wireguard/`) | `https://github.com/ImaginationZ/herdr-chromeos/releases/latest/download/update-wireguard.json` |
 
 Each variant is an app of its own, with its own data: they can be

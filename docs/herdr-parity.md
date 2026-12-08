@@ -99,7 +99,7 @@ upstream, and Tailscale first.
 - **Power**: its node lets go with the other connections after the window
   has been hidden for a while, and starts again on the next connection
   (docs/power.md).
-- **Direct paths** (the owner, 2026-12-07; not yet released): the device
+- **Direct paths** (the owner, 2026-12-07; released in 0.8.1): the device
   binds a Direct Sockets `UDPSocket` in bound mode, asks the DERP servers'
   STUN where it is seen from, and reaches a peer directly once a disco
   ping answers, through DERP over WebSocket until then and wherever NAT
