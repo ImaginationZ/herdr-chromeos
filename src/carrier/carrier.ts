@@ -26,6 +26,19 @@ export interface UdpCarrier {
   onEnd(listener: (reason?: string) => void): void;
 }
 
+/**
+ * A UDP socket bound to a local port, to and from any endpoint, one message
+ * per datagram (the tailnet's direct paths: app/tailnet.ts, go/tailnet/udp.go).
+ */
+export interface UdpBinding {
+  readonly localPort: number;
+  send(datagram: Uint8Array, host: string, port: number): void;
+  close(): void;
+  onMessage(listener: (datagram: Uint8Array, host: string, port: number) => void): void;
+  /** Once, when the socket closed; a reason when it failed. */
+  onEnd(listener: (reason?: string) => void): void;
+}
+
 /** One way to open carriers, and whether it works in this page. */
 export interface CarrierKind {
   readonly id: "direct-sockets" | "websocket-relay";
@@ -35,6 +48,10 @@ export interface CarrierKind {
   open(host: string, port: number, options: CarrierOptions): Promise<TcpCarrier>;
   /** A UDP socket to host:port (the WireGuard network component's). */
   openUdp?(host: string, port: number, options: CarrierOptions): Promise<UdpCarrier>;
+  /** A UDP socket on a local port (0: any) of IPv4 or IPv6, to any endpoint (the tailnet's). */
+  bindUdp?(family: 4 | 6, port: number, options: CarrierOptions): Promise<UdpBinding>;
+  /** The device's own addresses on its network, as its sockets' sources: no loopback. */
+  localAddresses?(options: CarrierOptions): Promise<string[]>;
 }
 
 export interface CarrierOptions {

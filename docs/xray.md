@@ -147,7 +147,7 @@ The Linux development environment has its own network and its own
   676eaf66f8f0 with this repository's two patches
   (`patches/xray-core/`), each needed only for `js/wasm`: no file locks,
   and the Unix socket path length as a constant in place of `syscall`'s
-  type. `scripts/xray-core.mjs` makes it from the module that `go.sum`
+  type. `scripts/patched-modules.mjs` makes it from the module that `go.sum`
   vouches for, and every build and test path runs it first; it skips the
   work when a stamp of the version and the patches' hashes matches.
   `scripts/upstream-check.mjs` checks the copy file by file against

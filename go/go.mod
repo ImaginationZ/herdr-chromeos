@@ -139,3 +139,5 @@ require (
 )
 
 replace github.com/xtls/xray-core => ../third_party/xray-core
+
+replace tailscale.com => ../third_party/tailscale

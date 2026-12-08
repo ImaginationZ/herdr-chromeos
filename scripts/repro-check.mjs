@@ -87,12 +87,13 @@ try {
     if (setting("vcs.modified") !== "false") problems.push(`${name}: `+`built from a tree with uncommitted changes (vcs.modified=${setting("vcs.modified")})`);
     const sums = new Set(git("show", `${tag}:go/go.sum`).split("\n").filter((l) => !l.includes("/go.mod ")));
     const mods = [...info.matchAll(/^\tdep\t(\S+)\t(\S+)\t(h1:\S+)$/gm)];
-    // One replace is the project's: Xray-core, from upstream's module plus patches/xray-core (scripts/xray-core.mjs),
-    // which the rebuild below makes again from the tag's patches and the module's hash it pins.
+    // The project's replaces: the patched modules, upstream's plus patches/<id> (scripts/patched-modules.mjs;
+    // scripts/xray-core.mjs before 0.8.1), which the rebuild below makes again from the tag's patches and the hashes it pins.
     const replaced = [...info.matchAll(/^\tdep\t(\S+)\t(\S+)\n\t=>\t(.*)$/gm)];
     for (const [, path, version, to] of replaced) {
-      if (path === "github.com/xtls/xray-core" && /^\.\.\/third_party\/xray-core\t\(devel\)\t?$/.test(to)) {
-        console.log(`repro-check: ${name}: ${path} ${version}, patched (patches/xray-core), as the tag builds it`);
+      const id = { "github.com/xtls/xray-core": "xray-core", "tailscale.com": "tailscale" }[path];
+      if (id && new RegExp(`^\\.\\./third_party/${id}\\t\\(devel\\)\\t?$`).test(to)) {
+        console.log(`repro-check: ${name}: ${path} ${version}, patched (patches/${id}), as the tag builds it`);
         continue;
       }
       problems.push(`${name}: the binary's build info shows ${path} replaced with ${to}`);

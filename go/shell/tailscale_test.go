@@ -51,6 +51,8 @@ func (f *fakeTailnet) Status() TailnetStatus {
 		Peers: []TailnetPeer{
 			{Name: "devbox", DNS: "devbox.tail1.ts.net", OS: "linux", User: "owner@", IPs: []string{"100.64.0.2", "fd7a:115c:a1e0::2"}, Online: true},
 			{Name: "x1nano", DNS: "x1nano.tail1.ts.net", OS: "linux", User: "owner@", IPs: []string{"100.64.0.3"}},
+			{Name: "nas", DNS: "nas.tail1.ts.net", OS: "linux", User: "owner@", IPs: []string{"100.64.0.4"}, Online: true, Active: true, CurAddr: "203.0.113.5:41641", Relay: "test"},
+			{Name: "pi", DNS: "pi.tail1.ts.net", OS: "linux", User: "owner@", IPs: []string{"100.64.0.5"}, Online: true, Active: true, Relay: "test"},
 		},
 	}
 }
@@ -69,7 +71,8 @@ func TestTailscale(t *testing.T) {
 	close(tn.signIn)
 	r.wait("Success.\r\n")
 	r.typed("tailscale status\r")
-	r.wait("100.64.0.9   herdr-chromeos   tagged-devices   js      -\r\n100.64.0.2   devbox           owner@           linux   -\r\n100.64.0.3   x1nano           owner@           linux   offline\r\n")
+	r.wait("100.64.0.9   herdr-chromeos   tagged-devices   js      -\r\n100.64.0.2   devbox           owner@           linux   -\r\n100.64.0.3   x1nano           owner@           linux   offline\r\n" +
+		"100.64.0.4   nas              owner@           linux   active; direct 203.0.113.5:41641\r\n100.64.0.5   pi               owner@           linux   active; relay \"test\"\r\n")
 	r.typed("tailscale ip -4 devbox; tailscale ip -6; tailscale ip nowhere\r")
 	r.wait("100.64.0.2\r\nfd7a:115c:a1e0::9\r\ntailscale ip: no device named \"nowhere\" in the tailnet\r\n")
 	r.typed("tailscale down; tailscale status; tailscale up --auth-key=test-key --login-server=https://hs.example.invalid; echo $?\r")

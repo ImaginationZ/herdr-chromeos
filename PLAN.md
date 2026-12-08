@@ -539,10 +539,13 @@ As of 2026-12-07, after 0.8.0; in no fixed order unless marked.
   (17) were agreed 2026-12-07.
 - **Xray, later perhaps**: UDP over Direct Sockets, geo files; the two
   `js/wasm` patches proposed upstream, only when the owner asks.
-- **Tailscale's direct paths** (first, the owner, 2026-12-07) over Direct
-  Sockets UDP, with DERP as the fallback: Tailscale turns UDP off in
-  `js/wasm` (`runtime.GOOS == "js"` in magicsock and netcheck), so a small
-  patch to it, as Xray-core's, and a bound `UDPSocket` for magicsock.
+- **Tailscale's direct paths** (first, the owner, 2026-12-07): done, not
+  released. A bound Direct Sockets `UDPSocket` for magicsock, DERP as the
+  fallback, with `patches/tailscale` (one patch, `scripts/patched-modules.mjs`)
+  and the wasm keeping `udptransport` and `nattraversal`; tested end to end
+  over the relay's stand-in (`tests/e2e/tailnet.ts`, step 3). On the
+  Dragonfly still: a bound `UDPSocket` in a real IWA (never run yet), and
+  `tailscale status` showing `direct` to a real peer.
 - **Personal mods** (*After M5: networks and personal mods*): where they
   come from is the owner's choice.
 - **Two windows on one terminal**: wait for herdr-core's and herdr-app's

@@ -10,6 +10,7 @@ package main
 //	  kept: { [key]: Uint8Array },          // the device's state, from IndexedDB
 //	  save(key, bytesOrNull) {...},         // each change, to keep
 //	  log(line) {...},                      // optional: tailscale's own log
+//	  udp: { bind, localAddresses },        // optional: UDP for direct paths (tailnet_udp.go)
 //	});
 //	await herdrSsh.tailnet.routes(host)     // true: dial it through the tailnet
 //	const carrier = await herdrSsh.tailnet.dial(host, port) // a TcpCarrier
@@ -112,6 +113,8 @@ func tailnetStart(_ js.Value, args []js.Value) any {
 	if l := o.Get("log"); l.Type() == js.TypeFunction {
 		logf = func(format string, a ...any) { l.Invoke(strings.ReplaceAll(fmt.Sprintf(format, a...), "\x00", " ")) }
 	}
+	// Before the first node starts: its magicsock binds through the page's UDP from the start.
+	lendPageUDP(o.Get("udp"))
 	d := tailnet.New(store, logf)
 	deviceMu.Lock()
 	device = d
@@ -185,7 +188,7 @@ func (t shellTailnet) Logout(ctx context.Context) error { return t.d.Logout(ctx)
 func (t shellTailnet) Status() shell.TailnetStatus {
 	s := t.d.Status()
 	peer := func(p tailnet.Peer) shell.TailnetPeer {
-		return shell.TailnetPeer{Name: p.Name, DNS: p.DNS, OS: p.OS, User: p.User, IPs: p.IPs, Online: p.Online}
+		return shell.TailnetPeer{Name: p.Name, DNS: p.DNS, OS: p.OS, User: p.User, IPs: p.IPs, Online: p.Online, Active: p.Active, CurAddr: p.CurAddr, Relay: p.Relay}
 	}
 	out := shell.TailnetStatus{State: s.State, AuthURL: s.AuthURL, Self: peer(s.Self)}
 	for _, p := range s.Peers {
