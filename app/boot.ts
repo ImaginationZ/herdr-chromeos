@@ -20,7 +20,7 @@
 
 import { loadSsh } from "../src/ssh/ssh.ts";
 import { firstAvailable, type CarrierKind } from "../src/carrier/carrier.ts";
-import { directSockets } from "../src/carrier/direct-sockets.ts";
+import { directSockets, listenLoopback } from "../src/carrier/direct-sockets.ts";
 import { websocketRelay } from "../src/carrier/websocket-relay.ts";
 import { loadGhosttyCore } from "@doriface/ghostty-wasm";
 import { SCREEN_HISTORY_BYTES, startCore, type InAppCore } from "../src/core/index.ts";
@@ -35,6 +35,8 @@ import { shellExec, shellHost, shellSpawn } from "./shell-host.ts";
 import { resolveTarget } from "./ssh-config.ts";
 import { coreKv, coreStorage, homeStore, KEYS, kv, savedPins, type Kv } from "./store.ts";
 import { releaseTailnet, startTailnet, viaTailnet } from "./tailnet.ts";
+import { startXray } from "./xray.ts";
+import { viaProxy } from "./proxy.ts";
 import { startWindow, type AppWindowHandle } from "./workspace.ts";
 /** The carriers this build may use, in order of preference (scripts/build-iwa.mjs --carriers). */
 declare const HERDR_CARRIERS: string;
@@ -177,7 +179,13 @@ async function main(): Promise<void> {
   // A test build logs tailscale's own lines with ?tailnetLog=1.
   const tailnetLog = HERDR_CARRIERS.includes("websocket-relay") && new URLSearchParams(location.search).has("tailnetLog");
   await startTailnet(kv(KEYS), tailnetLog ? (line) => console.debug(`tailnet: ${line}`) : undefined);
-  const openCarrier = viaTailnet((host: string, port: number) => carrier.open(host, port, relay));
+  const direct = viaTailnet((host: string, port: number) => carrier.open(host, port, relay));
+  // The app's Xray, where the build has it (app/xray.ts): its outbound TCP by the carrier, never by the
+  // browser's fetch or WebSocket; its inbounds also on 127.0.0.1 for ChromeOS. ?xrayLog=1 logs it in a test build.
+  const xrayLog = HERDR_CARRIERS.includes("websocket-relay") && new URLSearchParams(location.search).has("xrayLog");
+  await startXray({ keys: kv(KEYS), readFile: (p) => home.readTextFile(p), dial: direct, listen: listenLoopback, ...(xrayLog ? { log: (line: string) => console.debug(`xray: ${line}`) } : {}) });
+  // A Host's ProxyCommand of nc's form goes to a proxy on the app's loopback (app/proxy.ts).
+  const openCarrier = viaProxy(direct);
   const lines = new SshLines({
     keys,
     hostKeys: knownHosts,
