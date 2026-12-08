@@ -9,14 +9,24 @@
 // store `keys`, key `tailnet`), never in the app's home, and kept across
 // updates. The node lets go with the other connections when the window has
 // been hidden for a while, and starts again on the next dial (docs/power.md).
+//
+// With the carrier's UDP (Direct Sockets' UDPSocket in bound mode), the
+// device reaches peers directly once NAT traversal finds a way, and through
+// Tailscale's DERP relays until then or where none is found (go/tailnet/udp.go).
 
-import type { TcpCarrier } from "../src/carrier/carrier.ts";
+import type { TcpCarrier, UdpBinding } from "../src/carrier/carrier.ts";
 import type { Kv } from "./store.ts";
 
 const KEY = "tailnet";
 
+/** The UDP the device's direct paths use. */
+export interface TailnetUdp {
+  bind(family: 4 | 6, port: number): Promise<UdpBinding>;
+  localAddresses(): Promise<string[]>;
+}
+
 interface TailnetModule {
-  start(options: { kept: Record<string, Uint8Array>; save(key: string, value: Uint8Array | null): void; log?(line: string): void }): void;
+  start(options: { kept: Record<string, Uint8Array>; save(key: string, value: Uint8Array | null): void; log?(line: string): void; udp?: TailnetUdp }): void;
   routes(host: string): Promise<boolean>;
   dial(host: string, port: number): Promise<TcpCarrier>;
   release(): void;
@@ -34,8 +44,8 @@ function keptOf(value: unknown): Record<string, Uint8Array> {
   return out;
 }
 
-/** Starts the device from what `keys` kept; a device that was up joins again. */
-export async function startTailnet(keys: Kv, log?: (line: string) => void): Promise<void> {
+/** Starts the device from what `keys` kept; a device that was up joins again. Without udp, DERP only. */
+export async function startTailnet(keys: Kv, log?: (line: string) => void, udp?: TailnetUdp): Promise<void> {
   const tn = module();
   if (!tn) return;
   const kept = keptOf(await keys.get(KEY));
@@ -44,6 +54,7 @@ export async function startTailnet(keys: Kv, log?: (line: string) => void): Prom
   tn.start({
     kept: { ...kept },
     ...(log ? { log } : {}),
+    ...(udp ? { udp } : {}),
     save(key, value) {
       if (value === null) delete kept[key];
       else kept[key] = value;

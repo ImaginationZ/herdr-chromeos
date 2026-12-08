@@ -34,4 +34,8 @@ type TailnetPeer struct {
 	Name, DNS, OS, User string
 	IPs                 []string
 	Online              bool
+	// Active: traffic went to the peer lately, directly to CurAddr (an
+	// ip:port) or, with no CurAddr, through Relay (a DERP region's code).
+	Active         bool
+	CurAddr, Relay string
 }

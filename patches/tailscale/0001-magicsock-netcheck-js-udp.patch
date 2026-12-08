@@ -1,0 +1,179 @@
+From: herdr-chromeos
+Subject: [PATCH] magicsock, netcheck: UDP a js host lends
+
+In js/wasm, Go has no UDP sockets, so magicsock relays every packet through
+DERP and netcheck checks over HTTP only. SetJSPacketListener lets a js host
+lend UDP (herdr-chromeos: Direct Sockets' UDPSocket in bound mode); with it,
+magicsock binds through the listener as with TestOnlyPacketListener, and
+the js special cases (disco pings, call-me-maybe, the fake endpoint, the
+local port) and netcheck's HTTP-only path apply only without it. Without a
+listener, and on every other system, nothing changes.
+
+---
+ net/netcheck/js_udp.go          | 13 +++++++++++++
+ net/netcheck/netcheck.go        |  2 +-
+ wgengine/magicsock/endpoint.go  | 10 +++++-----
+ wgengine/magicsock/js_udp.go    | 29 +++++++++++++++++++++++++++++
+ wgengine/magicsock/magicsock.go | 12 ++++++++----
+ 5 files changed, 56 insertions(+), 10 deletions(-)
+
+diff --git a/net/netcheck/js_udp.go b/net/netcheck/js_udp.go
+new file mode 100644
+index 0000000..4bc657b
+--- /dev/null
++++ b/net/netcheck/js_udp.go
+@@ -0,0 +1,13 @@
++// Copyright (c) Tailscale Inc & contributors
++// SPDX-License-Identifier: BSD-3-Clause
++
++package netcheck
++
++// jsUDP is whether, on js, the client may STUN over UDP (its SendPacket)
++// rather than only check over HTTP: true once the host lends UDP
++// (herdr-chromeos; magicsock.SetJSPacketListener).
++var jsUDP bool
++
++// SetJSUDP tells the client, on js, that SendPacket reaches the network.
++// It is to be called before any netcheck runs.
++func SetJSUDP(ok bool) { jsUDP = ok }
+diff --git a/net/netcheck/netcheck.go b/net/netcheck/netcheck.go
+index 44cc55d..10ae59b 100644
+--- a/net/netcheck/netcheck.go
++++ b/net/netcheck/netcheck.go
+@@ -911,7 +911,7 @@ func (c *Client) GetReport(ctx context.Context, dm *tailcfg.DERPMap, opts *GetRe
+ 		c.curState = nil
+ 	}()
+ 
+-	if runtime.GOOS == "js" || runtime.GOOS == "tamago" || (runtime.GOOS == "plan9" && hostinfo.IsInVM86()) {
++	if (runtime.GOOS == "js" && !jsUDP) || runtime.GOOS == "tamago" || (runtime.GOOS == "plan9" && hostinfo.IsInVM86()) {
+ 		if onlySTUN {
+ 			return nil, errors.New("platform is restricted to HTTP, but OnlySTUN is set in opts")
+ 		}
+diff --git a/wgengine/magicsock/endpoint.go b/wgengine/magicsock/endpoint.go
+index 23fdc97..323df66 100644
+--- a/wgengine/magicsock/endpoint.go
++++ b/wgengine/magicsock/endpoint.go
+@@ -963,7 +963,7 @@ func (de *endpoint) discoverUDPRelayPathsLocked(now mono.Time) {
+ // wantUDPRelayPathDiscoveryLocked reports whether we should kick off UDP relay
+ // path discovery.
+ func (de *endpoint) wantUDPRelayPathDiscoveryLocked(now mono.Time) bool {
+-	if runtime.GOOS == "js" {
++	if runtime.GOOS == "js" && !hasUDPTransport {
+ 		return false
+ 	}
+ 	if !de.c.relayManager.hasPeerRelayServers.Load() {
+@@ -1004,7 +1004,7 @@ func (de *endpoint) wantUDPRelayPathDiscoveryLocked(now mono.Time) bool {
+ //
+ // de.mu must be held.
+ func (de *endpoint) wantFullPingLocked(now mono.Time) bool {
+-	if runtime.GOOS == "js" {
++	if runtime.GOOS == "js" && !hasUDPTransport {
+ 		return false
+ 	}
+ 	if !de.bestAddr.isDirect() || de.lastFullPing.IsZero() {
+@@ -1359,7 +1359,7 @@ func (de *endpoint) sendDiscoPing(ep epAddr, discoKey key.DiscoPublic, txid stun
+ // is interested in the result (such as a CLI "tailscale ping" or a c2n ping
+ // request, etc)
+ func (de *endpoint) startDiscoPingLocked(ep epAddr, now mono.Time, purpose discoPingPurpose, size int, resCB *pingResultAndCallback) {
+-	if runtime.GOOS == "js" {
++	if runtime.GOOS == "js" && !hasUDPTransport {
+ 		return
+ 	}
+ 	if debugNeverDirectUDP() && !ep.vni.IsSet() && ep.ap.Addr() != tailcfg.DerpMagicIPAddr {
+@@ -1436,7 +1436,7 @@ func (de *endpoint) sendDiscoPingsLocked(now mono.Time, sendCallMeMaybe bool) {
+ 			de.deleteEndpointLocked("sendPingsLocked", ep)
+ 			continue
+ 		}
+-		if runtime.GOOS == "js" {
++		if runtime.GOOS == "js" && !hasUDPTransport {
+ 			continue
+ 		}
+ 		if !st.lastPing.IsZero() && now.Sub(st.lastPing) < discoPingInterval {
+@@ -2176,7 +2176,7 @@ func betterAddr(a, b addrQuality) bool {
+ // already sent to us via UDP, so their stateful firewall should be
+ // open. Now we can Ping back and make it through.
+ func (de *endpoint) handleCallMeMaybe(m *disco.CallMeMaybe) {
+-	if runtime.GOOS == "js" {
++	if runtime.GOOS == "js" && !hasUDPTransport {
+ 		// Nothing to do on js/wasm if we can't send UDP packets anyway.
+ 		return
+ 	}
+diff --git a/wgengine/magicsock/js_udp.go b/wgengine/magicsock/js_udp.go
+new file mode 100644
+index 0000000..ea1eb0d
+--- /dev/null
++++ b/wgengine/magicsock/js_udp.go
+@@ -0,0 +1,29 @@
++// Copyright (c) Tailscale Inc & contributors
++// SPDX-License-Identifier: BSD-3-Clause
++
++package magicsock
++
++import (
++	"runtime"
++
++	"tailscale.com/feature/buildfeatures"
++	"tailscale.com/net/netcheck"
++	"tailscale.com/types/nettype"
++)
++
++// jsPacketListener is the UDP a js host lends (SetJSPacketListener).
++var jsPacketListener nettype.PacketListener
++
++// SetJSPacketListener lends magicsock UDP on js, where Go has no sockets: l
++// opens the peers' UDP sockets (in a browser, Direct Sockets' UDPSocket in
++// bound mode, herdr-chromeos), so peers are reached directly, with DERP as
++// on other systems. It is to be called before NewConn. Elsewhere it does
++// nothing.
++func SetJSPacketListener(l nettype.PacketListener) {
++	if runtime.GOOS != "js" || !buildfeatures.HasUDPTransport || l == nil {
++		return
++	}
++	jsPacketListener = l
++	hasUDPTransport = true
++	netcheck.SetJSUDP(true)
++}
+diff --git a/wgengine/magicsock/magicsock.go b/wgengine/magicsock/magicsock.go
+index edda0be..ad3de60 100644
+--- a/wgengine/magicsock/magicsock.go
++++ b/wgengine/magicsock/magicsock.go
+@@ -661,6 +661,9 @@ func NewConn(opts Options) (*Conn, error) {
+ 	}
+ 	c.eventBus = opts.EventBus
+ 	c.port.Store(uint32(opts.Port))
++	if runtime.GOOS == "js" && opts.TestOnlyPacketListener == nil {
++		opts.TestOnlyPacketListener = jsPacketListener // herdr-chromeos: nil unless lent
++	}
+ 	if canShareUDPPort && hasUDPTransport && opts.TestOnlyPacketListener == nil && !debugAlwaysDERP() {
+ 		c.udpSockets = max(opts.UDPSockets, 1)
+ 	}
+@@ -1309,7 +1312,7 @@ func (c *Conn) determineEndpoints(ctx context.Context) ([]tailcfg.Endpoint, erro
+ 		return nil, err
+ 	}
+ 
+-	if runtime.GOOS == "js" {
++	if runtime.GOOS == "js" && !hasUDPTransport {
+ 		// TODO(bradfitz): why does control require an
+ 		// endpoint? Otherwise it doesn't stream map responses
+ 		// back.
+@@ -1496,7 +1499,7 @@ func endpointSetsEqual(x, y []tailcfg.Endpoint) bool {
+ 
+ // LocalPort returns the current IPv4 listener's port number.
+ func (c *Conn) LocalPort() uint16 {
+-	if runtime.GOOS == "js" {
++	if runtime.GOOS == "js" && !hasUDPTransport {
+ 		return 12345
+ 	}
+ 	laddr := c.pconn4.LocalAddr()
+@@ -1593,8 +1596,9 @@ func batchContainsHandshakeRetry(buffs [][]byte, offset int) bool {
+ // hasUDPTransport is whether this build can send and receive UDP packets to
+ // and from peers. It's false when the "udptransport" feature is omitted from
+ // the build or when the platform has no UDP sockets at all, in which case all
+-// peer traffic is relayed over DERP.
+-const hasUDPTransport = buildfeatures.HasUDPTransport && runtime.GOOS != "js"
++// peer traffic is relayed over DERP. On js, it is true once
++// SetJSPacketListener lends UDP (herdr-chromeos).
++var hasUDPTransport = buildfeatures.HasUDPTransport && runtime.GOOS != "js"
+ 
+ func (c *Conn) sendUDPBatch(flow int, addr epAddr, buffs [][]byte, offset int) (sent bool, err error) {
+ 	if !hasUDPTransport {

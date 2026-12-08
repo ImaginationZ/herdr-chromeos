@@ -240,6 +240,11 @@ type Peer struct {
 	OS     string
 	User   string // its owner's login, or "tagged-devices"
 	Online bool
+	// Active: traffic went to it lately, directly to CurAddr (ip:port) or,
+	// with no CurAddr, through DERP's Relay region.
+	Active  bool
+	CurAddr string
+	Relay   string
 }
 
 // Status reads the running node; a device not started says only whether it
@@ -291,7 +296,7 @@ func peerOf(p *ipnstate.PeerStatus, user string) Peer {
 	ips := make([]netip.Addr, len(p.TailscaleIPs))
 	copy(ips, p.TailscaleIPs)
 	sort.Slice(ips, func(i, j int) bool { return ips[i].Is4() && !ips[j].Is4() })
-	out := Peer{Name: name, DNS: dns, OS: p.OS, User: user, Online: p.Online}
+	out := Peer{Name: name, DNS: dns, OS: p.OS, User: user, Online: p.Online, Active: p.Active, CurAddr: p.CurAddr, Relay: p.Relay}
 	for _, ip := range ips {
 		out.IPs = append(out.IPs, ip.String())
 	}

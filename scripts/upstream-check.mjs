@@ -1,8 +1,9 @@
 // Checks that the Go code in herdr-ssh.wasm uses its upstream modules as
 // they were published (Tailscale, x/crypto, mvdan/sh, …): nothing replaced,
-// copied or reached into, but for one module: Xray-core, built with this
-// project's js/wasm patches (patches/xray-core) from a copy of upstream's
-// module that scripts/xray-core.mjs makes and go/go.mod's one replace names.
+// copied or reached into, but for the patched modules: Xray-core and
+// Tailscale, each built with this project's js/wasm patches (patches/<id>)
+// from a copy of upstream's module that scripts/patched-modules.mjs makes
+// and a replace in go/go.mod names.
 // The modules come from the Go module proxy, checked against the checksum
 // database (sum.golang.org), and only this repository's own glue code is
 // ours (go/tailnet, go/wgquick, go/xray, go/proxydial, go/wasm, go/shell, go/sshlink).
@@ -11,16 +12,17 @@
 //
 // It fails on:
 //   - a replace or exclude in go/go.mod, a go.work, or a go/vendor/ folder,
-//     but for Xray-core's one replace, to third_party/xray-core at the
-//     version scripts/xray-core.mjs pins;
-//   - third_party/xray-core differing, by a single file, from upstream's
+//     but for each patched module's, to third_party/<id> at the version
+//     scripts/patched-modules.mjs pins;
+//   - a third_party/<id> differing, by a single file, from upstream's
 //     module (its hash checked against sum.golang.org) plus the patches;
 //   - `go mod verify` finding a module whose files differ from go.sum;
 //   - Go settings that skip or loosen the checksum database;
 //   - `unsafe` or `//go:linkname` in this repository's Go code (Go's way
 //     to reach another package's unexported internals);
 //   - the wasm's tags not being Tailscale's own (cmd/tsconnect's
-//     wasmbuild.Tags, via go/cmd/tstags) and the components' (scripts/build-ssh.mjs);
+//     wasmbuild.Tags, via go/cmd/tstags), less the two the direct paths keep
+//     (udptransport, nattraversal), and the components' (scripts/build-ssh.mjs);
 //   - a test-only package (Tailscale's testcontrol, DERP server, tsnet and
 //     tstest; go/xray/xraytest) in the wasm's dependencies, or any package
 //     of a component in a build without it (Tailscale's, gVisor's and
@@ -34,26 +36,31 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkXrayCore, patches, REPLACE, XRAY } from "./xray-core.mjs";
+import { checkPatchedModules, MODULES, patches, replaceTarget } from "./patched-modules.mjs";
+
+const XRAY = MODULES.find((m) => m.id === "xray-core");
 
 const root = join(import.meta.dirname, "..");
 const go = join(root, "go");
 const problems = [];
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { cwd: go, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], ...opts });
 
-// 0. Xray-core's copy: upstream plus the patches, file by file (and made first: every go command needs it).
+// 0. The patched modules' copies: upstream plus the patches, file by file (and made first: every go command needs them).
 const { components, goTags } = await import("./variants.mjs");
 const allTags = goTags(Object.keys(components));
-problems.push(...checkXrayCore());
+problems.push(...checkPatchedModules());
 
-// 1. go.mod as published: no replace but Xray-core's, no exclude, no workspace, no vendor folder.
+// 1. go.mod as published: no replace but the patched modules', no exclude, no workspace, no vendor folder.
 const mod = JSON.parse(run("go", ["mod", "edit", "-json"]));
 for (const r of mod.Replace ?? []) {
-  if (r.Old.Path === XRAY.path && !r.Old.Version && r.New.Path === REPLACE && !r.New.Version) continue;
+  if (MODULES.some((m) => r.Old.Path === m.path && !r.Old.Version && r.New.Path === replaceTarget(m) && !r.New.Version)) continue;
   problems.push(`go/go.mod replaces ${r.Old.Path} with ${r.New.Path}${r.New.Version ? `@${r.New.Version}` : ""}`);
 }
-const xrayReq = mod.Require.find((r) => r.Path === XRAY.path);
-if (!xrayReq || xrayReq.Version !== XRAY.version) problems.push(`go/go.mod requires ${XRAY.path} ${xrayReq?.Version ?? "not at all"}, not ${XRAY.version} (scripts/xray-core.mjs)`);
+for (const m of MODULES) {
+  const req = mod.Require.find((r) => r.Path === m.path);
+  if (!req || req.Version !== m.version) problems.push(`go/go.mod requires ${m.path} ${req?.Version ?? "not at all"}, not ${m.version} (scripts/patched-modules.mjs)`);
+  if (!(mod.Replace ?? []).some((r) => r.Old.Path === m.path)) problems.push(`go/go.mod has no replace of ${m.path} with ${replaceTarget(m)}`);
+}
 for (const e of mod.Exclude ?? []) problems.push(`go/go.mod excludes ${e.Path}@${e.Version}`);
 if (existsSync(join(go, "vendor"))) problems.push("go/vendor/ exists: modules would build from copies here");
 const env = JSON.parse(run("go", ["env", "-json", "GOWORK", "GOFLAGS", "GOSUMDB", "GONOSUMDB", "GONOSUMCHECK", "GOPRIVATE", "GONOPROXY", "GOINSECURE", "GOPROXY"]));
@@ -84,8 +91,10 @@ for (const f of goFiles(go)) {
 // 5. The wasm's tags are Tailscale's own, and the components'.
 const tsTags = run("go", ["run", "./cmd/tstags"]).trim();
 if (allTags !== [tsTags, ...Object.values(components).map((c) => c.tag)].join(",")) problems.push(`scripts/build-ssh.mjs's tags are not go/cmd/tstags' and the components': ${allTags}`);
+// Tailscale's own wasm tags, but for the two features the direct paths keep (go/cmd/tstags).
 const tstags = readFileSync(join(go, "cmd/tstags/main.go"), "utf-8");
-if (!/func main\(\) \{ fmt\.Println\(wasmbuild\.Tags\(\)\) \}/.test(tstags)) problems.push("go/cmd/tstags prints something other than wasmbuild.Tags()");
+if (!tstags.includes('var kept = []string{"ts_omit_udptransport", "ts_omit_nattraversal"}') || !tstags.includes("strings.Split(wasmbuild.Tags(), \",\")"))
+  problems.push("go/cmd/tstags prints something other than wasmbuild.Tags() less udptransport and nattraversal");
 
 // 6. No test-only package in the wasm; no component's packages in a build without it.
 const wasmDeps = (ids) => run("go", ["list", "-tags", goTags(ids), "-deps", "./wasm"], { env: { ...process.env, GOOS: "js", GOARCH: "wasm" }, maxBuffer: 64 << 20 }).split("\n");
@@ -137,7 +146,7 @@ for (const f of tracked) {
   if (f.endsWith("go.mod") && f !== "go/go.mod" && !f.startsWith("spike/")) problems.push(`${f}: a Go module other than go/go.mod`);
   if (/(^|\/)tailscale\.com(\/|@)/.test(f)) problems.push(`${f}: Tailscale's source copied into this repository`);
   if (/(^|\/)golang\.zx2c4\.com(\/|@)/.test(f)) problems.push(`${f}: wireguard-go's source copied into this repository`);
-  if (f.startsWith("third_party/")) problems.push(`${f}: third_party/ is made by scripts/xray-core.mjs, never tracked`);
+  if (f.startsWith("third_party/")) problems.push(`${f}: third_party/ is made by scripts/patched-modules.mjs, never tracked`);
 }
 
 if (problems.length) {
@@ -147,6 +156,6 @@ if (problems.length) {
 const ts = mod.Require.find((r) => r.Path === "tailscale.com");
 const wg = mod.Require.find((r) => r.Path === "golang.zx2c4.com/wireguard");
 console.log(
-  `upstream-check: ok (tailscale.com ${ts?.Version}, golang.zx2c4.com/wireguard ${wg?.Version}, ${mod.Require.length} modules as published but one, ${deps.length} packages in the wasm; ` +
-    `the one patched module: ${XRAY.path} ${XRAY.release} (${XRAY.version}) plus ${patches().length} patches, its copy checked file by file)`,
+  `upstream-check: ok (tailscale.com ${ts?.Version}, golang.zx2c4.com/wireguard ${wg?.Version}, ${mod.Require.length} modules as published but ${MODULES.length}, ${deps.length} packages in the wasm; ` +
+    `patched, each copy checked file by file: ${MODULES.map((m) => `${m.path} ${m.release} plus ${patches(m).length} patches`).join(", ")})`,
 );

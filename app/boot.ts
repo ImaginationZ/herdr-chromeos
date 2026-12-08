@@ -183,7 +183,11 @@ async function main(): Promise<void> {
   // A tailnet's hosts go through the app's own tailnet device once `tailscale up` joined it (app/tailnet.ts).
   // A test build logs tailscale's own lines with ?tailnetLog=1.
   const tailnetLog = HERDR_CARRIERS.includes("websocket-relay") && new URLSearchParams(location.search).has("tailnetLog");
-  await startTailnet(kv(KEYS), tailnetLog ? (line) => console.debug(`tailnet: ${line}`) : undefined);
+  // Its direct paths take the carrier's bound UDP, where it has some.
+  const tailnetUdp = carrier.bindUdp && carrier.localAddresses
+    ? { bind: (family: 4 | 6, port: number) => carrier.bindUdp!(family, port, relay), localAddresses: () => carrier.localAddresses!(relay) }
+    : undefined;
+  await startTailnet(kv(KEYS), tailnetLog ? (line) => console.debug(`tailnet: ${line}`) : undefined, tailnetUdp);
   // A WireGuard tunnel's AllowedIPs go through it once `wg-quick up` brought it up (app/wireguard.ts).
   // A test build logs wireguard-go's errors with ?wireguardLog=1.
   const wireguardLog = HERDR_CARRIERS.includes("websocket-relay") && new URLSearchParams(location.search).has("wireguardLog");

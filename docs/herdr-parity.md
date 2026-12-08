@@ -99,19 +99,36 @@ upstream, and Tailscale first.
 - **Power**: its node lets go with the other connections after the window
   has been hidden for a while, and starts again on the next connection
   (docs/power.md).
-- **What it lacks**, as Tailscale's own WebAssembly build: no UDP, so every
-  connection goes through DERP over WebSocket (direct paths later, over
-  Direct Sockets UDP in the IWA); no Tailscale SSH server, Taildrop, exit
-  nodes or subnet routes. Over WebAssembly, a `--login-server` over HTTPS
+- **Direct paths** (the owner, 2026-12-07; not yet released): the device
+  binds a Direct Sockets `UDPSocket` in bound mode, asks the DERP servers'
+  STUN where it is seen from, and reaches a peer directly once a disco
+  ping answers, through DERP over WebSocket until then and wherever NAT
+  traversal finds no way, as Tailscale on a laptop does. `tailscale status`
+  shows each active peer's path (`active; direct ip:port` or
+  `active; relay "code"`). No UPnP or NAT-PMP port mapping: a page cannot
+  reach the router's multicast (`ts_omit_portmapper` stays).
+- **What it lacks**, as Tailscale's own WebAssembly build: no Tailscale SSH
+  server, Taildrop, exit nodes or subnet routes. Over WebAssembly, a `--login-server` over HTTPS
   must be on port 443 (tailscale's controlhttp/client_js.go drops another
   port), as Tailscale's own server is.
-- **Tailscale's code as published**: it is a module in `go/go.mod`, never
-  copied or patched here; this repository has only the glue (`go/tailnet`,
-  `go/wasm/tailnet.go`, `app/tailnet.ts`) and its own `tailscale` command
-  (`go/shell/tailscale.go`), which calls Tailscale's exported API only.
-  `scripts/upstream-check.mjs` (run by `bun run test:go`) fails on a
-  replaced, vendored or unverified module, a loosened checksum database,
-  `unsafe` or `//go:linkname` in our Go, tags other than `cmd/tsconnect`'s,
+- **Tailscale's code as published plus one patch** (from 0.8.1): in
+  `js/wasm`, Tailscale turns UDP off by `runtime.GOOS`, so
+  `patches/tailscale/0001-magicsock-netcheck-js-udp.patch` adds
+  `magicsock.SetJSPacketListener`, which lends magicsock the page's UDP;
+  with it, the js special cases in magicsock and netcheck apply only
+  without a listener. Without one, and on every other system, nothing
+  changes. Like Xray-core, a git-ignored copy that
+  `scripts/patched-modules.mjs` makes from the module go.sum vouches for
+  and the patch, which go/go.mod's `replace` names. The wasm's tags are
+  `cmd/tsconnect`'s but for `ts_omit_udptransport` and
+  `ts_omit_nattraversal` (`go/cmd/tstags`). Beyond that, this repository has
+  only the glue (`go/tailnet`, `go/wasm/tailnet.go`,
+  `go/wasm/tailnet_udp.go`, `app/tailnet.ts`) and its own `tailscale`
+  command (`go/shell/tailscale.go`), which calls Tailscale's exported API
+  only. `scripts/upstream-check.mjs` (run by `bun run test:go`) fails on a
+  replaced (but for the patched modules), vendored or unverified module,
+  a copy that differs from upstream plus its patches, a loosened checksum
+  database, `unsafe` or `//go:linkname` in our Go, tags other than those,
   or a test-only Tailscale package in the wasm. `scripts/repro-check.mjs`
   checks a release: its `herdr-ssh.wasm` was built from the tag's clean
   commit with go.sum's modules, and rebuilds to the same bytes.
@@ -220,12 +237,12 @@ custom builds only (docs/xray.md). The owner's decisions, 2026-12-07: Go
 - **Its outbound TCP** is a Direct Sockets `TCPSocket` (Xray's system
   dialer), never the browser's `fetch` or WebSocket. No UDP yet, no geo
   files and no files by path (docs/xray.md, *What it leaves out*).
-- **Xray-core's code as published plus two patches**: the one patched
-  module, a git-ignored copy that `scripts/xray-core.mjs` makes from the
-  module go.sum vouches for and `patches/xray-core/`;
+- **Xray-core's code as published plus two patches**: a patched module
+  (as Tailscale is), a git-ignored copy that `scripts/patched-modules.mjs`
+  makes from the module go.sum vouches for and `patches/xray-core/`;
   `scripts/upstream-check.mjs` checks it file by file and that builds
-  without Xray link none of it. `scripts/repro-check.mjs` accepts that one
-  `replace`.
+  without Xray link none of it. `scripts/repro-check.mjs` accepts the
+  patched modules' `replace`s.
 - **Agreed with the owner, 2026-12-07**: a change to the deviation on
   `ProxyCommand` (docs/ssh-home.md, *Where the app differs from OpenSSH*).
   Before, the app ignored every `ProxyCommand`. Now it takes the one `nc`

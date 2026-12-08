@@ -41,6 +41,12 @@ interface Socket {
   /** `&udp=1`: datagrams to `to`, a message each (src/carrier/websocket-relay.ts openUdpRelay). */
   udp?: boolean;
   dgram?: { send(data: Uint8Array): boolean; close(): void };
+  /**
+   * `&udp=bind`: a socket bound on loopback at `to`'s port (0: any), to and from loopback endpoints, each
+   * message the peer's address and port first (websocket-relay.ts bindUdpRelay).
+   */
+  bind?: boolean;
+  bound?: { send(data: Uint8Array, port: number, address: string): boolean; close(): void };
   queue: Uint8Array[];
   stalled: boolean;
   dead?: boolean;
@@ -99,7 +105,8 @@ export async function startRig(opts: { headed?: boolean; args?: string[]; connec
         const asked = req.headers.get("sec-websocket-protocol") ?? "";
         if (!asked.split(",").map((p) => p.trim()).includes("herdr-relay.v1")) return new Response("subprotocol", { status: 400 });
         const udp = url.searchParams.get("udp") === "1";
-        return srv.upgrade(req, { data: { to, queue: [], stalled: false, udp }, headers: { "Sec-WebSocket-Protocol": "herdr-relay.v1" } })
+        const bind = url.searchParams.get("udp") === "bind";
+        return srv.upgrade(req, { data: { to, queue: [], stalled: false, udp, bind }, headers: { "Sec-WebSocket-Protocol": "herdr-relay.v1" } })
           ? undefined
           : new Response("upgrade", { status: 400 });
       }
@@ -123,6 +130,28 @@ export async function startRig(opts: { headed?: boolean; args?: string[]; connec
         traffic.open++;
         sockets.add(ws);
         const [host, port] = ws.data.to.split(":");
+        if (ws.data.bind) {
+          void Bun.udpSocket({
+            hostname: "127.0.0.1",
+            port: Number(port),
+            socket: {
+              data(_s, buf, fromPort, fromAddress) {
+                if (ws.data.dead || ws.data.stalled || !/^\d+\.\d+\.\d+\.\d+$/.test(fromAddress)) return;
+                const m = new Uint8Array(6 + buf.byteLength);
+                m.set([...fromAddress.split(".").map(Number), fromPort >> 8, fromPort & 0xff]);
+                m.set(new Uint8Array(buf), 6);
+                traffic.down += buf.byteLength;
+                traffic.messagesDown++;
+                ws.sendBinary(m);
+              },
+            },
+          }).then((d) => {
+            if (!sockets.has(ws)) return d.close();
+            ws.data.bound = d;
+            ws.sendBinary(new Uint8Array([0, 0, 0, 0, d.port >> 8, d.port & 0xff]));
+          }, () => ws.close(1011));
+          return;
+        }
         if (ws.data.udp) {
           void Bun.udpSocket({
             connect: { hostname: host!, port: Number(port) },
@@ -161,6 +190,14 @@ export async function startRig(opts: { headed?: boolean; args?: string[]; connec
       message(ws, msg) {
         if (ws.data.dead) return;
         const bytes = typeof msg === "string" ? new TextEncoder().encode(msg) : new Uint8Array(msg);
+        if (ws.data.bind) {
+          // Loopback only, as the relay's other sockets: anything else is lost.
+          if (ws.data.stalled || !ws.data.bound || bytes.byteLength < 6 || bytes[0] !== 127) return;
+          traffic.up += bytes.byteLength - 6;
+          traffic.messagesUp++;
+          ws.data.bound.send(bytes.subarray(6), (bytes[4]! << 8) | bytes[5]!, `${bytes[0]}.${bytes[1]}.${bytes[2]}.${bytes[3]}`);
+          return;
+        }
         if (ws.data.udp) {
           if (ws.data.stalled) return;
           traffic.up += bytes.byteLength;
@@ -180,6 +217,7 @@ export async function startRig(opts: { headed?: boolean; args?: string[]; connec
         sockets.delete(ws);
         ws.data.sock?.end();
         ws.data.dgram?.close();
+        ws.data.bound?.close();
       },
     },
   });

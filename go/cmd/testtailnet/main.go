@@ -1,7 +1,8 @@
 // Command testtailnet is a whole tailnet on loopback for the app's tests,
 // from the tailscale module's own test helpers: a coordination server
 // (testcontrol, with MagicDNS), a DERP server with WebSocket support over
-// TLS (self-signed: the browser runs with --ignore-certificate-errors), and
+// TLS (self-signed: the browser runs with --ignore-certificate-errors) and
+// STUN on loopback UDP, so devices find their endpoints and go direct, and
 // one peer whose port 22 is forwarded to an SSH server given with -ssh (the
 // tests' testsshd). A new device signs in at a URL, as on Tailscale's own
 // server; GET /test/complete?url=URL signs it in.
@@ -26,6 +27,8 @@ import (
 
 	"tailscale.com/derp/derpserver"
 	"tailscale.com/ipn/store/mem"
+	"tailscale.com/net/netns"
+	"tailscale.com/net/stun"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
 	"tailscale.com/tstest/integration/testcontrol"
@@ -45,15 +48,22 @@ func main() {
 		logf = log.Printf
 	}
 
+	// The peer's sockets as they are, not bound to the default route's interface (netns does that on
+	// Linux), so its UDP reaches the loopback STUN server and the page's relay.
+	netns.SetEnabled(false)
 	d := derpserver.New(key.NewNode(), logf)
 	derp := httptest.NewUnstartedServer(derpserver.AddWebSocketSupport(d, derpserver.Handler(d)))
 	derp.Config.TLSNextProto = make(map[string]func(*http.Server, *tls.Conn, http.Handler))
 	derp.StartTLS()
+	stunPort, err := serveSTUN()
+	if err != nil {
+		log.Fatal(err)
+	}
 	derpMap := &tailcfg.DERPMap{Regions: map[tailcfg.DERPRegionID]*tailcfg.DERPRegion{1: {
 		RegionID: 1, RegionCode: "test",
 		Nodes: []*tailcfg.DERPNode{{
 			Name: "t1", RegionID: 1, HostName: "127.0.0.1", IPv4: "127.0.0.1", IPv6: "none",
-			STUNPort: -1, DERPPort: derp.Listener.Addr().(*net.TCPAddr).Port, InsecureForTests: true,
+			STUNPort: stunPort, DERPPort: derp.Listener.Addr().(*net.TCPAddr).Port, InsecureForTests: true,
 		}},
 	}}}
 
@@ -123,4 +133,27 @@ func main() {
 	srv.Close()
 	derp.Close()
 	d.Close()
+}
+
+// serveSTUN answers STUN binding requests on loopback UDP with where they came from, as a DERP server's STUN does.
+func serveSTUN() (int, error) {
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	go func() {
+		buf := make([]byte, 1500)
+		for {
+			n, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			tx, err := stun.ParseBindingRequest(buf[:n])
+			if err != nil {
+				continue
+			}
+			pc.WriteTo(stun.Response(tx, from.(*net.UDPAddr).AddrPort()), from)
+		}
+	}()
+	return pc.LocalAddr().(*net.UDPAddr).Port, nil
 }

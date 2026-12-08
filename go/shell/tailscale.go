@@ -162,9 +162,16 @@ func tailscaleStatus(st TailnetStatus, io *stdio) int {
 		if len(p.IPs) > 0 {
 			ip = p.IPs[0]
 		}
+		// As tailscale status shows a peer: offline; active, and how (direct or through DERP); or idle.
 		state := "-"
-		if !self && !p.Online {
+		switch {
+		case self:
+		case !p.Online:
 			state = "offline"
+		case p.Active && p.CurAddr != "":
+			state = "active; direct " + p.CurAddr
+		case p.Active && p.Relay != "":
+			state = fmt.Sprintf("active; relay %q", p.Relay)
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", ip, p.Name, p.User, p.OS, state)
 	}

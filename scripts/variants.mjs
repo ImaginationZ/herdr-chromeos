@@ -19,7 +19,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { prepareXrayCore } from "./xray-core.mjs";
+import { preparePatchedModules } from "./patched-modules.mjs";
 
 /** Each component: its Go build tag, and what it adds. */
 export const components = {
@@ -63,10 +63,10 @@ export const bundleUrl = (v, version) => (v.private ? `${ownerGist().raw}/${v.fi
 
 /**
  * The Go build tags for a set of components: Tailscale's own (go/cmd/tstags) and theirs. Every go
- * command in go/ needs the patched Xray-core go/go.mod replaces (scripts/xray-core.mjs): this makes it first.
+ * command in go/ needs the patched modules go/go.mod replaces (scripts/patched-modules.mjs): this makes them first.
  */
 export function goTags(ids) {
-  prepareXrayCore();
+  preparePatchedModules();
   const go = new URL("../go", import.meta.url).pathname;
   const ts = execFileSync("go", ["run", "./cmd/tstags"], { cwd: go, encoding: "utf-8" }).trim();
   return [ts, ...ids.map((id) => components[id].tag)].join(",");
