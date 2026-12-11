@@ -7,6 +7,12 @@
 // tests' testsshd). A new device signs in at a URL, as on Tailscale's own
 // server; GET /test/complete?url=URL signs it in.
 //
+// With -stun6 ADDR, STUN also answers on [ADDR]:port and the DERP node
+// lists ADDR as its IPv6, so devices with IPv6 find their IPv6 endpoints
+// (tests/e2e/tailnet6.ts); -stun-port fixes the port, both families.
+// -control-tls ADDR serves the coordination server over TLS there, for an
+// installed IWA, whose policy connects to https: and wss: only.
+//
 // It prints one JSON line, {"control", "peer", "peerIP"}, and runs until its
 // stdin closes.
 package main
@@ -23,6 +29,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"tailscale.com/derp/derpserver"
@@ -39,6 +47,9 @@ func main() {
 	sshAddr := flag.String("ssh", "", "the SSH server the peer's port 22 forwards to")
 	peerName := flag.String("peer", "devbox", "the peer's name in the tailnet")
 	verbose := flag.Bool("v", false, "log tailscale's own lines to stderr")
+	stun6 := flag.String("stun6", "", "an IPv6 address STUN also answers on, the DERP node's IPv6 (default: none)")
+	stunPortFlag := flag.Int("stun-port", 0, "STUN's port, IPv4 and IPv6 (default: any)")
+	controlTLS := flag.String("control-tls", "", "serve the coordination server over TLS (self-signed) on this address, e.g. 127.0.0.1:443, as an installed IWA's policy needs (default: plain HTTP, any port)")
 	flag.Parse()
 	if *sshAddr == "" {
 		log.Fatal("testtailnet: -ssh host:port is needed")
@@ -55,14 +66,21 @@ func main() {
 	derp := httptest.NewUnstartedServer(derpserver.AddWebSocketSupport(d, derpserver.Handler(d)))
 	derp.Config.TLSNextProto = make(map[string]func(*http.Server, *tls.Conn, http.Handler))
 	derp.StartTLS()
-	stunPort, err := serveSTUN()
+	stunPort, err := serveSTUN("udp4", "127.0.0.1", *stunPortFlag)
 	if err != nil {
 		log.Fatal(err)
+	}
+	ipv6 := "none"
+	if *stun6 != "" {
+		if _, err := serveSTUN("udp6", *stun6, stunPort); err != nil {
+			log.Fatal(err)
+		}
+		ipv6 = *stun6
 	}
 	derpMap := &tailcfg.DERPMap{Regions: map[tailcfg.DERPRegionID]*tailcfg.DERPRegion{1: {
 		RegionID: 1, RegionCode: "test",
 		Nodes: []*tailcfg.DERPNode{{
-			Name: "t1", RegionID: 1, HostName: "127.0.0.1", IPv4: "127.0.0.1", IPv6: "none",
+			Name: "t1", RegionID: 1, HostName: "127.0.0.1", IPv4: "127.0.0.1", IPv6: ipv6,
 			STUNPort: stunPort, DERPPort: derp.Listener.Addr().(*net.TCPAddr).Port, InsecureForTests: true,
 		}},
 	}}}
@@ -88,6 +106,23 @@ func main() {
 		mux.ServeHTTP(w, r)
 	}))
 	control.ExplicitBaseURL = srv.URL
+	pageControl := srv.URL
+	if *controlTLS != "" {
+		// The page's way in, beside the peer's plain one: the same server over TLS.
+		ln, err := net.Listen("tcp", *controlTLS)
+		if err != nil {
+			log.Fatal(err)
+		}
+		tlsSrv := httptest.NewUnstartedServer(srv.Config.Handler)
+		tlsSrv.Listener.Close()
+		tlsSrv.Listener = ln
+		tlsSrv.StartTLS()
+		defer tlsSrv.Close()
+		// On 443 the URL has no port: the wasm's Noise WebSocket always goes to 443 over TLS.
+		pageControl = strings.TrimSuffix(tlsSrv.URL, ":443")
+		// Login links on the page's own scheme: Tailscale passes an http: one on only from an http: server.
+		control.ExplicitBaseURL = pageControl
+	}
 
 	dir, err := os.MkdirTemp("", "testtailnet")
 	if err != nil {
@@ -126,7 +161,7 @@ func main() {
 	// From here on a new device signs in at a URL.
 	control.RequireAuth = true
 
-	line, _ := json.Marshal(map[string]string{"control": srv.URL, "peer": *peerName, "peerIP": st.TailscaleIPs[0].String()})
+	line, _ := json.Marshal(map[string]string{"control": pageControl, "peer": *peerName, "peerIP": st.TailscaleIPs[0].String()})
 	fmt.Println(string(line))
 	io.Copy(io.Discard, os.Stdin)
 	peer.Close()
@@ -135,9 +170,9 @@ func main() {
 	d.Close()
 }
 
-// serveSTUN answers STUN binding requests on loopback UDP with where they came from, as a DERP server's STUN does.
-func serveSTUN() (int, error) {
-	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+// serveSTUN answers STUN binding requests on host:port (0: any) with where they came from, as a DERP server's STUN does.
+func serveSTUN(network, host string, port int) (int, error) {
+	pc, err := net.ListenPacket(network, net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return 0, err
 	}
