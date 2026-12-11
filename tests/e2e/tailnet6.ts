@@ -112,6 +112,19 @@ try {
   }
   step(3, `the peer is reached directly over IPv6 (${path}), not through DERP`);
 
+  // 4. tailscale ping says the same path; tailscale netcheck finds IPv6 through the page's own sockets.
+  const h4 = await spaceHere(page);
+  await typeIn(page, h4, `clear; tailscale ping -c 5 ${PEER}; echo ping-exit-$?\n`);
+  await screenShows(page, h4, "ping-exit-", 2 * STEP);
+  const pinged = await screenOf(page, h4);
+  if (!/pong from tailpeer6 \(100\.64\.0\.1\) via \[fd00:77:[0-9a-f:]*\]:\d+ in \d+ms/.test(pinged) || !pinged.includes("ping-exit-0"))
+    throw new Error(`tailscale ping did not answer directly over IPv6:\n${pinged}`);
+  await typeIn(page, h4, "clear; tailscale netcheck\n");
+  await screenShows(page, h4, "Nearest DERP:", 2 * STEP);
+  const report = await screenOf(page, h4);
+  if (!/IPv6: yes, \[fd00:77::1\]:\d+/.test(report) || !report.includes("UDP: true")) throw new Error(`tailscale netcheck:\n${report}`);
+  step(4, "tailscale ping answers directly over IPv6, and tailscale netcheck finds IPv6");
+
   const real = problems.filter((p) => p !== "console: Failed to load resource: net::ERR_CONNECTION_REFUSED");
   if (real.length) throw new Error(`the page reported problems:\n${real.join("\n")}`);
   log("tailnet6: PASS");

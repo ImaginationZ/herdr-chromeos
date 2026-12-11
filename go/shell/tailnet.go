@@ -1,6 +1,9 @@
 package shell
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Tailnet is the app's own tailnet device (go/tailnet; PLAN.md, *After M5:
 // networks*). Once it is up, the app's ssh reaches a tailnet address or a
@@ -14,6 +17,38 @@ type Tailnet interface {
 	Down() error
 	Logout(ctx context.Context) error
 	Status() TailnetStatus
+	// Ping sends one disco ping to host and says which path answered.
+	Ping(ctx context.Context, host string) (TailnetPing, error)
+	// Netcheck runs a netcheck over the device's own sockets.
+	Netcheck(ctx context.Context) (TailnetNetReport, error)
+}
+
+// TailnetPing is one ping's answer (go/tailnet's PingResult).
+type TailnetPing struct {
+	NodeName, NodeIP string
+	Endpoint         string // ip:port when direct
+	DERP             string // the region's code when through DERP
+	Latency          time.Duration
+	IsLocal          bool
+	Err              string
+}
+
+// TailnetNetReport is a netcheck's report (go/tailnet's NetReport).
+type TailnetNetReport struct {
+	Time                  time.Time
+	UDP                   bool
+	IPv4, IPv6            string
+	IPv6Usable, OSHasIPv6 bool
+	MappingVariesByDestIP string
+	NearestDERP           string
+	Latency               []TailnetRegionLatency
+}
+
+// TailnetRegionLatency is one DERP region's latency.
+type TailnetRegionLatency struct {
+	Code, Name string
+	ID         int
+	Latency    time.Duration
 }
 
 // TailnetUp is what `tailscale up` sets.

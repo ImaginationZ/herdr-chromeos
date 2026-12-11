@@ -6,16 +6,18 @@ DERP and netcheck checks over HTTP only. SetJSPacketListener lets a js host
 lend UDP (herdr-chromeos: Direct Sockets' UDPSocket in bound mode); with it,
 magicsock binds through the listener as with TestOnlyPacketListener, and
 the js special cases (disco pings, call-me-maybe, the fake endpoint, the
-local port) and netcheck's HTTP-only path apply only without it. Without a
-listener, and on every other system, nothing changes.
+local port) and netcheck's HTTP-only path apply only without it. A js
+host's IPv4 and IPv6 sockets are two, each with its own port, so an IPv6
+local endpoint takes the IPv6 socket's. Without a listener, and on every
+other system, nothing changes.
 
 ---
- net/netcheck/js_udp.go          | 13 +++++++++++++
+ net/netcheck/js_udp.go          | 13 +++++++++
  net/netcheck/netcheck.go        |  2 +-
- wgengine/magicsock/endpoint.go  | 10 +++++-----
- wgengine/magicsock/js_udp.go    | 29 +++++++++++++++++++++++++++++
- wgengine/magicsock/magicsock.go | 12 ++++++++----
- 5 files changed, 56 insertions(+), 10 deletions(-)
+ wgengine/magicsock/endpoint.go  | 10 +++----
+ wgengine/magicsock/js_udp.go    | 29 +++++++++++++++++++++
+ wgengine/magicsock/magicsock.go | 21 +++++++++++----
+ 5 files changed, 64 insertions(+), 11 deletions(-)
 
 diff --git a/net/netcheck/js_udp.go b/net/netcheck/js_udp.go
 new file mode 100644
@@ -71,7 +73,7 @@ index 23fdc97..323df66 100644
  		return false
  	}
  	if !de.bestAddr.isDirect() || de.lastFullPing.IsZero() {
-@@ -1359,7 +1359,7 @@ func (de *endpoint) sendDiscoPing(ep epAddr, discoKey key.DiscoPublic, txid stun
+@@ -1359,7 +1359,7 @@ const (
  // is interested in the result (such as a CLI "tailscale ping" or a c2n ping
  // request, etc)
  func (de *endpoint) startDiscoPingLocked(ep epAddr, now mono.Time, purpose discoPingPurpose, size int, resCB *pingResultAndCallback) {
@@ -134,7 +136,7 @@ index 0000000..ea1eb0d
 +	netcheck.SetJSUDP(true)
 +}
 diff --git a/wgengine/magicsock/magicsock.go b/wgengine/magicsock/magicsock.go
-index edda0be..ad3de60 100644
+index edda0be..fb3520a 100644
 --- a/wgengine/magicsock/magicsock.go
 +++ b/wgengine/magicsock/magicsock.go
 @@ -661,6 +661,9 @@ func NewConn(opts Options) (*Conn, error) {
@@ -156,7 +158,23 @@ index edda0be..ad3de60 100644
  		// TODO(bradfitz): why does control require an
  		// endpoint? Otherwise it doesn't stream map responses
  		// back.
-@@ -1496,7 +1499,7 @@ func endpointSetsEqual(x, y []tailcfg.Endpoint) bool {
+@@ -1438,7 +1441,14 @@ func (c *Conn) determineEndpoints(ctx context.Context) ([]tailcfg.Endpoint, erro
+ 			ips = loopback
+ 		}
+ 		for _, ip := range ips {
+-			addAddr(netip.AddrPortFrom(ip, uint16(localAddr.Port)), tailcfg.EndpointLocal)
++			port := localAddr.Port
++			if runtime.GOOS == "js" && ip.Is6() {
++				// herdr-chromeos: a js host's IPv4 and IPv6 sockets are two, each with a port of its own.
++				if p6 := c.pconn6.LocalAddr().Port; p6 != 0 {
++					port = p6
++				}
++			}
++			addAddr(netip.AddrPortFrom(ip, uint16(port)), tailcfg.EndpointLocal)
+ 		}
+ 	} else {
+ 		// Our local endpoint is bound to a particular address.
+@@ -1496,7 +1506,7 @@ func endpointSetsEqual(x, y []tailcfg.Endpoint) bool {
  
  // LocalPort returns the current IPv4 listener's port number.
  func (c *Conn) LocalPort() uint16 {
@@ -165,7 +183,7 @@ index edda0be..ad3de60 100644
  		return 12345
  	}
  	laddr := c.pconn4.LocalAddr()
-@@ -1593,8 +1596,9 @@ func batchContainsHandshakeRetry(buffs [][]byte, offset int) bool {
+@@ -1593,8 +1603,9 @@ var errNoUDP = errors.New("no UDP available on platform")
  // hasUDPTransport is whether this build can send and receive UDP packets to
  // and from peers. It's false when the "udptransport" feature is omitted from
  // the build or when the platform has no UDP sockets at all, in which case all
