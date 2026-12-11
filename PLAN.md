@@ -565,8 +565,11 @@ As of 2026-12-07, after 0.8.1; in no fixed order unless marked.
   that Wi-Fi, go direct over IPv6, and the app does not: 0.8.2 fixes the
   IPv6 local endpoint's port (it carried the IPv4 socket's) and adds
   `tailscale ping` and `tailscale netcheck`; `tests/e2e/tailnet6.ts` goes
-  direct over IPv6 on Linux, before the fix too. Next, on the Pixelbook:
-  `tailscale ping x870elite` and `tailscale netcheck`.
+  direct over IPv6 on Linux, before the fix too. On the Pixelbook after
+  0.8.2 (2026-12-11): `tailscale netcheck` finds UDP, IPv4 and IPv6, and
+  `tailscale ping x870elite` answers directly over IPv6 at the first ping
+  (14 ms). So the port was it: done. devbox, IPv4 only behind penguin,
+  stays on DERP from that Wi-Fi (no hairpin), as a laptop would.
 - **Personal mods** (*After M5: networks and personal mods*): where they
   come from is the owner's choice.
 - **Two windows on one terminal**: wait for herdr-core's and herdr-app's

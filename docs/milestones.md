@@ -798,5 +798,8 @@ Released 2026-12-10 (`v0.8.2`): the base, Tailscale and WireGuard
 variants on the release, the owner's in its gist; `repro-check` ok for all
 four.
 
-For the owner, on the Pixelbook Go after the update: `tailscale ping
-x870elite` (direct or DERP) and `tailscale netcheck` (IPv6's line).
+On the Pixelbook Go after the update (the owner, 2026-12-11): `tailscale
+netcheck` finds UDP, IPv4 and IPv6 (nearest DERP San Francisco), and
+`tailscale ping x870elite` answers directly over IPv6 at the first ping,
+in 14 ms: the IPv6 local endpoint's port was the cause, and 0.8.1's direct
+paths work in a real IWA.
