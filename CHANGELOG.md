@@ -4,8 +4,18 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
-## [0.8.1] - 2026-12-07
+## [0.8.2] - 2026-12-10
 <!-- spotlight -->
+
+### New
+
+- **tailscale ping and tailscale netcheck, in the Tailscale variant.** As the tailscale command on a laptop: tailscale ping NAME pings a device of the tailnet and shows, for each answer, whether it came directly (and from which address) or through a relay (DERP); it stops at the first direct answer. tailscale netcheck shows what the app's own connection finds of the network: whether UDP works, the addresses the internet sees for IPv4 and IPv6, and the latency to each relay region.
+
+### Fixed
+
+- **Direct paths over IPv6.** The app's tailnet device told its peers a wrong port for its IPv6 address on the local network, so a peer that tried that address got no answer there.
+
+## [0.8.1] - 2026-12-07
 
 ### New
 

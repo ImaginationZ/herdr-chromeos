@@ -77,7 +77,7 @@ chose Go 1.27.4 and Tailscale's latest release (v1.106.4), following
 upstream, and Tailscale first.
 
 - **As on a laptop running Tailscale**: This computer's shell has
-  `tailscale up|down|status|ip|logout`, with the CLI's words (`To
+  `tailscale up|down|status|ip|ping|netcheck|logout`, with the CLI's words (`To
   authenticate, visit:`, `Success.`, `Tailscale is stopped.`). `up` signs
   in at a URL, or takes `--auth-key`; `--hostname` and `--login-server` as
   the CLI. Once the device is up, the app's ssh reaches a tailnet address
