@@ -20,7 +20,7 @@ or Android on the Chromebook, which saves battery: an idle Linux costs about
 - [In-app core](docs/in-app-core.md)
 - [Glossary](docs/glossary.md)
 
-Status (2026-12-07): 0.8.1 draws the Herdr app's window (Herdr's mods over
+Status (2026-12-10): 0.8.2 draws the Herdr app's window (Herdr's mods over
 the in-app core), with Add machine, Settings, Files, Changes and worktrees,
 and This computer as a terminal of the app's own shell. The device key is
 an ordinary `~/.ssh/id_ed25519`, and Settings > Machines > Backup exports
@@ -112,6 +112,7 @@ bun tests/e2e/iwa.ts                  # the whole app in Chromium: Add machine, 
 bun tests/e2e/sleep.ts                # typing after a sleep arrives once
 bun tests/e2e/away.ts                 # live output again after being away, network late
 bun tests/e2e/tailnet.ts              # tailscale up, a machine by its MagicDNS name, a reload
+bun tests/e2e/tailnet6.ts             # an installed IWA in a network namespace: direct over IPv6, tailscale ping and netcheck
 bun tests/e2e/wireguard.ts            # wg-quick up, a machine by its tunnel address, the tunnel's DNS, a reload
 bun tests/e2e/power.ts                # what the app costs, visible and hidden
 node scripts/build-iwa.mjs --sign --variant=all   # every variant: dist/<variant's file>-<version>.swbn

@@ -508,7 +508,7 @@ Done on `herdr-interface` 2026-12-06 (7b5439c), not yet released. Go
 1.27.4 and Tailscale v1.106.4 (the owner, 2026-12-06: follow upstream's
 latest). `go/tailnet` is the node as `cmd/tsconnect`'s wasm builds one
 (userspace WireGuard, gVisor netstack, DERP over WebSocket, no UDP); This
-computer's shell has `tailscale up|down|status|ip|logout`. Once up, the
+computer's shell has `tailscale up|down|status|ip|logout` (`ping` and `netcheck` since 0.8.2). Once up, the
 app's ssh reaches tailnet addresses and MagicDNS names through it and every
 other host with the carrier. The device's state lives in IndexedDB (store
 `keys`, key `tailnet`) and survives reloads and updates. The Go modules'
@@ -774,3 +774,25 @@ beside a release build rewriting `dist/`: three runs alone pass.
 For the owner, on the Dragonfly: a bound `UDPSocket` in a real IWA (never
 run before) and `tailscale status` showing `active; direct` to devbox; the
 checks left from 0.8.0.
+
+## 0.8.2: tailscale ping and netcheck, IPv6 local endpoints
+
+The first run of 0.8.1's direct paths in a real IWA (the Pixelbook Go,
+Chrome 150, 2026-12-10, PLAN.md *To do*): the bound `UDPSocket` opens and
+STUN works, but the app stayed on DERP to x870elite on the same Wi-Fi,
+where x870elite and x1nano (Tailscale on Linux) went direct over IPv6. The
+app's IPv6 local endpoint carried the IPv4 socket's port (magicsock takes
+`pconn4`'s port for every local address; on a laptop both sockets share
+41641, in the page they are two): `patches/tailscale` now gives an IPv6
+local endpoint the IPv6 socket's port, on js only. `tests/e2e/tailnet6.ts`
+runs an installed IWA (Direct Sockets' real `UDPSocket`) in a network
+namespace of its own (`unshare -rn`: IPv4 and an IPv6 ULA on one
+interface, IPv4 UDP only to STUN, as a Wi-Fi without hairpin) and goes
+direct over IPv6; it passed before the fix too, so the Pixelbook's
+DERP-only path is not reproduced on Linux. For the next look there,
+`tailscale ping` and `tailscale netcheck` in This computer, as the CLI's.
+`bun run test`'s three layout tests in `tests/herdr/e2e.test.ts` timed out
+once under the full run's load; the file alone passes twice.
+
+For the owner, on the Pixelbook Go after the update: `tailscale ping
+x870elite` (direct or DERP) and `tailscale netcheck` (IPv6's line).

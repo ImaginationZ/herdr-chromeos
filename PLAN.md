@@ -561,8 +561,12 @@ As of 2026-12-07, after 0.8.1; in no fixed order unless marked.
   and the apartment Wi-Fi hands out 100.64.0.0/10 addresses, which
   Tailscale's `netmon.LocalAddresses` skips as its own range on every OS,
   so the app's LAN endpoint is never offered; a laptop running Tailscale
-  there would relay too. Still to see: `direct` to a peer on another
-  network.
+  there would relay too. But x870elite and x1nano, Tailscale on Linux on
+  that Wi-Fi, go direct over IPv6, and the app does not: 0.8.2 fixes the
+  IPv6 local endpoint's port (it carried the IPv4 socket's) and adds
+  `tailscale ping` and `tailscale netcheck`; `tests/e2e/tailnet6.ts` goes
+  direct over IPv6 on Linux, before the fix too. Next, on the Pixelbook:
+  `tailscale ping x870elite` and `tailscale netcheck`.
 - **Personal mods** (*After M5: networks and personal mods*): where they
   come from is the owner's choice.
 - **Two windows on one terminal**: wait for herdr-core's and herdr-app's
