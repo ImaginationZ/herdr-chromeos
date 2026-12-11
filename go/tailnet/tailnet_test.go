@@ -212,6 +212,23 @@ func TestDevice(t *testing.T) {
 		t.Fatalf("ssh by name: %q", got)
 	}
 
+	// tailscale ping and netcheck: a disco ping answers with the peer's name and a path; this
+	// device's own address is local; netcheck reports the test DERP region.
+	if _, err := d.Ping(ctx, "nowhere"); err == nil {
+		t.Fatal("a ping to a name outside the tailnet")
+	}
+	pr, err := d.Ping(ctx, "sshpeer")
+	if err != nil || pr.Err != "" || pr.NodeName != "sshpeer" || pr.NodeIP != w.peerIP || (pr.Endpoint == "") == (pr.DERP == "") {
+		t.Fatalf("ping sshpeer: %+v, %v", pr, err)
+	}
+	if pr, err := d.Ping(ctx, s.Self.IPs[0]); err != nil || !pr.IsLocal {
+		t.Fatalf("ping of this device: %+v, %v", pr, err)
+	}
+	nr, err := d.Netcheck(ctx)
+	if err != nil || nr.Time.IsZero() || len(nr.Latency) == 0 || nr.Latency[0].Code == "" {
+		t.Fatalf("netcheck: %+v, %v", nr, err)
+	}
+
 	// The window hidden for long: the node goes, and the next dial brings it back.
 	d.Release()
 	if s := d.Status(); s.State != "Stopped" {

@@ -6,12 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 )
 
 // The tailscale command, in builds with Tailscale (scripts/variants.mjs).
-var _ = component("tailscale", command{cmdTailscale, "this app's own tailnet device: tailscale up|down|status|ip|logout"})
+var _ = component("tailscale", command{cmdTailscale, "this app's own tailnet device: tailscale up|down|status|ip|ping|netcheck|logout"})
 
 const tailscaleUsage = `usage: tailscale <command> [flags]
 
@@ -21,6 +23,9 @@ const tailscaleUsage = `usage: tailscale <command> [flags]
   status          this device and the others
   ip [-4|-6] [NAME]
                   a device's tailnet addresses (this one's by default)
+  ping [-c N] [--until-direct=false] [--timeout=5s] NAME|IP
+                  ping a device over the tailnet, and the path: direct or DERP
+  netcheck        what this device's own sockets find of the network
   logout          leave the tailnet and forget this device
 `
 
@@ -68,6 +73,14 @@ func cmdTailscale(ctx context.Context, s *Shell, io *stdio, args []string) int {
 		return tailscaleStatus(tn.Status(), io)
 	case "ip":
 		return tailscaleIP(tn.Status(), io, rest)
+	case "ping":
+		return tailscalePing(ctx, tn, io, rest)
+	case "netcheck":
+		if len(rest) > 0 {
+			io.errorf("usage: tailscale netcheck\n")
+			return 1
+		}
+		return tailscaleNetcheck(ctx, tn, io)
 	default:
 		io.errorf("tailscale: unknown command %q\n%s", sub, tailscaleUsage)
 		return 1
@@ -233,4 +246,160 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+const pingUsage = "usage: tailscale ping [-c N] [--until-direct=false] [--timeout=5s] <hostname-or-IP>\n"
+
+// tailscalePing is the tailscale CLI's ping (cmd/tailscale/cli/ping.go): up
+// to -c disco pings, one a second, each line the path it answered through;
+// with --until-direct (the default) it stops at the first direct one, and
+// fails if none was direct.
+func tailscalePing(ctx context.Context, tn Tailnet, io *stdio, args []string) int {
+	num, untilDirect, timeout := 10, true, 5*time.Second
+	host := ""
+	for i := 0; i < len(args); i++ {
+		if v, n, ok := flagValue(args, i, "c"); ok {
+			c, err := strconv.Atoi(v)
+			if err != nil || c < 0 {
+				io.errorf("tailscale ping: -c %q is not a count\n%s", v, pingUsage)
+				return 1
+			}
+			num, i = c, n
+		} else if v, n, ok := flagValue(args, i, "timeout"); ok {
+			d, err := time.ParseDuration(v)
+			if err != nil || d <= 0 {
+				io.errorf("tailscale ping: --timeout %q is not a duration\n%s", v, pingUsage)
+				return 1
+			}
+			timeout, i = d, n
+		} else if a := strings.TrimLeft(args[i], "-"); a != args[i] && (a == "until-direct" || strings.HasPrefix(a, "until-direct=")) {
+			v := "true"
+			if _, after, found := strings.Cut(a, "="); found {
+				v = after
+			}
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				io.errorf("tailscale ping: --until-direct=%q\n%s", v, pingUsage)
+				return 1
+			}
+			untilDirect = b
+		} else if strings.HasPrefix(args[i], "-") || host != "" {
+			io.errorf("%s", pingUsage)
+			return 1
+		} else {
+			host = args[i]
+		}
+	}
+	if host == "" {
+		io.errorf("%s", pingUsage)
+		return 1
+	}
+	if st := tn.Status(); st.State != "Running" && st.State != "Starting" {
+		return tailscaleStatus(st, io)
+	}
+	anyPong := false
+	for n := 1; ; n++ {
+		pctx, cancel := context.WithTimeout(ctx, timeout)
+		pr, err := tn.Ping(pctx, host)
+		cancel()
+		if ctx.Err() != nil {
+			return 130
+		}
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			io.printf("ping %q timed out\n", host)
+			if n == num {
+				if !anyPong {
+					io.errorf("no reply\n")
+					return 1
+				}
+				return 0
+			}
+			continue
+		case err != nil:
+			io.errorf("tailscale ping: %v\n", err)
+			return 1
+		case pr.IsLocal:
+			io.printf("%s is local Tailscale IP\n", pr.NodeIP)
+			return 0
+		case pr.Err != "":
+			io.errorf("%s\n", pr.Err)
+			return 1
+		}
+		anyPong = true
+		via := pr.Endpoint
+		if pr.DERP != "" {
+			via = fmt.Sprintf("DERP(%s)", pr.DERP)
+		}
+		if via == "" {
+			via = "disco"
+		}
+		io.printf("pong from %s (%s) via %s in %v\n", pr.NodeName, pr.NodeIP, via, pr.Latency.Round(time.Millisecond))
+		if pr.Endpoint != "" && untilDirect {
+			return 0
+		}
+		if n == num {
+			if untilDirect {
+				io.errorf("direct connection not established\n")
+				return 1
+			}
+			return 0
+		}
+		select {
+		case <-ctx.Done():
+			return 130
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// tailscaleNetcheck prints the report as the tailscale CLI's netcheck does
+// (cmd/tailscale/cli/netcheck.go), from the device's own sockets: no port
+// mapping here (Chrome opens none), so that line is always empty.
+func tailscaleNetcheck(ctx context.Context, tn Tailnet, io *stdio) int {
+	if st := tn.Status(); st.State != "Running" && st.State != "Starting" {
+		return tailscaleStatus(st, io)
+	}
+	r, err := tn.Netcheck(ctx)
+	if ctx.Err() != nil {
+		return 130
+	}
+	if err != nil {
+		io.errorf("tailscale netcheck: %v\n", err)
+		return 1
+	}
+	io.printf("\nReport:\n")
+	io.printf("\t* Time: %v\n", r.Time.Local().Format("2006-01-02 15:04:05.999999999 MST"))
+	io.printf("\t* UDP: %v\n", r.UDP)
+	if r.IPv4 != "" {
+		io.printf("\t* IPv4: yes, %s\n", r.IPv4)
+	} else {
+		io.printf("\t* IPv4: (no addr found)\n")
+	}
+	switch {
+	case r.IPv6 != "":
+		io.printf("\t* IPv6: yes, %s\n", r.IPv6)
+	case r.IPv6Usable:
+		io.printf("\t* IPv6: (no addr found)\n")
+	case r.OSHasIPv6:
+		io.printf("\t* IPv6: no, but OS has support\n")
+	default:
+		io.printf("\t* IPv6: no, unavailable in OS\n")
+	}
+	io.printf("\t* MappingVariesByDestIP: %s\n", r.MappingVariesByDestIP)
+	io.printf("\t* PortMapping: \n")
+	if len(r.Latency) == 0 {
+		io.printf("\t* Nearest DERP: unknown (no response to latency probes)\n")
+		return 0
+	}
+	if r.NearestDERP == "" {
+		io.printf("\t* Nearest DERP: [none]\n")
+	} else {
+		io.printf("\t* Nearest DERP: %s\n", r.NearestDERP)
+	}
+	io.printf("\t* DERP latency:\n")
+	for _, l := range r.Latency {
+		io.printf("\t\t- %3s: %-7s (%s)\n", l.Code, l.Latency.Round(time.Millisecond/10), l.Name)
+	}
+	return 0
 }

@@ -34,6 +34,7 @@ import (
 	"tailscale.com/net/netns"
 	"tailscale.com/net/tsaddr"
 	"tailscale.com/net/tsdial"
+	"tailscale.com/tailcfg"
 	"tailscale.com/tsd"
 	"tailscale.com/types/logger"
 	"tailscale.com/types/logid"
@@ -532,3 +533,152 @@ func (n *node) waitRunning(ctx context.Context) error {
 }
 
 func (n *node) close() { n.lb.Shutdown() }
+
+// PingResult is one disco ping's answer, as `tailscale ping` prints it.
+type PingResult struct {
+	NodeName string        // the peer's MagicDNS name's first label
+	NodeIP   string        // the address pinged
+	Endpoint string        // ip:port when it went directly; "" through DERP
+	DERP     string        // the DERP region's code when it went through DERP
+	Latency  time.Duration // round trip
+	IsLocal  bool          // the address is this device's own
+	Err      string        // what the peer or the path said instead
+}
+
+// Ping sends one disco ping to host (a tailnet address or a MagicDNS name),
+// as `tailscale ping` does: it answers through the path the packet took,
+// direct or DERP, and asks for a direct path on the way.
+func (d *Device) Ping(ctx context.Context, host string) (PingResult, error) {
+	if !d.Joined() {
+		return PingResult{}, ErrNotUp
+	}
+	n, err := d.start(Options{})
+	if err != nil {
+		return PingResult{}, err
+	}
+	if err := n.waitRunning(ctx); err != nil {
+		return PingResult{}, err
+	}
+	ip, ok := d.Routes(host)
+	if !ok {
+		if a, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil && n.isSelf(a) {
+			return PingResult{NodeIP: a.String(), IsLocal: true}, nil
+		}
+		return PingResult{}, fmt.Errorf("%s is not a device of the tailnet", host)
+	}
+	if n.isSelf(ip) {
+		return PingResult{NodeIP: ip.String(), IsLocal: true}, nil
+	}
+	pr, err := n.lb.Ping(ctx, ip, tailcfg.PingDisco, 0)
+	if err != nil {
+		return PingResult{}, err
+	}
+	name, _, _ := strings.Cut(strings.TrimSuffix(pr.NodeName, "."), ".")
+	out := PingResult{NodeName: name, NodeIP: pr.NodeIP, Endpoint: pr.Endpoint, Latency: time.Duration(pr.LatencySeconds * float64(time.Second)), IsLocal: pr.IsLocalIP, Err: pr.Err}
+	if pr.DERPRegionID != 0 {
+		out.DERP = pr.DERPRegionCode
+	}
+	return out, nil
+}
+
+func (n *node) isSelf(ip netip.Addr) bool {
+	st := n.lb.StatusWithoutPeers()
+	if st.Self == nil {
+		return false
+	}
+	for _, a := range st.Self.TailscaleIPs {
+		if a == ip {
+			return true
+		}
+	}
+	return false
+}
+
+// NetReport is what the device's own sockets found of the network, as
+// `tailscale netcheck` prints it: magicsock's netcheck, so the page's UDP,
+// not another client's.
+type NetReport struct {
+	Time                  time.Time
+	UDP                   bool
+	IPv4                  string // the address STUN saw for IPv4, "" none
+	IPv6                  string // the same for IPv6
+	IPv6Usable, OSHasIPv6 bool
+	MappingVariesByDestIP string // "true", "false" or "" (unknown)
+	NearestDERP           string // the preferred region's name, "" unknown
+	Latency               []RegionLatency
+}
+
+// RegionLatency is one DERP region's latency, nearest first.
+type RegionLatency struct {
+	Code, Name string
+	ID         int
+	Latency    time.Duration
+}
+
+// Netcheck asks magicsock for a new netcheck (a STUN round to the DERP
+// regions over the device's own sockets) and returns its report.
+func (d *Device) Netcheck(ctx context.Context) (NetReport, error) {
+	if !d.Joined() {
+		return NetReport{}, ErrNotUp
+	}
+	n, err := d.start(Options{})
+	if err != nil {
+		return NetReport{}, err
+	}
+	if err := n.waitRunning(ctx); err != nil {
+		return NetReport{}, err
+	}
+	mc := n.lb.MagicConn()
+	before := mc.GetLastNetcheckReport(ctx)
+	mc.ReSTUN("tailscale netcheck")
+	r := before
+	for end := time.Now().Add(10 * time.Second); ; {
+		if cur := mc.GetLastNetcheckReport(ctx); cur != nil && (before == nil || cur.Now.After(before.Now)) {
+			r = cur
+			break
+		}
+		if time.Now().After(end) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return NetReport{}, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	if r == nil {
+		return NetReport{}, errors.New("no netcheck report yet")
+	}
+	out := NetReport{Time: r.Now, UDP: r.UDP, IPv6Usable: r.IPv6, OSHasIPv6: r.OSHasIPv6, MappingVariesByDestIP: string(r.MappingVariesByDestIP)}
+	if r.GlobalV4.IsValid() {
+		out.IPv4 = r.GlobalV4.String()
+	}
+	if r.GlobalV6.IsValid() {
+		out.IPv6 = r.GlobalV6.String()
+	}
+	var dm *tailcfg.DERPMap
+	if nm := n.lb.NetMap(); nm != nil {
+		dm = nm.DERPMap
+	}
+	region := func(id int) (code, name string) {
+		if dm != nil {
+			if rg := dm.Regions[tailcfg.DERPRegionID(id)]; rg != nil {
+				return rg.RegionCode, rg.RegionName
+			}
+		}
+		return strconv.Itoa(id), ""
+	}
+	if r.PreferredDERP != 0 {
+		code, name := region(int(r.PreferredDERP))
+		out.NearestDERP = name
+		if name == "" {
+			out.NearestDERP = code
+		}
+	}
+	for id, l := range r.RegionLatency {
+		code, name := region(int(id))
+		out.Latency = append(out.Latency, RegionLatency{Code: code, Name: name, ID: int(id), Latency: l})
+	}
+	sort.Slice(out.Latency, func(i, j int) bool { return out.Latency[i].Latency < out.Latency[j].Latency })
+	return out, nil
+}

@@ -185,6 +185,20 @@ func (t shellTailnet) Up(ctx context.Context, o shell.TailnetUp, browse, notice 
 func (t shellTailnet) Down() error                      { return t.d.Down() }
 func (t shellTailnet) Logout(ctx context.Context) error { return t.d.Logout(ctx) }
 
+func (t shellTailnet) Ping(ctx context.Context, host string) (shell.TailnetPing, error) {
+	r, err := t.d.Ping(ctx, host)
+	return shell.TailnetPing{NodeName: r.NodeName, NodeIP: r.NodeIP, Endpoint: r.Endpoint, DERP: r.DERP, Latency: r.Latency, IsLocal: r.IsLocal, Err: r.Err}, err
+}
+
+func (t shellTailnet) Netcheck(ctx context.Context) (shell.TailnetNetReport, error) {
+	r, err := t.d.Netcheck(ctx)
+	out := shell.TailnetNetReport{Time: r.Time, UDP: r.UDP, IPv4: r.IPv4, IPv6: r.IPv6, IPv6Usable: r.IPv6Usable, OSHasIPv6: r.OSHasIPv6, MappingVariesByDestIP: r.MappingVariesByDestIP, NearestDERP: r.NearestDERP}
+	for _, l := range r.Latency {
+		out.Latency = append(out.Latency, shell.TailnetRegionLatency{Code: l.Code, Name: l.Name, ID: l.ID, Latency: l.Latency})
+	}
+	return out, err
+}
+
 func (t shellTailnet) Status() shell.TailnetStatus {
 	s := t.d.Status()
 	peer := func(p tailnet.Peer) shell.TailnetPeer {
