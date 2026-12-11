@@ -51,6 +51,14 @@ Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
   (DESIGN.md, *The Herdr app's interface*). Doriterm stays for its client
   libraries; what it has that the Herdr app does not is dropped. Work is
   paced for correctness, not speed. Steps: *M5 onward* below.
+- **A local app, no cloud** (the owner, 2026-12-10): the project is the
+  Herdr app for ChromeOS, as its name says, and only an IWA. The app reaches its
+  target machines over its own network components only, with no cloud
+  service, relay or entry machine in between. Its behavior is the Herdr app
+  plus a VPN on a laptop; a Chromebook cannot run a VPN of its own, so the
+  network components are the reason for the app. The phone, the web page and
+  their cloud side belong to `doriterm-anywhere`; the Doriterm interface
+  trial of 2026-12-07 is dropped here (kept in `git stash`).
 - **Variants** (the owner, 2026-12-07): people should not have to carry
   network components they do not want. Each release has a public base
   variant with no network component and one public variant per network
