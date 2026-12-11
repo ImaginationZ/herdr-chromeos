@@ -553,7 +553,16 @@ As of 2026-12-07, after 0.8.1; in no fixed order unless marked.
   and the wasm keeping `udptransport` and `nattraversal`; tested end to end
   over the relay's stand-in (`tests/e2e/tailnet.ts`, step 3). On the
   Dragonfly still: a bound `UDPSocket` in a real IWA (never run yet), and
-  `tailscale status` showing `direct` to a real peer.
+  `tailscale status` showing `direct` to a real peer. First real run
+  (the Pixelbook Go, Chrome 150, 2026-12-10): the bound `UDPSocket` opens and
+  STUN works (devbox's `tailscale debug peer-endpoint-changes` lists the
+  app's public endpoint), but the path to devbox stays on DERP. Both sit
+  behind the same public IPv4 (no hairpin), devbox inside penguin's NAT,
+  and the apartment Wi-Fi hands out 100.64.0.0/10 addresses, which
+  Tailscale's `netmon.LocalAddresses` skips as its own range on every OS,
+  so the app's LAN endpoint is never offered; a laptop running Tailscale
+  there would relay too. Still to see: `direct` to a peer on another
+  network.
 - **Personal mods** (*After M5: networks and personal mods*): where they
   come from is the owner's choice.
 - **Two windows on one terminal**: wait for herdr-core's and herdr-app's
