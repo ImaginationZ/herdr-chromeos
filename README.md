@@ -52,12 +52,15 @@ data:
 
 1. In Chrome on ChromeOS, open `chrome://flags/#enable-isolated-web-app-dev-mode`
    and enable it, then restart Chrome.
-2. Open `chrome://iwa-dev` (Chrome's Isolated Web App developer tools, which
-   moved there from `chrome://web-app-internals`), and install from a
-   variant's update manifest URL above.
+2. Open `chrome://iwa-dev` (Chrome's Isolated Web App developer tools; in
+   older versions, Chrome 150 among them, `chrome://web-app-internals`), and
+   install from a variant's update manifest URL above.
 3. Open Herdr. The welcome opens; its Add a machine adds the first machine.
-   Add the device key's line, which Add machine shows, to that machine's
-   `~/.ssh/authorized_keys`.
+   First put the device key on that machine, as on a laptop: in This
+   computer's terminal, `ssh-copy-id user@host` (it asks the machine's
+   password once), or add the line `cat ~/.ssh/id_ed25519.pub` prints to
+   the machine's `~/.ssh/authorized_keys`. Add machine shows no key, as in
+   the Herdr app.
 
 Uninstalling deletes the app's data and its device key; export a backup
 first to keep them. The backup's files are not encrypted, the device key
