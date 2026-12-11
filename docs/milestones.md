@@ -794,5 +794,9 @@ DERP-only path is not reproduced on Linux. For the next look there,
 `bun run test`'s three layout tests in `tests/herdr/e2e.test.ts` timed out
 once under the full run's load; the file alone passes twice.
 
+Released 2026-12-10 (`v0.8.2`): the base, Tailscale and WireGuard
+variants on the release, the owner's in its gist; `repro-check` ok for all
+four.
+
 For the owner, on the Pixelbook Go after the update: `tailscale ping
 x870elite` (direct or DERP) and `tailscale netcheck` (IPv6's line).
