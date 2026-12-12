@@ -819,4 +819,11 @@ dead: before, nothing within 150 s; after, 51-61 s visible (hc's heartbeat
 finds the SSH connection dead first) and 5.4 s after a freeze
 (docs/power.md, *The tailnet after a sleep*).
 
+Released 2026-12-11 (`v0.8.3`): the base, Tailscale and WireGuard
+variants on the release, the owner's in its gist; `repro-check` ok for all
+four. The first signing ran beside an untracked file, which Go's build
+info counts as a modified tree; the bundles were signed again from a clean
+tree and replaced within the hour, so the release's bundles are the clean
+ones.
+
 For the owner, on the Pixelbook Go: the next wake after a long sleep.
