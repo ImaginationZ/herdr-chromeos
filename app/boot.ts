@@ -36,7 +36,7 @@ import { addMachine, AppCore } from "./session.ts";
 import { shellExec, shellHost, shellSpawn } from "./shell-host.ts";
 import { resolveTarget } from "./ssh-config.ts";
 import { coreKv, coreStorage, homeStore, KEYS, kv, savedPins, type Kv } from "./store.ts";
-import { releaseTailnet, startTailnet, viaTailnet } from "./tailnet.ts";
+import { refreshTailnet, releaseTailnet, startTailnet, viaTailnet } from "./tailnet.ts";
 import { releaseWireguard, startWireguard, viaWireguard } from "./wireguard.ts";
 import { startXray } from "./xray.ts";
 import { viaProxy } from "./proxy.ts";
@@ -85,11 +85,16 @@ function hiddenReleaseMs(): number {
 function watchVisibility(app: AppCore, win: AppWindowHandle): void {
   const releaseAfter = hiddenReleaseMs();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const revalidate = () => {
+  const revalidate = (woke = false) => {
+    // Woken or a new network: the tailnet's paths are made anew at once, not after a dial waits for them.
+    if (woke) refreshTailnet("woke");
     win.ws.hold(true);
     void app.revalidate().then(async (ok) => {
       // Not ok: the window's connection closes and opens again; its terminals send what they held once reattached.
-      if (!ok) await win.link.reconnected();
+      if (!ok) {
+        refreshTailnet("a connection did not survive");
+        await win.link.reconnected();
+      }
       win.ws.hold(false);
     });
   };
@@ -112,9 +117,9 @@ function watchVisibility(app: AppCore, win: AppWindowHandle): void {
     } else revalidate();
   };
   document.addEventListener("visibilitychange", changed);
-  addEventListener("online", revalidate);
+  addEventListener("online", () => revalidate(true));
   // A frozen page (a suspended laptop) thaws with `resume`, and may show no visibility change.
-  document.addEventListener("resume", () => document.visibilityState === "visible" && !app.paused && revalidate());
+  document.addEventListener("resume", () => document.visibilityState === "visible" && !app.paused && revalidate(true));
 }
 
 /** ChromeOS's folder picker; null when the person dismissed it. */

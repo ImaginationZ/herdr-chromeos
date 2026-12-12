@@ -1,0 +1,39 @@
+From: herdr-chromeos
+Subject: [PATCH] ts2021: HTTP/2 health checks in js/wasm
+
+In js/wasm the Noise connection to control is a browser WebSocket, with no
+TCP keepalive and no error when its path silently goes away, such as after
+a laptop's sleep. The map long-poll then times out after two minutes and
+every following request waits on the same dead connection (seen on a
+Chromebook: offline in control for 20 minutes after waking). HTTP/2 pings
+after 15 s without a frame find it dead within 25 s, so the next request
+dials a new connection. On every other system, nothing changes.
+
+---
+ control/ts2021/client.go | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+--- a/control/ts2021/client.go
++++ b/control/ts2021/client.go
+@@ -17,6 +17,7 @@
+ 	"net/http"
+ 	"net/netip"
+ 	"net/url"
++	"runtime"
+ 	"sync"
+ 	"time"
+ 
+@@ -187,6 +188,13 @@
+ 	// speaks inside the ts2021 Noise encryption. But Go doesn't know about that,
+ 	// so we use "SetUnencryptedHTTP2" even though it's actually encrypted.
+ 	tr.Protocols.SetUnencryptedHTTP2(true)
++	if runtime.GOOS == "js" {
++		// In js/wasm the connection is a browser WebSocket: no TCP keepalive,
++		// and no error when its path silently goes away (a sleep, a network
++		// change). HTTP/2 pings find such a connection dead, so the next
++		// request dials a new one instead of waiting on it for good.
++		tr.HTTP2 = &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 10 * time.Second}
++	}
+ 	if !transportHasHTTP2(tr) {
+ 		return nil, errNoHTTP2
+ 	}

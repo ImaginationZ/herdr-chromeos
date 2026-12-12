@@ -30,6 +30,7 @@ interface TailnetModule {
   routes(host: string): Promise<boolean>;
   dial(host: string, port: number): Promise<TcpCarrier>;
   release(): void;
+  refresh(why: string): void;
 }
 
 function module(): TailnetModule | undefined {
@@ -76,4 +77,9 @@ export function viaTailnet(open: (host: string, port: number) => Promise<TcpCarr
 /** The window hidden for long: the node goes until the next dial. */
 export function releaseTailnet(): void {
   module()?.release();
+}
+
+/** The page woke or the network changed: a running node makes its paths anew, as the old ones may be dead without a word. */
+export function refreshTailnet(why: string): void {
+  module()?.refresh(why);
 }

@@ -98,6 +98,18 @@ func (d *Device) Release() {
 	}
 }
 
+// Refresh makes a running node's paths anew (the page woke, or the network
+// changed): the ones it had may be dead without a word, as js has no TCP
+// keepalive and no link-change events. A node not running is left alone.
+func (d *Device) Refresh(why string) {
+	d.mu.Lock()
+	n := d.node
+	d.mu.Unlock()
+	if n != nil && n.lb.State() == ipn.Running {
+		n.refresh(why)
+	}
+}
+
 // Up brings the device up, as `tailscale up`: a device that needs a login
 // gets a URL from control, handed to browse, unless an auth key logs it in.
 // It returns once the device is Running. While control cannot be reached, it
@@ -386,8 +398,26 @@ func (d *Device) Dial(ctx context.Context, host string, port int) (net.Conn, err
 	if !ok {
 		return nil, fmt.Errorf("%s is not a device of the tailnet", host)
 	}
-	return n.dialer.UserDial(ctx, "tcp", net.JoinHostPort(ip.String(), strconv.Itoa(port)))
+	addr := net.JoinHostPort(ip.String(), strconv.Itoa(port))
+	first, cancel := context.WithTimeout(ctx, firstTry)
+	c, err := n.dialer.UserDial(first, "tcp", addr)
+	timedOut := first.Err() != nil
+	cancel()
+	if err == nil || !timedOut || ctx.Err() != nil {
+		return c, err
+	}
+	// No answer: the node's paths may be dead without a word (a sleep, a
+	// network change; js has no TCP keepalive). New ones, then the rest of the time.
+	n.refresh("no answer from " + addr + " within " + firstTry.String())
+	c, err = n.dialer.UserDial(ctx, "tcp", addr)
+	n.logf("tailnet: dialed %s again: %v", addr, err)
+	return c, err
 }
+
+// firstTry is how long a dial waits before the node's paths are made anew:
+// a working path answers in well under a second, and a WireGuard handshake
+// whose first packet was lost is sent again after 5 s.
+const firstTry = 6 * time.Second
 
 // start returns the running node, starting it if needed.
 func (d *Device) start(o Options) (*node, error) {
@@ -408,6 +438,10 @@ func (d *Device) start(o Options) (*node, error) {
 type node struct {
 	lb     *ipnlocal.LocalBackend
 	dialer *tsdial.Dialer
+	logf   logger.Logf
+
+	refreshMu sync.Mutex
+	refreshed time.Time // the last refresh
 }
 
 func startNode(store *Store, o Options, logf logger.Logf) (*node, error) {
@@ -486,7 +520,7 @@ func startNode(store *Store, o Options, logf logger.Logf) (*node, error) {
 		lb.Shutdown()
 		return nil, fmt.Errorf("tailnet: start: %w", err)
 	}
-	return &node{lb: lb, dialer: dialer}, nil
+	return &node{lb: lb, dialer: dialer, logf: logf}, nil
 }
 
 func firstNonEmpty(s ...string) string {
@@ -533,6 +567,30 @@ func (n *node) waitRunning(ctx context.Context) error {
 }
 
 func (n *node) close() { n.lb.Shutdown() }
+
+// refresh makes the node's paths anew, as tailscaled does after a link
+// change: new UDP sockets, every peer's path found again, and new DERP
+// connections (in js, Rebind leaves DERP alone: a WebSocket has no local
+// address to check). Control's connection finds itself dead by HTTP/2 pings
+// (patches/tailscale/0002).
+// One made within firstTry is left alone: a wake and the dial that follows
+// it ask for one each.
+func (n *node) refresh(why string) {
+	n.refreshMu.Lock()
+	if time.Since(n.refreshed) < firstTry {
+		n.refreshMu.Unlock()
+		return
+	}
+	n.refreshed = time.Now()
+	n.refreshMu.Unlock()
+	n.logf("tailnet: new paths (%s)", why)
+	mc := n.lb.MagicConn()
+	mc.Rebind()
+	if err := mc.DebugBreakDERPConns(); err != nil {
+		n.logf("tailnet: DERP not reconnected: %v", err)
+	}
+	mc.ReSTUN(why)
+}
 
 // PingResult is one disco ping's answer, as `tailscale ping` prints it.
 type PingResult struct {
