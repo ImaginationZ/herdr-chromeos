@@ -47,6 +47,17 @@ and could only come close to the Herdr app's. Now:
   `remote/`, `machines.rs`). Each line is an SSH connection with the device
   key (*Credentials*). Its own terminals are This computer's. It is
   tested against a real hc acting as the same hub.
+- **The in-app Linux, proposed** (the owner, 2026-12-11; PLAN.md, *In-app
+  Linux*, spike first): This computer's terminals run bash, coreutils and
+  OpenSSH as WASIX packages in the page, started on demand, in place of the
+  app's own shell. The network components stay in the app's Go
+  WebAssembly. The in-app Linux's TCP goes out through its dialer, and
+  `tailscale`, `wg-quick`, `wg`, `xray`, `hc` and `nc` there are helpers
+  that run the Go side's commands. The app's own connections to each
+  machine's hc stay on the app's SSH and do not need the in-app Linux.
+  Both read the same `~/.ssh/config`, `known_hosts` and device key. Until
+  the spike holds and the owner agrees the full plan, the next point
+  stands as is.
 - **This computer runs terminals only** (the owner, 2026-12-05). herdr-app
   marks it as `null` (a space's `machine`, `machines()`, `on` omitted). The
   in-app core runs its terminals, each in the app's own shell (`ssh`, `hc
