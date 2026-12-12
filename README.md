@@ -20,7 +20,7 @@ or Android on the Chromebook, which saves battery: an idle Linux costs about
 - [In-app core](docs/in-app-core.md)
 - [Glossary](docs/glossary.md)
 
-Status (2026-12-10): 0.8.2 draws the Herdr app's window (Herdr's mods over
+Status (2026-12-11): 0.8.3 draws the Herdr app's window (Herdr's mods over
 the in-app core), with Add machine, Settings, Files, Changes and worktrees,
 and This computer as a terminal of the app's own shell. The device key is
 an ordinary `~/.ssh/id_ed25519`, and Settings > Machines > Backup exports
