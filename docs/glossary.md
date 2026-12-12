@@ -27,6 +27,12 @@ Terms this project uses, chosen as fleet's `TERMINOLOGY.md` says.
 - **Export** and **import**: Settings' Backup group (`app/backup.ts`):
   the home, the machines and the layouts as plain files in a folder picked
   in ChromeOS's picker, and back. Avoid *sync*: nothing is kept in step.
+- **In-app Linux**: bash, coreutils and OpenSSH as WASIX packages that the
+  app runs in the page on `@wasmer/sdk`, on demand, for This computer's
+  terminals (PLAN.md, *In-app Linux*; the owner, 2026-12-11). Say
+  *in-app Linux*, not *Linux* or *Linux terminal* alone: on a Chromebook
+  those mean ChromeOS's own Linux (Crostini, docs/power.md). The Go side
+  is the app's own Go WebAssembly beside it.
 - **Inbound** and **outbound**: Xray's own words. An inbound is a proxy the
   app's Xray listens as on `127.0.0.1` (SOCKS, HTTP); an outbound is how it
   reaches its server ([xray.md](xray.md)). **ChromeOS's proxy** is

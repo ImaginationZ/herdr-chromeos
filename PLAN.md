@@ -449,6 +449,55 @@ fails: WASIX has no pty pairs and herdr-core does not build for it. So:
   on the window's engine, where the shell writes) are revisited if that
   path is taken.
 
+### In-app Linux: bash and OpenSSH in This computer
+
+Agreed with the owner, 2026-12-11, ahead of tab completion in the shell:
+the long-term choice comes first. This computer gets a real Linux user
+space in the page, the *in-app Linux*: bash, coreutils and OpenSSH as
+WASIX packages on `@wasmer/sdk`, started on demand and closed when its
+last terminal ends, so it costs nothing while not started (spike-wasmer.md,
+*Power*). bash's own completion, history and scripts, and OpenSSH with all
+of `~/.ssh/config`, come from upstream instead of the shell's own code.
+
+- **Two layers.** The in-app Linux runs the programs; the app's Go
+  WebAssembly keeps the network components (Tailscale, WireGuard, Xray),
+  since WASIX in the browser has no UDP and no TUN, and Tailscale's direct
+  paths need UDP over Direct Sockets. Every TCP connection the in-app
+  Linux opens goes out through the Go side's dialer, so OpenSSH reaches
+  the tailnet and the WireGuard tunnels as the app's SSH does.
+- **Helpers, not ports.** `tailscale`, `wg-quick`, `wg`, `xray` and `hc`
+  in the in-app Linux are small programs that hand their arguments and the
+  terminal to the Go side's commands of the same name: the same device,
+  tunnels and machines as now, with their output unchanged.
+- **The app's own connections stay on the Go side** (the owner,
+  2026-12-11): the in-app core reaches each machine's hc through the app's
+  SSH (`go/sshlink`) as now, and runs whether or not the in-app Linux is
+  started. OpenSSH there is for connections typed by hand. Both read the
+  same files in the app's home: `~/.ssh/config`, `~/.ssh/known_hosts` and
+  the device key. OpenSSH applies every option in `~/.ssh/config` and the
+  app's SSH only those it takes, so an option may hold by hand and not for
+  the app. The ProxyCommand the app writes (`nc -X 5|connect -x
+  127.0.0.1:PORT %h %p`) needs an `nc` helper over `go/proxydial`.
+- **Not upstream Tailscale in the page.** tailscaled under WASIX would run
+  without UDP, so through DERP only; it stays in the Go side.
+
+**Spike first**, in a rootless Podman container (fleet's rule 11), as
+spike-wasmer.md was run:
+
+1. **TCP through the Go side**: WASIX OpenSSH, its connections handed to
+   the Go side's dialer, reaches a peer over a test tailnet (testtailnet)
+   and runs a command there.
+2. **Helpers**: `tailscale status` and `hc machine ls` typed in bash run
+   the Go side's commands and print their output, with the terminal's size
+   and Ctrl+C passed through.
+3. **On demand**: after the last terminal ends, `sandbox.close()` and
+   `wasmer.close()` free the workers and the memory, and the page's idle
+   cost is back to before the in-app Linux started.
+
+Only if all three hold is the in-app Linux planned in full (the home,
+logins, the in-app core's terminals, the IWA's CSP, the download size)
+for the owner to agree. The shell stays as it is meanwhile.
+
 ### After M5: networks and personal mods
 
 Proposed 2026-12-05, agreed with the owner to plan; each step starts only
