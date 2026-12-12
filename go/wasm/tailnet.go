@@ -83,6 +83,16 @@ func tailnetObject() js.Value {
 				return nil, t.Logout(ctx)
 			})
 		}),
+		// Not in the callback: Rebind waits on goroutines that need the event loop.
+		"refresh": js.FuncOf(func(_ js.Value, args []js.Value) any {
+			why := arg(args).String()
+			go func() {
+				if d := theDevice(); d != nil {
+					d.Refresh(why)
+				}
+			}()
+			return nil
+		}),
 		// Not in the callback: Shutdown waits on goroutines that need the event loop.
 		"release": js.FuncOf(func(js.Value, []js.Value) any { go tailnetRelease(); return nil }),
 	})

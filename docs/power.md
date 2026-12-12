@@ -205,6 +205,46 @@ which backs off as hc's does (0.25 s, doubling, at most 30 s;
 docs/in-app-core.md), hence the 8 s case. The silently dead socket is
 found by hc's heartbeat timeout (45 s).
 
+### The tailnet after a sleep
+
+Seen on the Pixelbook Go (Tailscale variant, 0.8.2) on 2026-12-11: after a
+night's sleep, the terminals on a tailnet machine showed
+`[reconnecting to core…]` for 5 minutes, and Tailscale's control stayed
+offline for 20. The device reconnected DERP on waking, but that connection
+carried nothing until a new one 5 minutes later, and control kept using its
+dead connection.
+
+Tailscale in a page cannot tell such a connection from a quiet one: a
+browser WebSocket has no TCP keepalive, and js has no link-change events,
+which is how tailscaled finds out on a laptop. So the app now:
+
+- Gives control's connection HTTP/2 pings
+  (`patches/tailscale/0002-ts2021-http2-health-checks-js.patch`): after 15 s
+  with nothing received, a ping; no answer within 10 s closes it, and the
+  next request opens a new one.
+- Makes the node's paths anew (new UDP sockets and DERP connections, every
+  peer's path found again; `go/tailnet`, `refresh`) on the `resume` and
+  `online` events, when a connection did not survive the wake, and when a
+  dial gets no answer within 6 s; that dial then tries again for the rest of
+  its time.
+
+`bun tests/e2e/tailnet-sleep.ts` makes the test tailnet's DERP and control
+connections and the page's UDP silently dead (`go/cmd/testtailnet`'s
+`stall`), then types a line on the tailnet's peer every 5 s until one's
+output shows. Measured 2026-12-11 in `devbox`; "never" means nothing within
+150 s:
+
+| Case | Before | After |
+| :--- | :--- | :--- |
+| Visible, the connections silently dead | never | 51-61 s |
+| Frozen 5 s, the connections dying meanwhile | not measured | 5.4 s |
+
+Before, the second case did not run: after the first, the app could not
+reach the peer even when reloaded. In
+the visible case, the SSH connection's death is found by hc's heartbeat
+timeout (45 s), as on a socket that is not on the tailnet; the dial that
+follows waits the 6 s, then gets through on new paths.
+
 Timers count no suspended time (Chrome's clock pauses while the Chromebook
 sleeps), so a sleep does not run down the 10-minute release.
 

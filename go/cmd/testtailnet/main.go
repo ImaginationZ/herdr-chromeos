@@ -14,10 +14,14 @@
 // installed IWA, whose policy connects to https: and wss: only.
 //
 // It prints one JSON line, {"control", "peer", "peerIP"}, and runs until its
-// stdin closes.
+// stdin closes. A line "stall" on stdin makes every DERP and coordination
+// connection opened since that line was printed (the page's, not the
+// peer's) silently dead: open, and carrying nothing either way, as a TCP
+// connection whose path went away during a sleep (tests/e2e/tailnet-sleep.ts).
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -31,6 +35,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"tailscale.com/derp/derpserver"
@@ -64,6 +70,7 @@ func main() {
 	netns.SetEnabled(false)
 	d := derpserver.New(key.NewNode(), logf)
 	derp := httptest.NewUnstartedServer(derpserver.AddWebSocketSupport(d, derpserver.Handler(d)))
+	derp.Listener = stalls.wrap(derp.Listener)
 	derp.Config.TLSNextProto = make(map[string]func(*http.Server, *tls.Conn, http.Handler))
 	derp.StartTLS()
 	stunPort, err := serveSTUN("udp4", "127.0.0.1", *stunPortFlag)
@@ -96,7 +103,7 @@ func main() {
 	})
 	mux.Handle("/", control)
 	// The page's fetch of /key is cross-origin, as Tailscale's own server allows it.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		if r.Method == http.MethodOptions {
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST")
@@ -105,6 +112,8 @@ func main() {
 		}
 		mux.ServeHTTP(w, r)
 	}))
+	srv.Listener = stalls.wrap(srv.Listener)
+	srv.Start()
 	control.ExplicitBaseURL = srv.URL
 	pageControl := srv.URL
 	if *controlTLS != "" {
@@ -115,7 +124,7 @@ func main() {
 		}
 		tlsSrv := httptest.NewUnstartedServer(srv.Config.Handler)
 		tlsSrv.Listener.Close()
-		tlsSrv.Listener = ln
+		tlsSrv.Listener = stalls.wrap(ln)
 		tlsSrv.StartTLS()
 		defer tlsSrv.Close()
 		// On 443 the URL has no port: the wasm's Noise WebSocket always goes to 443 over TLS.
@@ -162,12 +171,17 @@ func main() {
 	control.RequireAuth = true
 
 	line, _ := json.Marshal(map[string]string{"control": pageControl, "peer": *peerName, "peerIP": st.TailscaleIPs[0].String()})
+	stalls.ready.Store(true)
 	fmt.Println(string(line))
-	io.Copy(io.Discard, os.Stdin)
+	for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+		if strings.TrimSpace(in.Text()) == "stall" {
+			stalls.stall()
+		}
+	}
+	// Stalled connections never end, so the servers are not closed: exiting ends them.
 	peer.Close()
-	srv.Close()
-	derp.Close()
-	d.Close()
+	os.RemoveAll(dir)
+	os.Exit(0)
 }
 
 // serveSTUN answers STUN binding requests on host:port (0: any) with where they came from, as a DERP server's STUN does.
@@ -191,4 +205,80 @@ func serveSTUN(network, host string, port int) (int, error) {
 		}
 	}()
 	return pc.LocalAddr().(*net.UDPAddr).Port, nil
+}
+
+// stalls holds the connections the DERP and coordination servers accepted.
+var stalls stallSet
+
+type stallSet struct {
+	ready atomic.Bool // the peer is up: connections from here on are the page's
+	mu    sync.Mutex
+	conns []*stallConn
+}
+
+func (s *stallSet) wrap(ln net.Listener) net.Listener { return stallListener{ln, s} }
+
+// stall makes the page's connections open now silently dead; new ones work.
+func (s *stallSet) stall() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.conns {
+		c.dead.Store(true)
+	}
+	log.Printf("testtailnet: stalled %d connections", len(s.conns))
+	s.conns = nil
+}
+
+type stallListener struct {
+	net.Listener
+	s *stallSet
+}
+
+func (l stallListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil || !l.s.ready.Load() {
+		return c, err
+	}
+	sc := &stallConn{Conn: c, closed: make(chan struct{})}
+	l.s.mu.Lock()
+	l.s.conns = append(l.s.conns, sc)
+	l.s.mu.Unlock()
+	return sc, nil
+}
+
+// stallConn, once dead, drops what either side sends and never closes the
+// socket, so the browser sees neither data nor an end.
+type stallConn struct {
+	net.Conn
+	dead   atomic.Bool
+	once   sync.Once
+	closed chan struct{}
+}
+
+func (c *stallConn) Read(p []byte) (int, error) {
+	for {
+		n, err := c.Conn.Read(p)
+		if !c.dead.Load() {
+			return n, err
+		}
+		if err != nil {
+			<-c.closed
+			return 0, err
+		}
+	}
+}
+
+func (c *stallConn) Write(p []byte) (int, error) {
+	if c.dead.Load() {
+		return len(p), nil
+	}
+	return c.Conn.Write(p)
+}
+
+func (c *stallConn) Close() error {
+	if c.dead.Load() {
+		c.once.Do(func() { close(c.closed) })
+		return nil // the socket stays open: the browser never hears an end
+	}
+	return c.Conn.Close()
 }

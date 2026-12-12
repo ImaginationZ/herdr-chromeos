@@ -45,7 +45,7 @@ export const MODULES = [
     commit: "495fc46e0376ace00c2c941cafd9d43a7be01e73",
     version: "v1.106.4",
     sum: "h1:ovVFRX+0ftg1mEtfiA6ZO+M3U5UGbQmZE7M9mgA4L7M=",
-    why: "in js/wasm, magicsock and netcheck use UDP the page lends them (direct paths, go/tailnet/udp.go); without it, DERP only, as upstream",
+    why: "in js/wasm, magicsock and netcheck use UDP the page lends them (direct paths, go/tailnet/udp.go); without it, DERP only, as upstream; and control's connection sends HTTP/2 pings, so one dead without a word closes (docs/power.md, *The tailnet after a sleep*)",
   },
 ];
 
