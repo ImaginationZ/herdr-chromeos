@@ -4,6 +4,12 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
+## [0.8.3] - 2026-12-11
+
+### Fixed
+
+- **Back on the tailnet quickly after a sleep, in the Tailscale variant.** After a long sleep, a terminal on a tailnet machine could show reconnecting to core for minutes, and Tailscale could stay offline longer: the app's connections to Tailscale's relays and coordination server could be dead without a word, and nothing found out. The app now makes them anew when the Chromebook wakes, when a connection did not survive the sleep, and when a machine gives no answer within 6 seconds, and checks the coordination server's connection while it is quiet.
+
 ## [0.8.2] - 2026-12-10
 <!-- spotlight -->
 

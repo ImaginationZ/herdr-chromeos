@@ -803,3 +803,20 @@ netcheck` finds UDP, IPv4 and IPv6 (nearest DERP San Francisco), and
 `tailscale ping x870elite` answers directly over IPv6 at the first ping,
 in 14 ms: the IPv6 local endpoint's port was the cause, and 0.8.1's direct
 paths work in a real IWA.
+
+## 0.8.3: the tailnet after a sleep
+
+On the Pixelbook Go with 0.8.2 (2026-12-11), after a night's sleep, the
+terminals on devbox showed `[reconnecting to core…]` for 5 minutes and
+Tailscale's control stayed offline for 20: the DERP connection made on
+waking carried nothing, and control kept using its dead connection. A page
+has no TCP keepalive and no link-change events to find either. 0.8.3 gives
+control's connection HTTP/2 pings (`patches/tailscale/0002`, js only) and
+makes the node's paths anew on waking, when a connection did not survive
+it, and when a dial gets no answer within 6 s (`go/tailnet`). `bun
+tests/e2e/tailnet-sleep.ts` makes the test tailnet's connections silently
+dead: before, nothing within 150 s; after, 51-61 s visible (hc's heartbeat
+finds the SSH connection dead first) and 5.4 s after a freeze
+(docs/power.md, *The tailnet after a sleep*).
+
+For the owner, on the Pixelbook Go: the next wake after a long sleep.
