@@ -1,0 +1,252 @@
+{
+  "date": "2026-12-12T05:23:24.714Z",
+  "mode": "/spike/worker-host.js",
+  "start": {
+    "sdk": 40,
+    "started": 2085,
+    "promptAfterMs": 2235
+  },
+  "q1stdin": {
+    "withStdin": "still running 8 s after the command there ended; ended after Enter",
+    "ms": 8336,
+    "screen": [
+      "with-tty-stdin",
+      "",
+      "ssh2-status=0",
+      "linux$"
+    ]
+  },
+  "q1": {
+    "ms": 313,
+    "carriers": [
+      "tailpeer:22",
+      "tailpeer:22"
+    ],
+    "screen": [
+      "over-wasix-42",
+      "server",
+      "ssh-status=0",
+      "linux$"
+    ]
+  },
+  "q2a": {
+    "tailscaleStatusMs": 110,
+    "tailscaleStatus": [
+      "tailscale status; echo \"ts-status=$?\"",
+      "100.64.0.2   herdr-chromeos   user-2@fake-control.example.net   js      -",
+      "100.64.0.1   tailpeer         user-1@fake-control.example.net   linux   active; direct 127.0.0.1:39102",
+      "ts-status=0",
+      "linux$"
+    ],
+    "hcMachineLs": [
+      "hc machine ls; echo \"hc-status=$?\"",
+      "no machines yet: hc machine add <ssh-target>",
+      "hc-status=0",
+      "linux$"
+    ],
+    "pipe": [
+      "tailscale status | wc -l; n=$(tailscale ip -4); echo \"ip=$n\"",
+      "2",
+      "ip=100.64.0.2",
+      "linux$"
+    ]
+  },
+  "q2bLogin": [
+    "The authenticity of host 'tailpeer (tailpeer)' can't be established.",
+    "ED25519 key fingerprint is SHA256:bZahdtktuBM5hvItsqRLDoiVVWQaUWhApts/VIugiIg.",
+    "This key is not known by any other names.",
+    "Are you sure you want to continue connecting (yes/no/[fingerprint])? yes",
+    "Warning: Permanently added 'tailpeer' (ED25519) to the list of known hosts.",
+    "testsshd$"
+  ],
+  "q2b": {
+    "sizeBefore": [
+      "100x30",
+      "testsshd$"
+    ],
+    "sizeAfterResize": [
+      "90x20",
+      "testsshd$"
+    ]
+  },
+  "q2c": {
+    "interruptedAfterMs": 112,
+    "screen": [
+      "pong from tailpeer (100.64.0.1) via 127.0.0.1:39102 in 1ms",
+      "pong from tailpeer (100.64.0.1) via 127.0.0.1:39102 in 3ms",
+      "pong from tailpeer (100.64.0.1) via 127.0.0.1:39102 in 3ms",
+      "",
+      "after-ctrl-c=79",
+      "linux$"
+    ]
+  },
+  "helpers": [
+    {
+      "argv": [
+        "tailscale",
+        "status"
+      ],
+      "cols": 100,
+      "rows": 30,
+      "flags": 3,
+      "status": 0,
+      "ms": 6,
+      "counts": {
+        "in": 27,
+        "out": 179,
+        "afterExit": 0
+      }
+    },
+    {
+      "argv": [
+        "hc",
+        "machine",
+        "ls"
+      ],
+      "cols": 100,
+      "rows": 30,
+      "flags": 3,
+      "status": 0,
+      "ms": 4,
+      "counts": {
+        "in": 24,
+        "out": 46,
+        "afterExit": 0
+      }
+    },
+    {
+      "argv": [
+        "tailscale",
+        "status"
+      ],
+      "cols": 100,
+      "rows": 30,
+      "flags": 1,
+      "status": 0,
+      "ms": 2,
+      "counts": {
+        "in": 27,
+        "out": 179,
+        "afterExit": 0
+      }
+    },
+    {
+      "argv": [
+        "tailscale",
+        "ip",
+        "-4"
+      ],
+      "cols": 100,
+      "rows": 30,
+      "flags": 1,
+      "status": 0,
+      "ms": 1,
+      "counts": {
+        "in": 26,
+        "out": 12,
+        "afterExit": 0
+      }
+    },
+    {
+      "argv": [
+        "herdr-sh",
+        "ssh-keygen -y"
+      ],
+      "cols": 100,
+      "rows": 30,
+      "flags": 1,
+      "status": 0,
+      "ms": 3,
+      "counts": {
+        "in": 33,
+        "out": 97,
+        "afterExit": 0
+      }
+    },
+    {
+      "argv": [
+        "herdr-sh",
+        "ssh",
+        "tester@tailpeer"
+      ],
+      "cols": 100,
+      "rows": 30,
+      "flags": 1,
+      "status": 0,
+      "ms": 2651,
+      "counts": {
+        "in": 87,
+        "out": 439,
+        "afterExit": 0
+      }
+    },
+    {
+      "argv": [
+        "tailscale",
+        "ping",
+        "-c",
+        "30",
+        "--until-direct=false",
+        "tailpeer"
+      ],
+      "cols": 100,
+      "rows": 30,
+      "flags": 1,
+      "status": 130,
+      "ms": 2977,
+      "counts": {
+        "in": 67,
+        "out": 182,
+        "afterExit": 0
+      }
+    }
+  ],
+  "q3": {
+    "closeMs": 15,
+    "before": {
+      "label": "before",
+      "mainHeapMB": 10,
+      "playwrightWorkers": 0,
+      "rendererRssMB": 334
+    },
+    "during": {
+      "label": "running",
+      "mainHeapMB": 10,
+      "playwrightWorkers": 2,
+      "rendererRssMB": 502
+    },
+    "after": {
+      "label": "after close",
+      "mainHeapMB": 10,
+      "playwrightWorkers": 0,
+      "rendererRssMB": 361
+    },
+    "settled": {
+      "label": "after close, collected",
+      "mainHeapMB": 10,
+      "playwrightWorkers": 0,
+      "rendererRssMB": 337
+    },
+    "cycles": [
+      {
+        "label": "cycle 1, collected",
+        "mainHeapMB": 10,
+        "playwrightWorkers": 0,
+        "rendererRssMB": 337
+      },
+      {
+        "label": "cycle 2, collected",
+        "mainHeapMB": 10,
+        "playwrightWorkers": 0,
+        "rendererRssMB": 349
+      },
+      {
+        "label": "cycle 3, collected",
+        "mainHeapMB": 10,
+        "playwrightWorkers": 1,
+        "rendererRssMB": 458
+      }
+    ]
+  },
+  "problems": []
+}

@@ -498,6 +498,15 @@ Only if all three hold is the in-app Linux planned in full (the home,
 logins, the in-app core's terminals, the IWA's CSP, the download size)
 for the owner to agree. The shell stays as it is meanwhile.
 
+**Spike result** (2026-12-11, [spike-in-app-linux.md](docs/spike-in-app-linux.md)):
+all three hold. Question 3 holds only with the SDK in a dedicated worker
+that the page terminates on close: the SDK's WebAssembly memory never
+shrinks, so in the page (or a frame) each start and close kept 25 to 80 MB.
+Also found: OpenSSH's package hides bash's `/bin` (its `ssh` goes into a
+package of ours), helpers take type-ahead until the Go side says when it
+reads input, and exit statuses from 79 up arrive as 79 (Wasmer). Next: the
+full plan, for the owner to agree.
+
 ### After M5: networks and personal mods
 
 Proposed 2026-12-05, agreed with the owner to plan; each step starts only
