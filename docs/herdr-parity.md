@@ -111,7 +111,7 @@ upstream, and Tailscale first.
   server, Taildrop, exit nodes or subnet routes. Over WebAssembly, a `--login-server` over HTTPS
   must be on port 443 (tailscale's controlhttp/client_js.go drops another
   port), as Tailscale's own server is.
-- **Tailscale's code as published plus two patches** (the first from 0.8.1): in
+- **Tailscale's code as published plus three patches** (the first from 0.8.1): in
   `js/wasm`, Tailscale turns UDP off by `runtime.GOOS`, so
   `patches/tailscale/0001-magicsock-netcheck-js-udp.patch` adds
   `magicsock.SetJSPacketListener`, which lends magicsock the page's UDP;
@@ -120,7 +120,10 @@ upstream, and Tailscale first.
   changes. `patches/tailscale/0002-ts2021-http2-health-checks-js.patch`
   gives control's connection HTTP/2 pings in `js/wasm` only, where a
   browser WebSocket has no TCP keepalive: one that answers nothing for
-  10 s closes, and the next request opens a new one. Like Xray-core, a git-ignored copy that
+  10 s closes, and the next request opens a new one.
+  `patches/tailscale/0003-controlclient-key-fetch-timeout-js.patch` gives
+  the fetch of control's key 10 s in `js/wasm` only, so one that went out
+  on a dead pooled connection is tried again on a new one. Like Xray-core, a git-ignored copy that
   `scripts/patched-modules.mjs` makes from the module go.sum vouches for
   and the patch, which go/go.mod's `replace` names. The wasm's tags are
   `cmd/tsconnect`'s but for `ts_omit_udptransport` and

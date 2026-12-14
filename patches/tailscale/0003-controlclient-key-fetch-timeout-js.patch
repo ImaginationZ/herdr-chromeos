@@ -1,0 +1,31 @@
+From: herdr-chromeos
+Subject: [PATCH] controlclient: a time limit on the control key fetch in js/wasm
+
+In js/wasm the fetch of control's public key is a browser fetch, which can
+go out on a pooled HTTP/1.1 connection that died without a word (a sleep,
+then the page reloaded) and wait for minutes with no answer: the login
+never starts. Given up after 10 s, the browser drops that connection, and
+the login's retry opens a new one. On every other system, nothing changes.
+
+---
+ control/controlclient/direct.go | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+--- a/control/controlclient/direct.go
++++ b/control/controlclient/direct.go
+@@ -1542,6 +1542,15 @@
+ 
+ func loadServerPubKeys(ctx context.Context, httpc *http.Client, serverURL string) (*tailcfg.OverTLSPublicKeyResponse, error) {
+ 	keyURL := fmt.Sprintf("%v/key?v=%d", serverURL, tailcfg.CurrentCapabilityVersion)
++	if runtime.GOOS == "js" {
++		// In js/wasm the request is a browser fetch, which may go out on a
++		// pooled connection that silently died (a laptop's sleep) and then
++		// wait for minutes. Given up, the browser drops that connection, and
++		// the login's retry opens a new one.
++		var cancel context.CancelFunc
++		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
++		defer cancel()
++	}
+ 	req, err := http.NewRequestWithContext(ctx, "GET", keyURL, nil)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("create control key request: %v", err)

@@ -218,6 +218,7 @@ Tailscale in a page cannot tell such a connection from a quiet one: a
 browser WebSocket has no TCP keepalive, and js has no link-change events,
 which is how tailscaled finds out on a laptop. So the app now:
 
+- Gives up on the fetch of control's key after 10 s (`patches/tailscale/0003`).
 - Gives control's connection HTTP/2 pings
   (`patches/tailscale/0002-ts2021-http2-health-checks-js.patch`): after 15 s
   with nothing received, a ping; no answer within 10 s closes it, and the
@@ -238,9 +239,20 @@ output shows. Measured 2026-12-11 in the dev machine; "never" means nothing with
 | :--- | :--- | :--- |
 | Visible, the connections silently dead | never | 51-61 s |
 | Frozen 5 s, the connections dying meanwhile | not measured | 5.4 s |
+| The connections silently dead, then the app reloaded | never | 4.8 s |
 
 Before, the second case did not run: after the first, the app could not
-reach the peer even when reloaded. In
+reach the peer even when reloaded. The reload case was added on 2026-12-13
+and measured then; its "before" is 0.8.3. A reloaded page's fetch of
+control's key (`/key`) went out on Chrome's pooled HTTP/1.1 connection to
+control, dead like the others, and waited for minutes, so the login never
+started, the tailnet did not know `tailpeer` after 15 s, and the dial
+went to the relay, which refused it (403).
+`patches/tailscale/0003-controlclient-key-fetch-timeout-js.patch` gives
+that fetch 10 s in js; the browser drops the connection it gave up on, and
+the login's retry opens a new one. The test's login server speaks
+HTTP/1.1; Tailscale's own speaks HTTP/2 over HTTPS, where the same case is
+not tested. In
 the visible case, the SSH connection's death is found by hc's heartbeat
 timeout (45 s), as on a socket that is not on the tailnet; the dial that
 follows waits the 6 s, then gets through on new paths.

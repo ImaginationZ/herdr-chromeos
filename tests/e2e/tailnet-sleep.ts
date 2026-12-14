@@ -9,7 +9,9 @@
 //   visible   the connections die while the window is shown;
 //   sleep     the window is hidden and frozen for a few seconds, and they
 //             die meanwhile (a short freeze: Chrome's clock stops during a
-//             real suspend, so Go's timers see little time pass).
+//             real suspend, so Go's timers see little time pass);
+//   reload    they die, and the app is reloaded at once (what a person
+//             does when it seems stuck).
 // Then a line is typed every 5 s; reported is the time until one's output
 // shows, or "never" within the limit.
 //
@@ -78,7 +80,7 @@ try {
   log("tailnet-sleep: a terminal on the peer");
 
   let n = 0;
-  for (const kind of ["visible", "sleep"] as const) {
+  for (const kind of ["visible", "sleep", "reload"] as const) {
     await page.waitForTimeout(3000); // settled: the path chosen, keepalives running
     n++;
     mark(`=== ${kind}: the connections die`);
@@ -94,6 +96,10 @@ try {
       await setFrozen(page, false);
       await setHidden(page, false);
       mark(`=== ${kind}: woke`);
+    }
+    if (kind === "reload") {
+      await load(rig, page, "&tailnetLog=1");
+      mark(`=== ${kind}: reloaded`);
     }
     const start = Date.now();
     // A line typed into a connection that is dead without a word is lost (the core drops input to a
