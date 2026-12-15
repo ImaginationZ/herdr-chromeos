@@ -504,8 +504,29 @@ that the page terminates on close: the SDK's WebAssembly memory never
 shrinks, so in the page (or a frame) each start and close kept 25 to 80 MB.
 Also found: OpenSSH's package hides bash's `/bin` (its `ssh` goes into a
 package of ours), helpers take type-ahead until the Go side says when it
-reads input, and exit statuses from 79 up arrive as 79 (Wasmer). Next: the
-full plan, for the owner to agree.
+reads input, and exit statuses from 79 up arrive as 79 (Wasmer).
+
+**Full plan** (2026-12-13, [in-app-linux.md](docs/in-app-linux.md)), for
+the owner to agree: This computer's terminals run `bash -l` in the in-app
+Linux, in a dedicated worker closed 30 s after the last terminal; the home
+is the app's home through the SDK's host mount, with bytes and modes in
+the store; the Go shell stays behind the helpers, for mods' `exec` and as
+the fallback; every package in the Web Bundle (about 45 MB more).
+The programs (the owner, 2026-12-13): `bash`, `ssh`, `scp`,
+`ssh-keygen`, `ssh-copy-id`, `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `grep`,
+`less`, `nano` and `git`. Six steps, packages first. The owner agreed on
+2026-12-15: a 30 s close, mods' `exec` stays on the Go shell, and every
+variant carries the in-app Linux.
+
+**Step 1 done** (2026-12-13,
+[in-app-linux-step1.md](docs/in-app-linux-step1.md)): the owner chose
+Wasmer's registry packages as they are, no builds of our own and no patched
+SDK, since the in-app Linux is not for serious work. Accepted differences:
+the registry's bash 5.1 (no `PIPESTATUS` or `pipefail`), uutils for
+coreutils, grep without `-P`, the tiny nano, OpenSSH 9.9; and two runtime
+bugs (exit statuses above 78 read as 79, stdio can read as a terminal on a
+pipe), already reported and fixed in Wasmer's WASIX rewrite, taken when it
+reaches `@wasmer/sdk`.
 
 ### After M5: networks and personal mods
 

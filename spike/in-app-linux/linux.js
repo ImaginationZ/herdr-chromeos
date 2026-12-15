@@ -295,14 +295,15 @@ export async function fetchBytes(path) {
   return new Uint8Array(await r.arrayBuffer());
 }
 
-/** A started in-app Linux with one bash on a terminal; its screen is kept as text. */
-export async function start({ cols = 100, rows = 30, files = {}, cache, onOutput } = {}) {
-  const t0 = performance.now();
+/**
+ * A sandbox with bash, coreutils, the app's own package (ssh, the helpers,
+ * /etc/passwd) and any extra packages (paths of .webc files under pkgs/).
+ */
+export async function sandboxWith({ files = {}, cache, extra = [], home = "/workspace", env = {} } = {}) {
   installWispNetworkGlobals();
   const wasmer = await Wasmer.create(cache === undefined ? {} : { cache });
-  const tSdk = performance.now();
-  const [bash, coreutils] = await wasmer.packages.loadMany(
-    await Promise.all(["pkgs/bash.webc", "pkgs/coreutils.webc"].map(fetchBytes)),
+  const loaded = await wasmer.packages.loadMany(
+    await Promise.all(["pkgs/bash.webc", "pkgs/coreutils.webc", ...extra].map(fetchBytes)),
   );
   // OpenSSH's package mounts its own /bin, which hides bash's and coreutils'
   // (a package's directories replace, not merge): its ssh module goes into a
@@ -313,14 +314,42 @@ export async function start({ cols = 100, rows = 30, files = {}, cache, onOutput
     modules: { ssh: sshBytes, helper: helperBytes },
     commands: { ssh: { module: "ssh" }, ...Object.fromEntries(names.map((n) => [n, { module: "helper" }])) },
     entrypoint: "ssh",
-    files: { "/etc/passwd": "root:x:0:0:root:/workspace:/bin/bash\n" },
+    files: { "/etc/passwd": `root:x:0:0:root:${home}:/bin/bash\n` },
   });
   const sandbox = await wasmer.sandboxes.create({
-    packages: [bash, coreutils, tools],
+    packages: [...loaded, tools],
     files,
-    env: { HOME: "/workspace", TERM: "xterm-256color", PS1: "linux$ ", USER: "root" },
+    env: { HOME: home, TERM: "xterm-256color", PS1: "linux$ ", USER: "root", ...env },
     network: { mode: "wisp", url: "wss://in-app-linux.invalid/" },
   });
+  return { wasmer, sandbox };
+}
+
+/**
+ * Runs a bash script with no terminal: its stdout, stderr and exit status.
+ * onChunk(text) sees the output as it comes (stderr folded in).
+ */
+export async function runScript(sandbox, script, { cwd = "/workspace", onChunk } = {}) {
+  const proc = await sandbox.command("bash", ["-c", script], { cwd }).spawn({ stdin: "closed", stdout: "pipe", stderr: "pipe" });
+  const read = async (stream) => {
+    const d = new TextDecoder();
+    let text = "";
+    for await (const chunk of stream) {
+      const t = d.decode(chunk, { stream: true });
+      text += t;
+      onChunk?.(t);
+    }
+    return text;
+  };
+  const [stdout, stderr, out] = await Promise.all([read(proc.stdout), read(proc.stderr), proc.wait({ check: false })]);
+  return { stdout, stderr, code: out.exitCode, reason: out.reason };
+}
+
+/** A started in-app Linux with one bash on a terminal; its screen is kept as text. */
+export async function start({ cols = 100, rows = 30, files = {}, cache, onOutput, extra = [] } = {}) {
+  const t0 = performance.now();
+  const { wasmer, sandbox } = await sandboxWith({ files, cache, extra });
+  const tSdk = t0;
   const proc = await sandbox.command("bash", ["-i"], { cwd: "/workspace" }).spawn({ terminal: { columns: cols, rows } });
   let screen = "";
   let firstOutput = 0;

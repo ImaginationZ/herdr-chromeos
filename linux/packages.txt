@@ -1,0 +1,10 @@
+# Registry packages for the in-app Linux, pinned by the webc's SHA-256
+# (registry.wasmer.io, getPackageVersion { webcV3 { webcSha256 } }).
+# name version sha256
+wasmer/bash 1.0.25 059606d132e2e6bc1afe3b432ee64dcb1b1b059815c8bb213cf3b24798ef21e1
+wasmer/coreutils 1.0.27 35028c4e6b9fa8cccdffdcab2007d1df3af31b3f2b22fb890d022d7ae723bbd3
+wasmer/grep 3.12.0 42a2dd5452990c94a51036cfb5eb9574899beccb5ce8f83f75995f7ac5e0e1ca
+wasmer/nano 8.7.1 a374e0462aeeb1b9c8df64f9a728e79b04f2181e5f741d5e3ec3512dedaf9053
+wasmer/less 685.0.1 6a4d00fa1bc7cedd8f7561d0c539c999c778bf1708a3e3912e616b23a2aefc98
+kilyanni/git 2.52.0 c05d336334550ed81c35e330a0f1e4162c06ee28035c7c119c5f2c92e663241b
+icedcoffee/openssh 9.9.2 53e35590b62626e4d3bafbacb29cd0d61451c9c2e897e1b5e1d500490d510de2

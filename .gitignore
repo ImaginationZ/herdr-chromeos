@@ -7,3 +7,4 @@ spike/in-app-linux/vendor/
 spike/in-app-linux/www/
 spike/in-app-linux/helper/target/
 spike/in-app-linux/harness.gen.ts
+linux/out/

@@ -1,0 +1,293 @@
+# The in-app Linux: full plan
+
+This is the full plan for the in-app Linux that PLAN.md, *In-app Linux*,
+asks for once its spike holds. The spike held on 2026-12-11
+([spike-in-app-linux.md](spike-in-app-linux.md)). Nothing here is built
+yet. The owner agreed to it on 2026-12-15, with the recommended answer
+to each choice (marked **The owner**).
+
+The in-app Linux: bash, coreutils, OpenSSH, grep, less, nano and git as
+Wasmer's WASIX packages on `@wasmer/sdk`, in a dedicated worker, started
+when one of This computer's terminals starts and ended after the last one
+ends. The network components,
+the in-app core and the app's own SSH stay where they are, on the Go side
+and in the page.
+
+## The programs
+
+The owner, 2026-12-13: a small set of programs, each behaving as the
+upstream program does on Linux; that is why the in-app Linux runs upstream
+builds instead of the Go shell's own commands. The set:
+
+- `bash`
+- `ssh`, `scp`, `ssh-keygen` and `ssh-copy-id` (OpenSSH)
+- `ls`, `cat`, `cp`, `mv`, `rm` and `mkdir` (coreutils)
+- `grep`, `less`, `nano` and `git`
+
+Plus the helpers of the build's network components and `hc` (*Helpers*),
+which run the Go side's commands and behave as they do now. Where WASIX
+keeps a program from behaving as on Linux, the difference is listed
+(*Logins and SSH*, *Helpers*) or found in step 1.
+
+**The owner, 2026-12-13**: the programs are Wasmer's registry packages as
+they are, with no builds of our own and no patched SDK; the in-app Linux is
+not for serious work. Their differences from Linux are accepted and listed
+in [in-app-linux-step1.md](in-app-linux-step1.md); the runtime's are fixed
+in Wasmer's WASIX rewrite, which the app takes when it reaches
+`@wasmer/sdk`.
+
+## What changes for the person
+
+- A new terminal on This computer runs bash at
+  `/home/herdr-chromeos`, the app's home, with its completion, history,
+  pipes and scripts, and the programs above.
+- `ssh`, `scp` and `ssh-keygen` are OpenSSH's, so every option in
+  `~/.ssh/config` applies to a connection typed by hand, `ProxyJump` and
+  `ProxyCommand` among them.
+- `hc`, `tailscale`, `wg`, `wg-quick`, `xray` and `nc` print and ask what
+  they print and ask today: they are helpers that run the Go side's
+  commands. A build has the helpers of its own network components only.
+- The first terminal takes about 2 s to its prompt (the spike: 1.8 to
+  2.2 s); later terminals start at once while the in-app Linux runs.
+- While it runs, the window holds about 170 MB more (the spike: 334 MB,
+  then 502 MB at bash's prompt). After the last terminal ends, that memory
+  is freed.
+- Machines, their lines, Add machine, Settings and the mods work as now,
+  whether or not the in-app Linux runs.
+
+## Where it runs
+
+- **A dedicated worker** (`app/linux/worker.ts`) holds the SDK, its
+  runtime and its own workers. The page terminates it after the last
+  in-app Linux terminal ends: that is the only way its WebAssembly memory
+  comes back (spike, *On demand*).
+- **The page** (`app/linux/host.ts`) keeps everything the worker reaches:
+  the carriers (`openCarrier`), the Go side's commands for the helpers, and
+  the app's home. It talks to the worker by messages only, so the page
+  holds no object of the worker's realm.
+- **Closing**: the worker is closed 30 s after the last terminal ends, so
+  closing a terminal and opening another costs no second start.
+  **The owner** (2026-12-15): 30 s.
+- **The hidden window**: a guest blocked on input sleeps in `Atomics.wait`
+  and costs nothing measurable (spike-wasmer.md, *Power*: 0.07% of a core
+  for an idle bash). The in-app Linux keeps running while the window is
+  hidden, as This computer's terminals do now; a program printing while
+  hidden costs as any terminal's output does (docs/power.md).
+- **If it cannot start** (a package fails to load or compile, or the
+  browser lacks something), the terminal says why in one line and runs the
+  Go shell instead, so This computer always has a terminal.
+
+## The in-app core's terminals
+
+The in-app core's `spawn` (docs/in-app-core.md, *This computer's
+terminals*) gets a second program source:
+
+- `terminal.run` with no argv runs `bash -l`; with an argv, that program in
+  the in-app Linux (`bash -lc` for a `line`). The environment hc sets
+  (`TERM`, `COLORTERM`, `HC_TERMINAL_ID`) is passed on.
+- `input`, `resize` and `kill` go to the worker by messages. The size goes
+  to the SDK's terminal; helpers read it (see *Helpers*).
+- The core's screen, viewers, history and pruning stay as they are: they
+  never cared what program a terminal runs.
+- A program that cannot start is `spawn_failed`, with hc's message, as now.
+
+**The Go shell** (`go/shell`) stays, in three roles:
+
+1. Behind the helpers: `hc`, `tailscale`, `wg`, `wg-quick`, `xray` and `nc`
+   in bash run its commands.
+2. A mod's `exec` without `on` (deviation 2) runs there as now: it answers
+   at once and does not start the in-app Linux for a mod's background call.
+3. The terminal program when the in-app Linux cannot start.
+
+Its own `ssh`, `cat`, `ls` and editor are then reached only in that last
+case. **The owner** (2026-12-15): the Go shell keeps these roles; mods'
+`exec` does not run in bash, which would start the in-app Linux (2 s,
+170 MB) whenever a mod runs a command on this computer.
+
+## The home
+
+The in-app Linux's home is the app's home, `/home/herdr-chromeos`, the same
+path `home()` gives mods, so a path is the same in bash, in Files and in a
+mod.
+
+- **The mount**: the SDK's host mount (spike-wasmer.md, *The home*: two
+  lines exposing `mountHost`, and a directory object in JavaScript) over
+  the app's IndexedDB store `home` (`app/store.ts`). The worker opens the
+  database itself; each closed file is committed in one transaction, so a
+  reload or a crash keeps the last whole version.
+- **One home, several writers**: the page (Settings, the app's SSH writing
+  `known_hosts`, the Go shell) and the worker write the same store. Each
+  write names its path on a `BroadcastChannel`, and `AppHome` and the
+  worker drop what they hold for that path. Both replace a file whole, so
+  the last write wins, as two programs writing one file do on a laptop.
+- **Bytes, not text**: the store keeps strings today (`HomeStore`, 1 MiB a
+  file). bash and its programs write any bytes, so the store keeps bytes,
+  with the existing strings read as UTF-8. The 1 MiB limit stays for
+  herdr-app's `readTextFile` only; files are limited by the app's storage
+  quota.
+- **Modes**: the store keeps a mode per file, so `chmod 600` holds, and a
+  file without one reads as 0644 (0600 under `~/.ssh` for private keys and
+  0700 for the folder), which OpenSSH's checks on key files accept.
+  Ownership: every file is the in-app Linux's one user's.
+- **The device key** is already an ordinary key file,
+  `~/.ssh/id_ed25519`, so OpenSSH uses it with no change. The older
+  WebCrypto key cannot leave WebCrypto: OpenSSH cannot use it; the app's
+  SSH still offers it until it is forgotten.
+- **Outside the home**: `/tmp` is in memory and gone when the in-app Linux
+  closes; `/bin`, `/usr` and `/etc` come from the packages and are read
+  only. ChromeOS's folders at `/mnt` stay dropped (deviation 9, the owner,
+  2026-12-07).
+- **Export and import** (deviation 16) already carry the whole home, so
+  bash's files go with it.
+
+## Logins and SSH
+
+- **The app's lines** to each machine stay on the app's SSH
+  (`go/sshlink`), with or without the in-app Linux (the owner,
+  2026-12-11).
+- **`hc machine add` and `hc machine login`** typed in bash are the `hc`
+  helper: the Go side asks for the host key, a password or a code in the
+  same terminal, as now (deviations 3 and 5), and the in-app core keeps
+  that login for the machine's lines. The spike passed a host-key answer
+  through a helper this way.
+- **`ssh` typed in bash** is OpenSSH: its own `known_hosts` handling, its
+  own password and code prompts, and its own connection, not shared with
+  the app's lines. Both read and write the same `~/.ssh/config`,
+  `~/.ssh/known_hosts` and device key. A pin line stays a comment to
+  OpenSSH (glossary, *Pin*).
+- **`ssh-copy-id`** is upstream's shell script, which runs in bash over
+  OpenSSH; the Go shell's own goes with its `ssh`.
+- **What OpenSSH cannot do here**: listen. WASIX in the browser has no
+  listening sockets through the bridge, so `-L`, `-R` with a local
+  listener, `-D` and `ControlMaster` sockets fail with OpenSSH's own
+  message. No UDP either, which `ssh` does not use.
+
+## Network
+
+As in the spike: the SDK's socket bridge goes to the page's `openCarrier`,
+so a connection from the in-app Linux goes the way the app's SSH goes (the
+tailnet device, WireGuard's routes, `nc` proxies, Direct Sockets).
+
+- Names resolve to stand-ins in `198.18.0.0/15`, mapped back to the name
+  when the connection opens, so MagicDNS names reach the tailnet device as
+  names.
+- `192.0.2.1:1` is the helpers' address; the page answers it and never
+  sends it out.
+- The bridge is an undocumented class of the SDK; the app pins the SDK and
+  the patch fails the build if the class changes.
+
+## Helpers
+
+One WASIX program under each helper's name, built from
+`linux/helper/` (the spike's 220 lines of Rust, no crates), pinned and
+reproducible: stock Rust's `wasm32-wasip1` in a Rust image by digest, its
+SHA-256 recorded and checked by the build.
+
+The Go side needs two additions found by the spike:
+
+1. **When a command reads input**: the shell's terminal says when a command
+   waits for input, and the helper passes typed bytes only then. Type-ahead
+   then stays with bash, where today a helper takes it.
+2. **The end of input**: a call for a command's stdin ending, so `echo x |
+   wg set …` and `cat file | hc …` work.
+
+Known limits that stay until Wasmer changes:
+
+- Exit statuses from 79 up arrive in bash as 79 (130 after Ctrl+C among
+  them).
+- WASIX sends no `SIGWINCH`, so a helper reads the size every 250 ms while
+  it runs; nothing polls while no helper runs.
+
+## Packages and the download
+
+Every package is fetched by the build, checked by SHA-256, and put in the
+Web Bundle: no download when a terminal starts, and the app works offline.
+
+| Package | Source | Size |
+| :--- | :--- | :--- |
+| `@wasmer/sdk` 0.19.1, with the app's CSP patches | npm, by integrity | 5.3 MB |
+| `bash` | `wasmer/bash` 1.0.25 | 1.9 MB |
+| `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir` | `wasmer/coreutils` 1.0.27 (uutils, one program for all of them) | 12.7 MB |
+| `ssh`, `scp`, `ssh-keygen` | `icedcoffee/openssh` 9.9.2, only these three | 7.4 MB |
+| `ssh-copy-id` | openssh-portable's shell script, pinned by SHA-256 | under 20 KB |
+| `grep`, `less`, `nano` | `wasmer/grep` 3.12.0, `wasmer/less` 685.0.1, `wasmer/nano` 8.7.1 | 1.6 MB |
+| `git` | `kilyanni/git` 2.52.0, only the files it needs | about 15 MB |
+| The helper | `linux/helper/`, built here | 68 KB |
+
+Registry packages are pinned by the webc's SHA-256 (`linux/packages.txt`).
+
+- **OpenSSH's package** mounts its own `/bin`, which hides bash's (spike,
+  *Network*), so the build takes `ssh`, `scp` and `ssh-keygen` out of it
+  into the app's own package with the helpers, `ssh-copy-id` and
+  `/etc/passwd`; no package of ours mounts a folder another package has.
+  The same goes for git's files.
+- **The size**: a Web Bundle is not compressed, so every MB in the table
+  is a MB more in each variant: about 45 MB in all, against 9.8 MB for the
+  whole base variant at 0.8.3 (the Tailscale variant: 14.3 MB). coreutils
+  and git are most of it.
+- **git** is the largest unknown: it starts other programs (`ssh` for
+  `git@…` remotes, `less` as its pager, its own `git-remote-https` with
+  TLS for `https://` remotes), so it depends on WASIX processes working as
+  the spike saw them, and on TLS inside the in-app Linux over the app's
+  carriers.
+- **The owner** (2026-12-15): the in-app Linux is in every variant, so
+  This computer is the same everywhere, despite the 45 MB.
+
+## The IWA's policy
+
+The IWA's CSP (`scripts/csp-check.mjs`, `IWA_CSP`) stays as it is:
+
+- The SDK's one `new Function` is rewritten by a patch at build time, as in
+  the spike; the WISP import goes to a stub; the SDK's window check accepts
+  a worker. The patches are in `patches/wasmer-sdk/`, applied to a copy as
+  the herdr-app patches are, and one that no longer applies fails the
+  build.
+- The worker loads `trusted-types.js` first, as the page does.
+- `'wasm-unsafe-eval'` is already allowed. SharedArrayBuffer needs cross-
+  origin isolation, which an IWA always has; the plain web app outside the
+  IWA gets the in-app Linux only where `crossOriginIsolated` is true, and
+  the Go shell otherwise.
+- `scripts/csp-check.mjs` runs the release build with an in-app Linux
+  terminal open, and the e2e tests run under the same policy.
+
+## Steps
+
+Each step ends with its tests passing in the dev machine; nothing is installed on
+the Chromebook before the whole is done, as with every version.
+
+1. **Packages** (done 2026-12-13,
+   [in-app-linux-step1.md](in-app-linux-step1.md)): every program from
+   Wasmer's registry, pinned; compared with Debian 13; the differences
+   accepted by the owner.
+2. **The worker and the SDK in the app**: `app/linux/` (worker, host,
+   bridge, packages), the SDK's patches, the build adding the packages to
+   the bundle; `csp-check.mjs` passing.
+3. **The home**: bytes and modes in the store, the host mount in the
+   worker, the `BroadcastChannel`, and a test that a reload in the middle
+   of a write keeps the last whole file.
+4. **Helpers**: the helper's pinned build, the Go side's input signal and
+   end of input, the helper list per variant.
+5. **This computer's terminals on bash**: `spawn` to the in-app Linux, the
+   30 s close, the fallback to the Go shell. E2e: a terminal opened from
+   the sidebar runs bash; `ssh` to testsshd over testtailnet; `hc machine
+   add` through the helper; the worker gone after the last terminal.
+6. **Docs and checks**: herdr-parity.md's deviations 2, 3, 5 and 9, the
+   glossary (*Shell*, *In-app Linux*), docs/power.md's figures with bash
+   idle and hidden, DESIGN.md's *The Herdr app's interface*.
+
+**Upstream at Wasmer**: exit statuses above 78 and stdio read as a
+terminal are already reported (issues #7172 and #7164) and fixed in
+Wasmer's WASIX rewrite. Asked only after the owner agrees to each: a
+supported socket bridge in the browser, the host mount in the TypeScript
+API, and `SIGWINCH` for WASIX programs. Each one that lands removes a patch
+or a limit above.
+
+## Still unknown
+
+- Direct Sockets in the installed IWA for the in-app Linux: the same
+  carriers as the app's SSH, so the same answer, but not yet seen.
+- Whether the registry's OpenSSH runs `ProxyCommand` (a child process
+  through `sh -c`) under the SDK, and git's remotes over `ssh` and
+  `https`; step 5 answers them.
+- How much of the runtime's stdio bug shows in a real terminal (step 5).
+- The idle and hidden-window cost on the HP Chromebook with bash at its prompt.
