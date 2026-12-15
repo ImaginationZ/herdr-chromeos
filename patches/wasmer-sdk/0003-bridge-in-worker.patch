@@ -1,0 +1,16 @@
+The SDK allows its browser socket bridge only where there is a window; the
+in-app Linux runs it in a dedicated worker (docs/in-app-linux.md, *Where it
+runs*).
+
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -245,7 +245,8 @@
+         const network = options.network ?? { mode: "disabled" };
+         let networkBridge;
+         if (network.mode === "wisp") {
+-            if (typeof window === "undefined") {
++            // herdr-chromeos: the in-app Linux runs in a dedicated worker, which has no window either.
++            if (typeof window === "undefined" && typeof WorkerGlobalScope === "undefined") {
+                 throw new WasmerError("WISP networking is only available from the browser entrypoint", "CAPABILITY_UNAVAILABLE");
+             }
+             const wisp = await import("./wisp-network.js");

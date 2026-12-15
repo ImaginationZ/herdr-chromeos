@@ -30,6 +30,7 @@ import { exportTo, importFrom } from "./backup.ts";
 import { deviceKey, indexedDbStore, olderKey } from "./device-key.ts";
 import { AppHome, HOME, homeReader } from "./home.ts";
 import { KnownHosts } from "./known-hosts.ts";
+import { InAppLinux } from "./linux/host.ts";
 import { addressOf, legacyConfig, legacyPins, SshLines } from "./machine.ts";
 import { Questions, RELAY_KEY } from "./questions.ts";
 import { addMachine, AppCore } from "./session.ts";
@@ -211,6 +212,8 @@ async function main(): Promise<void> {
     resolve: (target) => resolveTarget(home, target),
     openCarrier,
   });
+  // The in-app Linux (docs/in-app-linux.md), started when a program first asks for it.
+  const linux = new InAppLinux({ openCarrier, home: HOME, user: HOME.split("/").pop()! });
   let inApp: InAppCore | undefined;
   const host = shellHost({ core: () => inApp!, lines, home, knownHosts, keys, openCarrier });
   // Each of This computer's terminals keeps a screen on the engine the views use (docs/in-app-core.md).
@@ -247,6 +250,8 @@ async function main(): Promise<void> {
     Reflect.set(globalThis, "herdrApp", app);
     Reflect.set(globalThis, "herdrHome", homeReader(home));
     Reflect.set(globalThis, "herdrWindow", win);
+    Reflect.set(globalThis, "herdrLinux", linux);
+    Reflect.set(globalThis, "herdrOpenCarrier", openCarrier);
   }
   watchVisibility(app, win);
   document.body.dataset.ready = "1";

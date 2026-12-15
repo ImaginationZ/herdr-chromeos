@@ -14,6 +14,8 @@
 //    app/boot.ts with the mods the window runs (app/mods.ts) into dist/iwa
 //    (scripts/app-bundle.ts), with app/index.html, the SSH module, the
 //    fonts, herdr-app's icon and the IWA manifest.
+// 4. Builds the in-app Linux (scripts/build-linux.mjs) once and copies it to
+//    /linux/ in every variant (the owner, 2026-12-15: every variant has it).
 // --carriers=<ids> picks the carriers, in order of preference (src/carrier):
 // direct-sockets (the default: an IWA), websocket-relay (an ordinary web page
 // through a relay). --test is a test build: Direct Sockets, then the relay
@@ -41,6 +43,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, wr
 import { homedir } from "node:os";
 import { constants, gzipSync } from "node:zlib";
 import { isAbsolute, join } from "node:path";
+import { buildLinux } from "./build-linux.mjs";
 import { bundleUrl, componentsArg, DEFAULT_UPDATE, updateUrl, variants } from "./variants.mjs";
 
 const argv = process.argv.slice(2);
@@ -96,6 +99,7 @@ run(bun, ["install", "--frozen-lockfile", "--ignore-scripts"], doriterm);
 run("bun", ["run", "build:syntax"], root, pathEnv);
 const doritermRev = execFileSync("git", ["rev-parse", "HEAD"], { cwd: doriterm }).toString().trim();
 const herdrAppRev = execFileSync("git", ["rev-parse", "HEAD"], { cwd: join(root, "upstream/herdr-app") }).toString().trim();
+const linux = await buildLinux(join(root, "dist/linux"));
 
 for (const b of builds) {
   // 2. The SSH client with this build's components
@@ -111,6 +115,17 @@ for (const b of builds) {
   // The page unpacks it with DecompressionStream (src/ssh/ssh.ts).
   writeFileSync(join(out, "app/herdr-ssh.wasm.gz"), gzipSync(readFileSync(join(root, "dist/herdr-ssh.wasm")), { level: constants.Z_BEST_COMPRESSION }));
   cpSync(join(root, "dist/wasm_exec.js"), join(out, "app/wasm_exec.js"));
+  // 4. The in-app Linux, its notices with the app's.
+  cpSync(linux, join(out, "linux"), { recursive: true });
+  cpSync(join(out, "linux/licenses"), join(out, "licenses"), { recursive: true });
+  rmSync(join(out, "linux/licenses"), { recursive: true });
+  appendFileSync(join(out, "licenses/NOTICE"), [
+    "The in-app Linux's programs (bash, coreutils, grep, sed, less, nano, git",
+    "and OpenSSH) and Wasmer's runtime for the browser are Wasmer's registry",
+    "packages, each under its own license; THIRD-PARTY-linux.txt lists them",
+    "with their sources.",
+    "",
+  ].join("\n") + "\n");
   mkdirSync(join(out, "icons"), { recursive: true });
   cpSync(join(root, "upstream/herdr-app/assets/icons/herdr-ui-icon-clean.png"), join(out, "icons/herdr.png"));
 

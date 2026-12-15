@@ -1,0 +1,18 @@
+The IWA's policy (script-src without 'unsafe-eval') refuses new Function. The
+SDK builds one fixed function with it (docs/spike-wasmer.md, *Under the IWA's
+policy*): written out here, and any other function refused with a message.
+
+--- a/pkg/wasmer_sdk_js.js
++++ b/pkg/wasmer_sdk_js.js
+@@ -2038,7 +2038,10 @@
+             }
+         },
+         __wbg_new_with_args_200d82645b6544eb: function(arg0, arg1, arg2, arg3) {
+-            const ret = new Function(getStringFromWasm0(arg0, arg1), getStringFromWasm0(arg2, arg3));
++            // herdr-chromeos: an IWA's policy has no 'unsafe-eval'. The SDK builds one fixed function; it is written out here, and any other refused.
++            const args = getStringFromWasm0(arg0, arg1), body = getStringFromWasm0(arg2, arg3);
++            if (args !== "f" || body !== "return f(Array.prototype.slice.call(arguments, 1))") throw new Error(`herdr-chromeos: the SDK built a function the app's policy forbids: (${args}) ${body}`);
++            const ret = function (f) { return f(Array.prototype.slice.call(arguments, 1)); };
+             return ret;
+         },
+         __wbg_new_with_byte_offset_and_length_54c7724ee3ec7d82: function(arg0, arg1, arg2) {

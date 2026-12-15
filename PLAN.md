@@ -511,7 +511,7 @@ the owner to agree: This computer's terminals run `bash -l` in the in-app
 Linux, in a dedicated worker closed 30 s after the last terminal; the home
 is the app's home through the SDK's host mount, with bytes and modes in
 the store; the Go shell stays behind the helpers, for mods' `exec` and as
-the fallback; every package in the Web Bundle (about 45 MB more).
+the fallback; every package in the Web Bundle (16 MB more, gzipped).
 The programs (the owner, 2026-12-13): `bash`, `ssh`, `scp`,
 `ssh-keygen`, `ssh-copy-id`, `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `grep`,
 `less`, `nano` and `git`. Six steps, packages first. The owner agreed on
@@ -527,6 +527,13 @@ coreutils, grep without `-P`, the tiny nano, OpenSSH 9.9; and two runtime
 bugs (exit statuses above 78 read as 79, stdio can read as a terminal on a
 pipe), already reported and fixed in Wasmer's WASIX rewrite, taken when it
 reaches `@wasmer/sdk`.
+
+**Step 2 done** (2026-12-15, in-app-linux.md, *Step 2's findings*): the
+worker, the SDK with its three patches and every package in the build
+(16.2 MB gzipped), started in about 2 s, under the IWA's policy;
+`tests/e2e/linux.ts` passes. Each program the page starts has its own file
+system but `/workspace` and mounts, so the home (step 3) is a mount, and
+`/tmp` too if terminals share it; loopback stays inside the in-app Linux.
 
 ### After M5: networks and personal mods
 

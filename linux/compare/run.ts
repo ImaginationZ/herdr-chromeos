@@ -2,7 +2,8 @@
 // test page (spike/in-app-linux: the app's test build under the IWA's
 // policy), and in Debian 13 under rootless Podman, and writes both outputs
 // and their diff to linux/out/compare/. Before: spike/in-app-linux/prepare.sh
-// and linux/fetch.sh (in a container).
+// and `node scripts/build-linux.mjs dist/linux`, which fetches the packages
+// into linux/out/vendor.
 //
 //   bun linux/compare/run.ts [cases.sh]
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";

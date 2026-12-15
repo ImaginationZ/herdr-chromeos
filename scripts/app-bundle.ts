@@ -186,7 +186,7 @@ if (import.meta.main) {
   if (!out || !carriers) throw new Error("usage: bun scripts/app-bundle.ts <out> <carriers> [--minify]");
   const { FRAMES, MODS } = await import("../app/mods.ts");
   await bundle({
-    entries: [join(root, "app/boot.ts")],
+    entries: [join(root, "app/boot.ts"), join(root, "app/linux/worker.ts")],
     mods: MODS,
     frames: FRAMES,
     out,

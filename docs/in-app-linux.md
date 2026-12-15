@@ -203,16 +203,19 @@ Known limits that stay until Wasmer changes:
 Every package is fetched by the build, checked by SHA-256, and put in the
 Web Bundle: no download when a terminal starts, and the app works offline.
 
-| Package | Source | Size |
-| :--- | :--- | :--- |
-| `@wasmer/sdk` 0.19.1, with the app's CSP patches | npm, by integrity | 5.3 MB |
-| `bash` | `wasmer/bash` 1.0.25 | 1.9 MB |
-| `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir` | `wasmer/coreutils` 1.0.27 (uutils, one program for all of them) | 12.7 MB |
-| `ssh`, `scp`, `ssh-keygen` | `icedcoffee/openssh` 9.9.2, only these three | 7.4 MB |
-| `ssh-copy-id` | openssh-portable's shell script, pinned by SHA-256 | under 20 KB |
-| `grep`, `less`, `nano` | `wasmer/grep` 3.12.0, `wasmer/less` 685.0.1, `wasmer/nano` 8.7.1 | 1.6 MB |
-| `git` | `kilyanni/git` 2.52.0, only the files it needs | about 15 MB |
-| The helper | `linux/helper/`, built here | 68 KB |
+Sizes as the build writes them (scripts/build-linux.mjs), gzipped, then
+as unpacked in the worker:
+
+| Package | Source | In the bundle | Unpacked |
+| :--- | :--- | :--- | :--- |
+| `@wasmer/sdk` 0.19.1, with the app's CSP patches | npm, by integrity | 1.9 MB | 4.8 MB |
+| `bash` | `wasmer/bash` 1.0.25 | 0.7 MB | 1.9 MB |
+| `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir` | `wasmer/coreutils` 1.0.27 (uutils, one program for all of them) | 3.9 MB | 12.7 MB |
+| `ssh`, `scp`, `ssh-keygen` | `icedcoffee/openssh` 9.9.2, only these three | 2.6 MB | 7.4 MB |
+| `ssh-copy-id` | openssh-portable's shell script, pinned by SHA-256 | (in `files.json.gz`) | 14 KB |
+| `grep`, `sed`, `less`, `nano` | `wasmer/grep` 3.12.0, `wasmer/sed` 4.9.0 (ssh-copy-id and git's scripts need it), `wasmer/less` 685.0.1, `wasmer/nano` 8.7.1 | 0.7 MB | 1.9 MB |
+| `git` | `kilyanni/git` 2.52.0, only the files it needs, its CA bundle | 6.1 MB | 18 MB |
+| The helper | `linux/helper/`, built here | 68 KB | |
 
 Registry packages are pinned by the webc's SHA-256 (`linux/packages.txt`).
 
@@ -221,17 +224,18 @@ Registry packages are pinned by the webc's SHA-256 (`linux/packages.txt`).
   into the app's own package with the helpers, `ssh-copy-id` and
   `/etc/passwd`; no package of ours mounts a folder another package has.
   The same goes for git's files.
-- **The size**: a Web Bundle is not compressed, so every MB in the table
-  is a MB more in each variant: about 45 MB in all, against 9.8 MB for the
-  whole base variant at 0.8.3 (the Tailscale variant: 14.3 MB). coreutils
-  and git are most of it.
+- **The size**: a Web Bundle does not compress, so the build gzips every
+  WebAssembly file and webc, as it does the Go side's, and the worker
+  unpacks them with `DecompressionStream`: 16.2 MB more in each variant
+  (44 MB unpacked), against 9.8 MB for the whole base variant at 0.8.3
+  (the Tailscale variant: 14.3 MB). coreutils and git are most of it.
 - **git** is the largest unknown: it starts other programs (`ssh` for
   `git@…` remotes, `less` as its pager, its own `git-remote-https` with
   TLS for `https://` remotes), so it depends on WASIX processes working as
   the spike saw them, and on TLS inside the in-app Linux over the app's
   carriers.
 - **The owner** (2026-12-15): the in-app Linux is in every variant, so
-  This computer is the same everywhere, despite the 45 MB.
+  This computer is the same everywhere, despite the 16 MB.
 
 ## The IWA's policy
 
@@ -259,9 +263,11 @@ the Chromebook before the whole is done, as with every version.
    [in-app-linux-step1.md](in-app-linux-step1.md)): every program from
    Wasmer's registry, pinned; compared with Debian 13; the differences
    accepted by the owner.
-2. **The worker and the SDK in the app**: `app/linux/` (worker, host,
-   bridge, packages), the SDK's patches, the build adding the packages to
-   the bundle; `csp-check.mjs` passing.
+2. **The worker and the SDK in the app** (done 2026-12-15):
+   `app/linux/` (worker, host, bridge), `patches/wasmer-sdk/`,
+   `scripts/build-linux.mjs` (with `scripts/webc.mjs`, which reads
+   Wasmer's package format), `tests/e2e/linux.ts`; *Step 2's findings*
+   below.
 3. **The home**: bytes and modes in the store, the host mount in the
    worker, the `BroadcastChannel`, and a test that a reload in the middle
    of a write keeps the last whole file.
@@ -281,6 +287,35 @@ Wasmer's WASIX rewrite. Asked only after the owner agrees to each: a
 supported socket bridge in the browser, the host mount in the TypeScript
 API, and `SIGWINCH` for WASIX programs. Each one that lands removes a patch
 or a limit above.
+
+### Step 2's findings
+
+`tests/e2e/linux.ts` passes in the test build under the IWA's policy, with
+no violation or error: every program runs; git commits; OpenSSH reaches
+testsshd through the app's carrier opener, which is asked for the name,
+and writes its host key under the name; bash on a terminal takes input,
+reads the terminal's width and passes its exit status; the worker is
+gone 30 s after its last program and starts again. The worker's start
+takes about 2.0 s (`csp-check.mjs` also passes). Found on the way:
+
+- **Each program the page starts has a file system of its own**, but
+  `/workspace` and mounts: what bash writes in `/tmp`, its children see,
+  another terminal's bash does not. The home must therefore be a mount
+  (step 3), and `/tmp` needs one too if terminals are to share it.
+- **127.0.0.1 and `localhost` stay inside the in-app Linux**: the SDK
+  answers loopback itself and OpenSSH resolves `localhost` to `::1`
+  without asking the bridge. On a laptop they are the machine; here
+  they are not the app's own loopback (where Xray's inbounds listen for
+  ChromeOS), nor ChromeOS's.
+- **A program's name can be ambiguous to the SDK**: bash's package also
+  has `mkdir` and other commands, and the SDK refuses a name two packages
+  have. So a program other than bash starts through `bash -c 'exec "$@"'`,
+  which finds it on `PATH` as Linux does.
+- **git's pager with no terminal**: git sees a terminal where there is
+  none (the runtime's stdio bug) and waits in `less`; the test uses
+  `git --no-pager`. In a terminal this is right.
+- **sed** joined the packages: `ssh-copy-id` and git's scripts call it, and
+  coreutils (uutils) has none.
 
 ## Still unknown
 

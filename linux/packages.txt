@@ -1,10 +1,21 @@
-# Registry packages for the in-app Linux, pinned by the webc's SHA-256
-# (registry.wasmer.io, getPackageVersion { webcV3 { webcSha256 } }).
-# name version sha256
-wasmer/bash 1.0.25 059606d132e2e6bc1afe3b432ee64dcb1b1b059815c8bb213cf3b24798ef21e1
-wasmer/coreutils 1.0.27 35028c4e6b9fa8cccdffdcab2007d1df3af31b3f2b22fb890d022d7ae723bbd3
-wasmer/grep 3.12.0 42a2dd5452990c94a51036cfb5eb9574899beccb5ce8f83f75995f7ac5e0e1ca
-wasmer/nano 8.7.1 a374e0462aeeb1b9c8df64f9a728e79b04f2181e5f741d5e3ec3512dedaf9053
-wasmer/less 685.0.1 6a4d00fa1bc7cedd8f7561d0c539c999c778bf1708a3e3912e616b23a2aefc98
-kilyanni/git 2.52.0 c05d336334550ed81c35e330a0f1e4162c06ee28035c7c119c5f2c92e663241b
-icedcoffee/openssh 9.9.2 53e35590b62626e4d3bafbacb29cd0d61451c9c2e897e1b5e1d500490d510de2
+# What the in-app Linux is built from (scripts/build-linux.mjs), each pinned.
+#
+#   npm   package version integrity      (registry.npmjs.org, the tarball's sha512)
+#   webc  package version sha256         (Wasmer's registry: the webc's SHA-256,
+#                                         getPackageVersion { webcV3 { webcSha256 } },
+#                                         fetched from cdn.wasmer.io/webcimages/<sha256>.webc)
+#   file  repository/path tag sha256     (raw.githubusercontent.com)
+#
+# The programs (docs/in-app-linux.md, *The programs*) as Wasmer's registry has
+# them, the owner's choice (docs/in-app-linux-step1.md). sed is not one of
+# them: ssh-copy-id and git's scripts call it.
+npm @wasmer/sdk 0.19.1 sha512-wAfPud0PkSV2dFaliehEidslpz4iZBWfvVfBOrKnS6erdN3pj2kSUCtRqekMyMOMzLntVog6ZrCzBKd3ks1E7g==
+webc wasmer/bash 1.0.25 059606d132e2e6bc1afe3b432ee64dcb1b1b059815c8bb213cf3b24798ef21e1
+webc wasmer/coreutils 1.0.27 35028c4e6b9fa8cccdffdcab2007d1df3af31b3f2b22fb890d022d7ae723bbd3
+webc wasmer/grep 3.12.0 42a2dd5452990c94a51036cfb5eb9574899beccb5ce8f83f75995f7ac5e0e1ca
+webc wasmer/sed 4.9.0 3fc12256be87f6b8b7810d68d642359a6220f63b39a2ea6ef7a2bb6d79ec1393
+webc wasmer/nano 8.7.1 a374e0462aeeb1b9c8df64f9a728e79b04f2181e5f741d5e3ec3512dedaf9053
+webc wasmer/less 685.0.1 6a4d00fa1bc7cedd8f7561d0c539c999c778bf1708a3e3912e616b23a2aefc98
+webc kilyanni/git 2.52.0 c05d336334550ed81c35e330a0f1e4162c06ee28035c7c119c5f2c92e663241b
+webc icedcoffee/openssh 9.9.2 53e35590b62626e4d3bafbacb29cd0d61451c9c2e897e1b5e1d500490d510de2
+file openssh/openssh-portable/contrib/ssh-copy-id V_9_9_P2 d6666d3a3e50681936374efa7a3ae1000fffaffc57d597c6dfa7a75378927437

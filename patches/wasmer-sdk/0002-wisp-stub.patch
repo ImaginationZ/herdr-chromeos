@@ -1,0 +1,17 @@
+WISP's client is never used: the in-app Linux's sockets go to the app's
+carriers (app/linux/bridge.ts). Its bare import goes to a stub that throws,
+so the app carries no WISP client.
+
+--- a/dist/wisp-network.js
++++ b/dist/wisp-network.js
+@@ -1,4 +1,4 @@
+-import { client as wisp } from "@mercuryworkshop/wisp-js/client";
++import { client as wisp } from "./wisp-stub.js";
+ import { NETWORK_RPC_CONTROL_BYTES } from "./node-network-rpc.js";
+ const bridges = new Map();
+ let nextBridgeId = 1;
+--- /dev/null
++++ b/dist/wisp-stub.js
+@@ -0,0 +1,2 @@
++// herdr-chromeos: the in-app Linux never uses WISP's transport (its sockets go to the app's carriers), and the app carries no WISP client.
++export const client = new Proxy({}, { get() { throw new Error("WISP is not used in the in-app Linux"); } });

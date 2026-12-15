@@ -12,8 +12,8 @@ its WASIX rewrite (*Upstream*). The differences below are accepted.
 
 ## The packages
 
-Pinned by the webc's SHA-256 in `linux/packages.txt`; `linux/fetch.sh`
-downloads and checks them.
+Pinned by the webc's SHA-256 in `linux/packages.txt`;
+`scripts/build-linux.mjs` downloads and checks them.
 
 | Programs | Registry package | Size of the webc | What it is |
 | :--- | :--- | :--- | :--- |
@@ -28,8 +28,9 @@ downloads and checks them.
 `ssh-copy-id` is a shell script in openssh-portable, not in the package;
 it is added as a file, unchanged.
 
-Taking only the files the programs need (step 2): about 45 MB with the
-SDK, against 9.8 MB for the whole base variant at 0.8.3.
+Taking only the files the programs need, gzipped (step 2): 16.2 MB with
+the SDK (44 MB unpacked), against 9.8 MB for the whole base variant at
+0.8.3.
 
 ## How programs were compared
 
