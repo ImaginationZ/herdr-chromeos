@@ -10,6 +10,7 @@
 // `on`).
 
 import type { InAppCore, Program, ProgramIo, ProgramSpec, Spawn } from "../src/core/index.ts";
+import type { HelperProgram, HelperSpec } from "./linux/helpers.ts";
 import { deviceKey } from "./device-key.ts";
 import type { HostKeyInfo, KeySigner, TcpCarrier, WasmClient } from "../src/ssh/ssh.ts";
 import { INSTALLER, updateMachine } from "../src/herdr/hc-cli.ts";
@@ -22,11 +23,13 @@ import { resolveTarget } from "./ssh-config.ts";
 interface ShellStarted {
   input(bytes: Uint8Array): void;
   resize(cols: number, rows: number): void;
+  end(): void;
   kill(): void;
 }
 
 interface ShellModule {
   shell?(options: object): ShellStarted | { error: string };
+  helpers?: string[];
   exec?(options: object): Promise<{ code: number; stdout: Uint8Array; stderr: Uint8Array; timedOut: boolean }>;
 }
 
@@ -177,5 +180,22 @@ export function shellSpawn(host: () => object): Spawn {
     });
     if ("error" in started) throw new Error(started.error);
     return started;
+  };
+}
+
+/**
+ * The in-app Linux's helpers (app/linux/helpers.ts): the Go side's commands
+ * they run, and how one runs, in This computer's shell with the streams
+ * the helper has.
+ */
+export function shellHelpers(host: () => object): { names(): string[]; run(spec: HelperSpec): HelperProgram | { error: string } } {
+  const ssh = () => globalThis.herdrSsh as unknown as ShellModule | undefined;
+  return {
+    names: () => [...(ssh()?.helpers ?? [])],
+    run(spec) {
+      const shell = ssh()?.shell;
+      if (!shell) return { error: "This computer's shell is not loaded" };
+      return shell({ ...spec, env: {}, host: host() });
+    },
   };
 }

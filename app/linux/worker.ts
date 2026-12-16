@@ -1,13 +1,13 @@
 // The in-app Linux's dedicated worker (docs/in-app-linux.md, *Where it
 // runs*): @wasmer/sdk, its runtime, its WebAssembly memory and its own
 // workers live here, and the page terminates this worker to get that memory
-// back. Everything outside (the carriers, later the helpers and the home)
-// is the page's, reached by messages (app/linux/protocol.ts).
+// back. Everything outside (the carriers, the helpers' commands and the
+// home) is the page's, reached by messages (app/linux/protocol.ts).
 //
 // At start it loads /linux/linux.json (scripts/build-linux.mjs): Wasmer's
 // packages (bash, coreutils, grep, sed, nano, less) as they are, and the
-// app's own package with OpenSSH's and git's programs and files; every file
-// gzipped, unpacked here.
+// app's own package with OpenSSH's and git's programs and files and the
+// helper under the names the page gives; every file gzipped, unpacked here.
 
 import { installBridge, type BridgeCarrier } from "./bridge.ts";
 import type { FromWorker, SpawnSpec, StartOptions, ToWorker } from "./protocol.ts";
@@ -127,7 +127,7 @@ async function start(o: StartOptions): Promise<number> {
   for (const [path, name] of Object.entries(desc.fileBytes)) files[path] = blobs.get(name)!;
   const tools = await wasmer.packages.create({
     modules: Object.fromEntries(Object.entries(desc.modules).map(([m, name]) => [m, blobs.get(name)!])),
-    commands: Object.fromEntries(Object.entries(desc.commands).map(([c, m]) => [c, { module: m }])),
+    commands: Object.fromEntries([...Object.entries(desc.commands), ...o.helpers.map((h) => [h, "helper"])].map(([c, m]) => [c, { module: m }])),
     entrypoint: "ssh",
     files,
   });
@@ -143,13 +143,21 @@ async function start(o: StartOptions): Promise<number> {
   return Math.round(performance.now() - t0);
 }
 
+/**
+ * bash's arguments to go to `cwd`, then run `then` with `args` as its parameters. The SDK checks a
+ * program's working folder before the page answers the mounts, so a folder in the home cannot be
+ * given to it: every program starts at / and bash goes there first, as a login shell would cd.
+ */
+function inFolder(cwd: string, then: string[], args: string[]): string[] {
+  return ["-c", `cd -- "$1" || exit 1; shift; ${then.join(" ")}`, "bash", cwd || "/", ...args];
+}
+
 async function spawn(id: number, spec: SpawnSpec): Promise<void> {
   if (!sandbox) throw new Error("the in-app Linux has not started");
   if (!spec.argv[0]) throw new Error("no program");
   // A program by its name as bash finds it on PATH: the SDK's own lookup refuses a name two packages
   // have (bash's package also has mkdir, among others).
-  const [name, ...args] = spec.argv[0] === "bash" ? spec.argv : ["bash", "-c", 'exec "$@"', "bash", ...spec.argv];
-  const proc = await sandbox.command(name!, args, { cwd: spec.cwd, env: spec.env }).spawn({ terminal: { columns: spec.cols, rows: spec.rows } });
+  const proc = await sandbox.command("bash", inFolder(spec.cwd, ["exec", '"$@"'], spec.argv), { cwd: "/", env: spec.env }).spawn({ terminal: { columns: spec.cols, rows: spec.rows } });
   programs.set(id, proc);
   // A terminal shows both streams (bash writes its prompt and its echo to stderr).
   const pump = async (stream: AsyncIterable<Uint8Array> | null) => {
@@ -166,7 +174,7 @@ async function spawn(id: number, spec: SpawnSpec): Promise<void> {
 /** A bash script with no terminal: the tests' way in. */
 async function run(id: number, script: string, cwd: string): Promise<void> {
   if (!sandbox) throw new Error("the in-app Linux has not started");
-  const proc = await sandbox.command("bash", ["-c", script], { cwd }).spawn({ stdin: "closed", stdout: "pipe", stderr: "pipe" });
+  const proc = await sandbox.command("bash", inFolder(cwd, ["eval", '"$1"'], [script]), { cwd: "/" }).spawn({ stdin: "closed", stdout: "pipe", stderr: "pipe" });
   const read = async (stream: AsyncIterable<Uint8Array> | null) => {
     const d = new TextDecoder();
     let text = "";

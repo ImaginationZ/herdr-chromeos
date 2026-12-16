@@ -41,9 +41,10 @@ in Wasmer's WASIX rewrite, which the app takes when it reaches
 - A new terminal on This computer runs bash at
   `/home/herdr-chromeos`, the app's home, with its completion, history,
   pipes and scripts, and the programs above.
-- `ssh`, `scp` and `ssh-keygen` are OpenSSH's, so every option in
-  `~/.ssh/config` applies to a connection typed by hand, `ProxyJump` and
-  `ProxyCommand` among them.
+- `ssh`, `scp` and `ssh-keygen` are OpenSSH's, so the options in
+  `~/.ssh/config` apply to a connection typed by hand; but `ProxyJump` and
+  `ProxyCommand`: Wasmer's `ssh` cannot start a child process (*Step 4's
+  findings*).
 - `hc`, `tailscale`, `wg`, `wg-quick`, `xray` and `nc` print and ask what
   they print and ask today: they are helpers that run the Go side's
   commands. A build has the helpers of its own network components only.
@@ -183,23 +184,41 @@ tailnet device, WireGuard's routes, `nc` proxies, Direct Sockets).
 
 ## Helpers
 
-One WASIX program under each helper's name, built from
-`linux/helper/` (the spike's 220 lines of Rust, no crates), pinned and
-reproducible: stock Rust's `wasm32-wasip1` in a Rust image by digest, its
-SHA-256 recorded and checked by the build.
+One WASIX program under each helper's name (`linux/helper/`, about 290
+lines of Rust, no crates), built by `linux/helper/build.sh` in rootless
+Podman: stock Rust's `wasm32-wasip1` in the official Rust image by digest.
+Two builds give the same bytes; `linux/packages.txt` pins its SHA-256 and
+the build checks it, as it checks the downloads.
 
-The Go side needs two additions found by the spike:
-
-1. **When a command reads input**: the shell's terminal says when a command
-   waits for input, and the helper passes typed bytes only then. Type-ahead
-   then stays with bash, where today a helper takes it.
-2. **The end of input**: a call for a command's stdin ending, so `echo x |
-   wg set …` and `cat file | hc …` work.
+- **The names** are the Go side's `herdrSsh.helpers` (`shell.Helpers`):
+  `hc`, `nc` and the build's components' commands, so the Tailscale
+  variant has `tailscale` and the base variant has neither it nor `wg`.
+  The page gives them to the worker at start, so the in-app Linux's files
+  are the same in every variant.
+- **The page answers** the helper's connection to `192.0.2.1:1`
+  (`app/linux/helpers.ts`) and runs the Go side's command with
+  `herdrSsh.shell`, giving which of stdin, stdout and stderr are the
+  terminal and the helper's working folder.
+- **Streams as on Linux**: stdout and stderr come back apart; a stream that
+  is not the terminal gets no `\r`; a piped stdin ends with the helper's
+  end of input (`wg genkey | wg pubkey`). The Go side's echo and questions
+  go to the terminal, not to a redirected stdout.
+- **Input only when read**: the Go side says when its command waits for
+  input (`wants`), and the helper reads its stdin only then, with the
+  terminal raw so the Go side echoes and edits the line. Type-ahead stays
+  with bash, and a script's stdin is left to the commands that read it.
+- **Ctrl+C**: while the Go side reads, it reaches the Go side as a byte, as
+  now; otherwise the terminal sends the helper `SIGINT`, the helper ends,
+  and the page stops the command (51 ms in the test).
+- **`nc`** is a command of the Go side's (`go/shell/nc.go`): OpenBSD
+  netcat's client in the one form the app writes for a proxy (`nc -X
+  5|connect -x 127.0.0.1:PORT host port`), and `nc host port` through the
+  app's carrier.
 
 Known limits that stay until Wasmer changes:
 
-- Exit statuses from 79 up arrive in bash as 79 (130 after Ctrl+C among
-  them).
+- Exit statuses from 79 up arrive in bash as 79; a helper ended by Ctrl+C
+  shows 27 (WASI's `EINTR`), not 130.
 - WASIX sends no `SIGWINCH`, so a helper reads the size every 250 ms while
   it runs; nothing polls while no helper runs.
 
@@ -220,7 +239,7 @@ as unpacked in the worker:
 | `ssh-copy-id` | openssh-portable's shell script, pinned by SHA-256 | (in `files.json.gz`) | 14 KB |
 | `grep`, `sed`, `less`, `nano` | `wasmer/grep` 3.12.0, `wasmer/sed` 4.9.0 (ssh-copy-id and git's scripts need it), `wasmer/less` 685.0.1, `wasmer/nano` 8.7.1 | 0.7 MB | 1.9 MB |
 | `git` | `kilyanni/git` 2.52.0, only the files it needs, its CA bundle | 6.1 MB | 18 MB |
-| The helper | `linux/helper/`, built here | 68 KB | |
+| The helpers | `linux/helper/`, built here, pinned by SHA-256 | 29 KB | 68 KB |
 
 Registry packages are pinned by the webc's SHA-256 (`linux/packages.txt`).
 
@@ -276,8 +295,10 @@ the Chromebook before the whole is done, as with every version.
 3. **The home** (done 2026-12-15): `app/linux/home-fs.ts`, bytes and
    times in the store, `/tmp` shared, `tests/e2e/linux-home.ts`; *Step 3's
    findings* below.
-4. **Helpers**: the helper's pinned build, the Go side's input signal and
-   end of input, the helper list per variant.
+4. **Helpers** (done 2026-12-16): `linux/helper/` and its pinned build,
+   `app/linux/helpers.ts`, the Go side's `wants`, piped stdin with its
+   end, stderr and the terminal apart, `nc`, the names per variant;
+   `tests/e2e/linux-helpers.ts`; *Step 4's findings* below.
 5. **This computer's terminals on bash**: `spawn` to the in-app Linux, the
    30 s close, the fallback to the Go shell. E2e: a terminal opened from
    the sidebar runs bash; `ssh` to testsshd over testtailnet; `hc machine
@@ -339,12 +360,40 @@ logs in to testsshd with `~/.ssh/id_ed25519` from the mount, reading as
 - **`ls` prints columns into a pipe** (the runtime's stdio bug); the test
   uses `ls -1`.
 
+### Step 4's findings
+
+`tests/e2e/linux-helpers.ts` passes: every helper of the build is a
+command; `hc` prints and exits as the Go shell's; `wg genkey | wg pubkey`
+ends its input and writes no `\r` into a pipe; stderr comes apart; a
+relative path is the helper's folder; `nc` passes bytes both ways; `wg
+pubkey > file` at a terminal echoes the typed key there and writes only
+the public key; a line typed while `hc machine add` logs in runs in bash
+afterwards; Ctrl+C ends a helper. Found on the way:
+
+- **Wasmer's `ssh` cannot fork**: its `scp` is built with asyncify, its
+  `ssh` is not, and the SDK needs asyncify to fork. So `ProxyCommand` and
+  `ProxyJump` (a child `ssh -W`) end `ssh` with status 45 (WASI's
+  `ENOEXEC`) before the child starts. The app's own SSH, for the
+  machines' lines, takes the app's ProxyCommand as before. The test checks
+  the 45, so it notices when Wasmer's package changes.
+- **A program's working folder cannot be in the home when it starts**: the
+  SDK checks it before the page answers the mount. Every program starts
+  at `/` and bash goes to the folder first (`app/linux/worker.ts`).
+- **wasi-libc's working folder is always `/`**: the helper asks WASIX
+  (`getcwd`) for bash's.
+- **The runtime's stdio bug, again**: the SDK's own pipes (a program with
+  no terminal) claim to be terminals, so stderr sent there gets a
+  terminal's `\r`; inside bash's pipes and in a real terminal the
+  streams are right.
+- **Two terminal behaviours of WASIX**, with or without helpers, for step 5:
+  a line typed between a program's end and bash's next prompt is lost,
+  and Ctrl+D at a terminal does not end `cat`'s input.
+
 ## Still unknown
 
 - Direct Sockets in the installed IWA for the in-app Linux: the same
   carriers as the app's SSH, so the same answer, but not yet seen.
-- Whether the registry's OpenSSH runs `ProxyCommand` (a child process
-  through `sh -c`) under the SDK, and git's remotes over `ssh` and
-  `https`; step 5 answers them.
+- git's remotes over `ssh` and `https` (git starts `ssh` itself; git is
+  built with asyncify); step 5 answers them.
 - How much of the runtime's stdio bug shows in a real terminal (step 5).
 - The idle and hidden-window cost on the HP Chromebook with bash at its prompt.

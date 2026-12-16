@@ -5,7 +5,9 @@
 //
 // 1. Downloads what linux/packages.txt pins into linux/out/vendor (kept
 //    there; a file already there is checked again), each checked by its
-//    SHA-256 or npm's sha512.
+//    SHA-256 or npm's sha512. The helper (linux/helper/) is built here
+//    instead, in rootless Podman (linux/helper/build.sh), and checked the
+//    same way.
 // 2. @wasmer/sdk: unpacks the npm tarball and applies patches/wasmer-sdk/
 //    *.patch, in order; one that no longer applies fails the build. Only the
 //    files the browser entry reaches are kept.
@@ -14,7 +16,9 @@
 //    programs need goes in (scripts/webc.mjs reads them): their packages
 //    mount their own /bin and carry servers and transports the in-app Linux
 //    has no use for (docs/in-app-linux-step1.md). Those files go into the
-//    app's own package, which app/linux/worker.ts creates from linux.json.
+//    app's own package, which app/linux/worker.ts creates from linux.json,
+//    with the helper, under the names the page gives at start (the Go
+//    side's herdrSsh.helpers: this build's components, hc and nc).
 // 4. Every WebAssembly file and webc is gzipped, as the Go side's is: a Web
 //    Bundle holds files as they are, and these shrink about 3 times. The
 //    worker unpacks them with DecompressionStream.
@@ -64,8 +68,24 @@ function check(p, bytes) {
   }
 }
 
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+/** A program of the app's own, built from source here (linux/<name>/build.sh), checked against its pin. */
+function buildPinned(p) {
+  const out = join(root, "linux/out", p.name.split("/").pop());
+  const file = join(out, "herdr-helper.wasm");
+  if (!existsSync(file) || sha256(readFileSync(file)) !== p.pin) {
+    execFileSync(join(root, p.name, "build.sh"), [out], { stdio: "inherit" });
+    console.log(`built ${p.name}`);
+  }
+  const bytes = readFileSync(file);
+  if (sha256(bytes) !== p.pin) throw new Error(`${p.name}: SHA-256 ${sha256(bytes)}, pinned ${p.pin}: a change to its source needs its new SHA-256 in linux/packages.txt`);
+  return bytes;
+}
+
 /** One pinned download, from linux/out/vendor or fetched there. */
 async function fetchPinned(p) {
+  if (p.kind === "build") return buildPinned(p);
   const file = join(VENDOR, `${p.name.replace(/^@/, "").replaceAll("/", "_")}-${p.version}${p.kind === "npm" ? ".tgz" : p.kind === "webc" ? ".webc" : ""}`);
   if (existsSync(file)) {
     const bytes = readFileSync(file);
@@ -183,6 +203,8 @@ export async function buildLinux(out) {
     desc.commands[m] = m;
   }
   desc.fileBytes["/usr/bin/ssh"] = desc.modules.ssh;
+  // The helper: its commands are the page's to name (app/linux/worker.ts).
+  desc.modules.helper = put("herdr-helper.wasm", got.get("linux/helper"));
   desc.files["/usr/bin/ssh-copy-id"] = got.get("openssh/openssh-portable/contrib/ssh-copy-id").toString("utf8");
 
   // git: its command, and its files where its build put them (/nix/store/…), but what GIT_LEFT_OUT names.

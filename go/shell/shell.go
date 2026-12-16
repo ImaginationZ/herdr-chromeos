@@ -68,10 +68,22 @@ func init() {
 		"ssh-copy-id": {cmdSshCopyID, "add this app's key to a machine's authorized_keys: ssh-copy-id [-p port] [user@]host"},
 		"ssh-keygen":  {cmdKeygen, "a key's fingerprint: ssh-keygen -lf file; the device key's line: ssh-keygen -y"},
 		"hc":          {cmdHc, "the in-app core: hc machine add|login|ls|rm|rename|update, hc label, hc ls"},
+		"nc":          {cmdNc, "connect stdin and stdout to a machine, as a ProxyCommand's nc: nc [-X 5|connect -x 127.0.0.1:PORT] host port"},
 	}
 	for name, c := range components {
 		commands[name] = c
 	}
+}
+
+// Helpers are the commands the in-app Linux runs here through its helper
+// (docs/in-app-linux.md, *Helpers*): hc, nc and this build's components'.
+func Helpers() []string {
+	names := []string{"hc", "nc"}
+	for name := range components {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // Program reports whether name is one of the shell's programs (or the shell).
@@ -100,9 +112,33 @@ func New(host Host, tty *TTY) *Shell {
 // no argv or `sh` alone is the interactive shell, `sh -c line` runs line,
 // and one of the shell's programs runs that program.
 func (s *Shell) Run(ctx context.Context, argv []string, env map[string]string, cwd string) int {
-	r, err := s.newRunner(env, cwd, nil, crlf{s.tty}, crlf{s.tty}, true)
+	return s.RunWith(ctx, argv, env, cwd, Stdio{})
+}
+
+// Stdio is where a run's streams go when not all of them are the
+// terminal, as for a helper in the in-app Linux in a pipe: In nil reads
+// the terminal; Out or Err nil writes to it. A stream that is another
+// terminal (a helper's stderr) is Terminal(w).
+type Stdio struct {
+	In       io.Reader
+	Out, Err io.Writer
+}
+
+// Terminal is w as a terminal's output: \n written as \r\n.
+func Terminal(w io.Writer) io.Writer { return crlf{w} }
+
+// RunWith is Run with the streams of std.
+func (s *Shell) RunWith(ctx context.Context, argv []string, env map[string]string, cwd string, std Stdio) int {
+	out, errs := io.Writer(crlf{s.tty}), io.Writer(crlf{s.tty})
+	if std.Out != nil {
+		out = std.Out
+	}
+	if std.Err != nil {
+		errs = std.Err
+	}
+	r, err := s.newRunner(env, cwd, std.In, out, errs, true)
 	if err != nil {
-		fmt.Fprintf(crlf{s.tty}, "sh: %v\n", err)
+		fmt.Fprintf(errs, "sh: %v\n", err)
 		return 1
 	}
 	s.runner = r

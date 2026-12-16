@@ -10,8 +10,8 @@
 //   relay's own resolver): a program gets a stand-in from 198.18.0.0/15,
 //   which no tailnet (100.64.0.0/10) or LAN uses, mapped back to the name
 //   when it connects.
-// - 192.0.2.1:1 is the helpers' address (step 4 of the plan); until then a
-//   connection there is refused.
+// - 192.0.2.1:1 is the helpers' address: it goes to the page like any
+//   other, and the page answers it itself (app/linux/helpers.ts).
 
 /** A connection the page opened for the worker. */
 export interface BridgeCarrier {
@@ -85,7 +85,6 @@ export function installBridge(bridgeClass: { prototype: object }, open: OpenCarr
   P.connectTcp = async function (this: object, _local: string, peerText: string) {
     const s = state(this);
     const { host, port } = parsePeer(peerText);
-    if (`${host}:${port}` === HELPER_ADDRESS) throw new Error("connection refused");
     const id = s.nextId++;
     const sock: Sock = { chunks: [], offset: 0, buffered: 0, ended: false, write: null, close: null };
     const c = await open(s.names.get(host) ?? host, port);

@@ -13,6 +13,15 @@ package main
 //	          keys, deviceKey, adopt, installer },
 //	});                       // {error: "cannot start …"} for a program it lacks
 //	p.input(bytes); p.resize(cols, rows); p.kill();
+//
+// A helper in the in-app Linux (app/linux/helpers.ts) also gives the
+// streams that are not its terminal, and is told when input is read:
+//
+//	stdinPipe, stdoutPipe, stderrPipe,  // true: that stream is not the terminal
+//	writeErr(bytes) {...},              // stderr, apart from stdout
+//	writeTerminal(bytes) {...},         // the terminal itself: echo and questions
+//	wants(waiting) {...},               // a command waits for input (true), has some (false)
+//	p.end();                            // the end of a piped stdin
 
 import (
 	"context"
@@ -68,7 +77,12 @@ func startShell(_ js.Value, args []js.Value) any {
 	if r := o.Get("rows"); r.Type() == js.TypeNumber {
 		rows = r.Int()
 	}
-	tty := shell.NewTTY(jsWriter{o.Get("write")}, cols, rows)
+	// A helper's terminal is apart from its stdout, which may be a file: echo goes to the terminal.
+	ttyOut := o.Get("write")
+	if w := o.Get("writeTerminal"); w.Type() == js.TypeFunction {
+		ttyOut = w
+	}
+	tty := shell.NewTTY(jsWriter{ttyOut}, cols, rows)
 	host, err := newJSHost(o.Get("host"))
 	if err != nil {
 		return js.ValueOf(map[string]any{"error": err.Error()})
@@ -76,15 +90,48 @@ func startShell(_ js.Value, args []js.Value) any {
 	sh := shell.New(host, tty)
 	ctx, cancel := context.WithCancel(context.Background())
 	exit := o.Get("exit")
+	var wants func(bool)
+	if w := o.Get("wants"); w.Type() == js.TypeFunction {
+		wants = func(waiting bool) { w.Invoke(waiting) }
+	}
+	var std shell.Stdio
+	var pipe *shell.Pipe
+	if o.Get("stdinPipe").Truthy() {
+		pipe = shell.NewPipe(ctx, wants)
+		std.In = pipe
+	} else if wants != nil {
+		tty.OnWait(wants)
+	}
+	if o.Get("stdoutPipe").Truthy() {
+		std.Out = jsWriter{o.Get("write")}
+	} else if !ttyOut.Equal(o.Get("write")) {
+		std.Out = shell.Terminal(jsWriter{o.Get("write")})
+	}
+	if w := o.Get("writeErr"); w.Type() == js.TypeFunction {
+		std.Err = jsWriter{w}
+		if !o.Get("stderrPipe").Truthy() {
+			std.Err = shell.Terminal(std.Err)
+		}
+	}
 	go func() {
-		status := sh.Run(ctx, argv, env, cwd)
+		status := sh.RunWith(ctx, argv, env, cwd, std)
 		cancel()
 		tty.Close()
 		exit.Invoke(status)
 	}()
 	return js.ValueOf(map[string]any{
 		"input": js.FuncOf(func(_ js.Value, a []js.Value) any {
-			tty.Input(bytesOf(arg(a)))
+			if pipe != nil {
+				pipe.Write(bytesOf(arg(a)))
+			} else {
+				tty.Input(bytesOf(arg(a)))
+			}
+			return nil
+		}),
+		"end": js.FuncOf(func(js.Value, []js.Value) any {
+			if pipe != nil {
+				pipe.Close()
+			}
 			return nil
 		}),
 		"resize": js.FuncOf(func(_ js.Value, a []js.Value) any {

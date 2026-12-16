@@ -22,7 +22,8 @@
 // with Tailscale; undefined in others (tailnet_none.go). herdrSsh.xray is
 // the app's Xray (xray.go), in builds with Xray; undefined in others
 // (xray_none.go). herdrSsh.proxy dials through a loopback proxy, as a
-// ProxyCommand of nc -x would (proxy.go).
+// ProxyCommand of nc -x would (proxy.go). herdrSsh.helpers names the
+// commands the in-app Linux's helper runs in the shell (shell.Helpers).
 package main
 
 import (
@@ -33,6 +34,7 @@ import (
 	"syscall/js"
 	"time"
 
+	"github.com/ImaginationZ/herdr-chromeos/go/shell"
 	"github.com/ImaginationZ/herdr-chromeos/go/sshlink"
 	"golang.org/x/crypto/ssh"
 )
@@ -45,12 +47,22 @@ func main() {
 		"tailnet": tailnetObject(),
 		"xray":    xrayObject(),
 		"proxy":   js.FuncOf(proxyDial),
+		// The commands the in-app Linux's helper runs here (shell.Helpers).
+		"helpers": helperNames(),
 		"version": "1",
 
 		// The app's WireGuard tunnels (wireguard.go), in builds with WireGuard; undefined in others.
 		"wireguard": wireguardObject(),
 	}))
 	select {} // keep the runtime alive for callbacks
+}
+
+func helperNames() any {
+	names := []any{}
+	for _, n := range shell.Helpers() {
+		names = append(names, n)
+	}
+	return names
 }
 
 // promise runs f in a goroutine and settles a JS Promise with its result.

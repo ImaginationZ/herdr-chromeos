@@ -541,6 +541,14 @@ the `home` store (now `{ data, mtime }`, bytes kept), each file stored
 whole on close; `/tmp` is a shared mount in memory. No modes: the SDK's
 mount carries none. `tests/e2e/linux-home.ts` passes.
 
+**Step 4 done** (2026-12-16, in-app-linux.md, *Step 4's findings*): `hc`,
+`nc` and the components' commands in bash are one pinned, reproducible
+helper (`linux/helper/`) that the page answers with the Go side's
+command; the Go side says when it reads input (type-ahead stays with
+bash), takes a piped stdin and its end, and keeps stderr and the terminal
+apart. Found: Wasmer's `ssh` cannot fork, so `ProxyCommand` and
+`ProxyJump` fail in the in-app Linux. `tests/e2e/linux-helpers.ts` passes.
+
 ### After M5: networks and personal mods
 
 Proposed 2026-12-05, agreed with the owner to plan; each step starts only

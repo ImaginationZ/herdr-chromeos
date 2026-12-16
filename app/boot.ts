@@ -34,7 +34,7 @@ import { InAppLinux } from "./linux/host.ts";
 import { addressOf, legacyConfig, legacyPins, SshLines } from "./machine.ts";
 import { Questions, RELAY_KEY } from "./questions.ts";
 import { addMachine, AppCore } from "./session.ts";
-import { shellExec, shellHost, shellSpawn } from "./shell-host.ts";
+import { shellExec, shellHelpers, shellHost, shellSpawn } from "./shell-host.ts";
 import { resolveTarget } from "./ssh-config.ts";
 import { coreKv, coreStorage, homeStore, KEYS, kv, savedPins, type Kv } from "./store.ts";
 import { refreshTailnet, releaseTailnet, startTailnet, viaTailnet } from "./tailnet.ts";
@@ -223,6 +223,8 @@ async function main(): Promise<void> {
       read: (path) => home.readTextFile(path),
       remove: (path) => home.shellWrite(path, null, null),
     },
+    // `hc`, `nc` and the components' commands in bash run This computer's shell's (app/linux/helpers.ts).
+    helpers: shellHelpers(() => host),
   });
   let inApp: InAppCore | undefined;
   const host = shellHost({ core: () => inApp!, lines, home, knownHosts, keys, openCarrier });

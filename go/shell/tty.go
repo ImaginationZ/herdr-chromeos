@@ -30,6 +30,10 @@ type TTY struct {
 	cols    int
 	rows    int
 	resize  []func(cols, rows int)
+	// wait, when set, is told when a reader starts waiting for input (true)
+	// and when it has some (false): a helper in the in-app Linux passes
+	// what is typed only then, so type-ahead stays with bash (OnWait).
+	wait func(waiting bool)
 }
 
 // NewTTY is a terminal of cols × rows that writes to out.
@@ -141,7 +145,7 @@ func (t *TTY) takeIntr() bool {
 func (t *TTY) Read(p []byte) (int, error) { return t.ReadContext(context.Background(), p) }
 
 // ReadContext is Read, given up when ctx ends.
-func (t *TTY) ReadContext(ctx context.Context, p []byte) (int, error) {
+func (t *TTY) ReadContext(ctx context.Context, p []byte) (n int, err error) {
 	if ctx.Done() != nil {
 		stop := context.AfterFunc(ctx, func() {
 			t.mu.Lock()
@@ -151,7 +155,13 @@ func (t *TTY) ReadContext(ctx context.Context, p []byte) (int, error) {
 		defer stop()
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
+	var waited func(bool)
+	defer func() {
+		t.mu.Unlock()
+		if waited != nil {
+			waited(false)
+		}
+	}()
 	for len(t.buf) == 0 {
 		if t.closed {
 			return 0, io.EOF
@@ -159,11 +169,27 @@ func (t *TTY) ReadContext(ctx context.Context, p []byte) (int, error) {
 		if err := ctx.Err(); err != nil {
 			return 0, err
 		}
+		if waited == nil && t.wait != nil {
+			// Said outside the lock: what it calls may type at once.
+			waited = t.wait
+			t.mu.Unlock()
+			waited(true)
+			t.mu.Lock()
+			continue
+		}
 		t.cond.Wait()
 	}
-	n := copy(p, t.buf)
+	n = copy(p, t.buf)
 	t.buf = t.buf[n:]
 	return n, nil
+}
+
+// OnWait sets f to be told when a reader waits for input and when it has
+// some; nil for none.
+func (t *TTY) OnWait(f func(waiting bool)) {
+	t.mu.Lock()
+	t.wait = f
+	t.mu.Unlock()
 }
 
 // unread puts bytes read too far back in front of what is still to read.

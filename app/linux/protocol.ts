@@ -13,6 +13,8 @@ export interface StartOptions {
   env: Record<string, string>;
   /** The mounts the page answers (app/linux/home-fs.ts): their paths and ids. */
   mounts: Array<{ path: string; id: number }>;
+  /** The helper's commands (app/linux/helpers.ts): the Go side's herdrSsh.helpers. */
+  helpers: string[];
 }
 
 export interface SpawnSpec {

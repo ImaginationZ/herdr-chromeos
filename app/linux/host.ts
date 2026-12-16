@@ -7,6 +7,8 @@
 
 import type { TcpCarrier } from "../../src/carrier/carrier.ts";
 import { memoryHomeStore, type HomeStore } from "../home.ts";
+import { HELPER_ADDRESS } from "./bridge.ts";
+import { helperCarrier, type RunHelper } from "./helpers.ts";
 import { HostFs, respond, type HostFsRequest, type VirtualFiles } from "./home-fs.ts";
 import type { FromWorker, SpawnSpec, ToWorker } from "./protocol.ts";
 
@@ -21,6 +23,8 @@ export interface InAppLinuxOptions {
   /** The app's home's store (app/store.ts), mounted at `home`; its older key's files. */
   homeStore: HomeStore;
   virtual?: VirtualFiles;
+  /** The helpers (app/linux/helpers.ts): their names, and how the Go side runs one; none without. */
+  helpers?: { names(): string[]; run: RunHelper };
   /** Where the in-app Linux's files are (scripts/build-linux.mjs puts them at /linux/). */
   base?: string;
   /** Where the worker's script is. */
@@ -164,8 +168,16 @@ export class InAppLinux {
       [2, new HostFs("/tmp", memoryHomeStore())],
     ]);
     const mounts = [{ path: this.#o.home, id: 1 }, { path: "/tmp", id: 2 }];
-    this.#send(r, { t: "start", opts: { base: this.#o.base ?? "/linux/", home: this.#o.home, user: this.#o.user, env: {}, mounts } });
+    const helpers = this.#o.helpers?.names() ?? [];
+    this.#send(r, { t: "start", opts: { base: this.#o.base ?? "/linux/", home: this.#o.home, user: this.#o.user, env: {}, mounts, helpers } });
     return r;
+  }
+
+  /** A carrier for the worker: the helpers' address is answered here, never sent out. */
+  async #open(host: string, port: number): Promise<TcpCarrier> {
+    if (`${host}:${port}` !== HELPER_ADDRESS) return this.#o.openCarrier(host, port);
+    if (!this.#o.helpers) throw new Error("connection refused");
+    return helperCarrier(this.#o.helpers.run);
   }
 
   #onMessage(r: Running, m: FromWorker, started: (ms: number) => void, failed: (e: Error) => void): void {
@@ -201,7 +213,7 @@ export class InAppLinux {
         r.runs.delete(m.id);
         break;
       case "open":
-        this.#o.openCarrier(m.host, m.port).then(
+        this.#open(m.host, m.port).then(
           (c) => {
             if (this.#running !== r) return c.close();
             r.carriers.set(m.id, c);
