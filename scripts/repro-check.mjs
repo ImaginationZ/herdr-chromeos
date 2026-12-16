@@ -31,6 +31,15 @@ if (!tag || !/^v\d+\.\d+\.\d+$/.test(tag)) {
   console.error("usage: node scripts/repro-check.mjs v<version> [file.swbn…]");
   process.exit(2);
 }
+// 0.8.3 and before were built from commits the history no longer holds: it
+// was rewritten on 2026-12-16 to take machine names out of the public
+// repository, and each wasm names the commit it was built from. Those
+// releases cannot be checked; 0.8.4 and later can.
+const [major, minor, patch] = tag.slice(1).split(".").map(Number);
+if (major === 0 && (minor < 8 || (minor === 8 && patch <= 3))) {
+  console.error(`repro-check: ${tag} was built before the history was rewritten (2026-12-16) and cannot be checked; 0.8.4 and later can`);
+  process.exit(2);
+}
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf-8" }).trim();
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
 const work = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "repro-check-"));

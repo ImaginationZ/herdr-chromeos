@@ -130,7 +130,9 @@ update manifest to `dist/`, and the base variant's manifest also as
 tagged `v<version>` (`gh release create`). Then check the release:
 `node scripts/repro-check.mjs v<version>` rebuilds each bundle's
 `herdr-ssh.wasm` from the tag with that bundle's network components and
-compares the bytes. Installed apps then update themselves and keep their
+compares the bytes (0.8.4 and later: the history was rewritten on
+2026-12-16, so older releases name commits it no longer holds). Installed
+apps then update themselves and keep their
 data, the device key among it. `--sign` refuses a version not above every
 one signed before with that key (`signed-versions` beside it), since Chrome
 takes only a higher version as an update.
