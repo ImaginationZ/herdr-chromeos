@@ -43,6 +43,21 @@ interface SdkWasmer {
 
 const post = (m: FromWorker, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
 
+// The SDK's runtime workers send each call on a mounted path to the worker that started them (the
+// SDK's host-filesystem.js): this worker. Each goes on to the page, which answers it (app/linux/home-fs.ts).
+// Caught before the SDK's own handler sees it: it does not know these messages.
+const NativeWorker = self.Worker;
+self.Worker = class extends NativeWorker {
+  constructor(url: string | URL, options?: WorkerOptions) {
+    super(url, options);
+    this.addEventListener("message", (e: MessageEvent) => {
+      if (e.data?.type !== "wasmer-filesystem-rpc") return;
+      e.stopImmediatePropagation();
+      post(e.data);
+    });
+  }
+};
+
 let sandbox: SdkSandbox | null = null;
 let wasmer: SdkWasmer | null = null;
 const programs = new Map<number, SdkProcess>();
@@ -121,10 +136,10 @@ async function start(o: StartOptions): Promise<number> {
     env: { HOME: o.home, USER: o.user, LOGNAME: o.user, ...desc.env, ...o.env },
     // "wisp" turns on the SDK's socket bridge, whose methods installBridge replaced: nothing goes to this URL.
     network: { mode: "wisp", url: "wss://in-app-linux.invalid/" },
+    hostMounts: o.mounts,
   });
-  // The SDK gives each program started here a file system of its own, but /workspace (and, in step 3
-  // of docs/in-app-linux.md, the home's mount): what a program writes elsewhere, its children see,
-  // other programs started here do not.
+  // The SDK gives each program started here a file system of its own but /workspace and the mounts
+  // (the home and /tmp): what a program writes elsewhere, its children see, other programs do not.
   return Math.round(performance.now() - t0);
 }
 

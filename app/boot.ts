@@ -28,7 +28,7 @@ import { loadGhosttyCore } from "@doriface/ghostty-wasm";
 import { SCREEN_HISTORY_BYTES, startCore, type InAppCore } from "../src/core/index.ts";
 import { exportTo, importFrom } from "./backup.ts";
 import { deviceKey, indexedDbStore, olderKey } from "./device-key.ts";
-import { AppHome, HOME, homeReader } from "./home.ts";
+import { AppHome, HOME, homeReader, OLDER_KEY, OLDER_KEY_PUB } from "./home.ts";
 import { KnownHosts } from "./known-hosts.ts";
 import { InAppLinux } from "./linux/host.ts";
 import { addressOf, legacyConfig, legacyPins, SshLines } from "./machine.ts";
@@ -213,7 +213,17 @@ async function main(): Promise<void> {
     openCarrier,
   });
   // The in-app Linux (docs/in-app-linux.md), started when a program first asks for it.
-  const linux = new InAppLinux({ openCarrier, home: HOME, user: HOME.split("/").pop()! });
+  const linux = new InAppLinux({
+    openCarrier,
+    home: HOME,
+    user: HOME.split("/").pop()!,
+    homeStore: home.store,
+    virtual: {
+      paths: () => (home.older ? [OLDER_KEY, OLDER_KEY_PUB] : []),
+      read: (path) => home.readTextFile(path),
+      remove: (path) => home.shellWrite(path, null, null),
+    },
+  });
   let inApp: InAppCore | undefined;
   const host = shellHost({ core: () => inApp!, lines, home, knownHosts, keys, openCarrier });
   // Each of This computer's terminals keeps a screen on the engine the views use (docs/in-app-core.md).

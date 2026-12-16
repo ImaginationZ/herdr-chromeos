@@ -535,6 +535,12 @@ worker, the SDK with its three patches and every package in the build
 system but `/workspace` and mounts, so the home (step 3) is a mount, and
 `/tmp` too if terminals share it; loopback stays inside the in-app Linux.
 
+**Step 3 done** (2026-12-15, in-app-linux.md, *Step 3's findings*): the
+app's home is mounted at `/home/herdr-chromeos`, answered by the page from
+the `home` store (now `{ data, mtime }`, bytes kept), each file stored
+whole on close; `/tmp` is a shared mount in memory. No modes: the SDK's
+mount carries none. `tests/e2e/linux-home.ts` passes.
+
 ### After M5: networks and personal mods
 
 Proposed 2026-12-05, agreed with the owner to plan; each step starts only

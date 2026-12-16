@@ -1,3 +1,5 @@
+import type { HostFsRequest } from "./home-fs.ts";
+
 // The messages between the page (app/linux/host.ts) and the in-app Linux's
 // worker (app/linux/worker.ts). Bytes travel as Uint8Array copies; neither
 // side holds an object of the other's realm.
@@ -9,6 +11,8 @@ export interface StartOptions {
   home: string;
   user: string;
   env: Record<string, string>;
+  /** The mounts the page answers (app/linux/home-fs.ts): their paths and ids. */
+  mounts: Array<{ path: string; id: number }>;
 }
 
 export interface SpawnSpec {
@@ -42,4 +46,6 @@ export type FromWorker =
   | { t: "open"; id: number; host: string; port: number }
   | { t: "carrier-write"; id: number; b: Uint8Array }
   | { t: "carrier-close"; id: number }
-  | { t: "closed" };
+  | { t: "closed" }
+  // From the SDK's runtime worker, passed on as it is (its reply goes into its own SharedArrayBuffer).
+  | HostFsRequest;

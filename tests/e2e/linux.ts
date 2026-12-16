@@ -69,9 +69,18 @@ try {
     const app = Reflect.get(globalThis, "herdrLinux");
     const open = Reflect.get(globalThis, "herdrOpenCarrier");
     const opened: string[] = [];
+    const files = new Map<string, unknown>();
+    const homeStore = {
+      get: async (p: string) => files.get(p) as string | undefined,
+      paths: async () => [...files.keys()],
+      swap: async () => false,
+      entry: async (p: string) => files.get(p),
+      apply: async (changes: Array<[string, unknown]>) => changes.forEach(([p, e]) => (e === undefined ? files.delete(p) : files.set(p, e))),
+    };
     const linux = new app.constructor({
       home: "/home/herdr-chromeos",
       user: "herdr-chromeos",
+      homeStore,
       openCarrier: (host: string, port: number) => (opened.push(`${host}:${port}`), open(host === "sshd.test" ? "127.0.0.1" : host, port)),
     });
     try {

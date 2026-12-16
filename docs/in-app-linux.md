@@ -110,32 +110,37 @@ The in-app Linux's home is the app's home, `/home/herdr-chromeos`, the same
 path `home()` gives mods, so a path is the same in bash, in Files and in a
 mod.
 
-- **The mount**: the SDK's host mount (spike-wasmer.md, *The home*: two
-  lines exposing `mountHost`, and a directory object in JavaScript) over
-  the app's IndexedDB store `home` (`app/store.ts`). The worker opens the
-  database itself; each closed file is committed in one transaction, so a
-  reload or a crash keeps the last whole version.
-- **One home, several writers**: the page (Settings, the app's SSH writing
-  `known_hosts`, the Go shell) and the worker write the same store. Each
-  write names its path on a `BroadcastChannel`, and `AppHome` and the
-  worker drop what they hold for that path. Both replace a file whole, so
-  the last write wins, as two programs writing one file do on a laptop.
-- **Bytes, not text**: the store keeps strings today (`HomeStore`, 1 MiB a
-  file). bash and its programs write any bytes, so the store keeps bytes,
-  with the existing strings read as UTF-8. The 1 MiB limit stays for
-  herdr-app's `readTextFile` only; files are limited by the app's storage
-  quota.
-- **Modes**: the store keeps a mode per file, so `chmod 600` holds, and a
-  file without one reads as 0644 (0600 under `~/.ssh` for private keys and
-  0700 for the folder), which OpenSSH's checks on key files accept.
-  Ownership: every file is the in-app Linux's one user's.
+- **The mount** (`app/linux/home-fs.ts`): the SDK's host mount
+  (`patches/wasmer-sdk/0004` exposes the binding's `mountHost`) over the
+  app's IndexedDB store `home` (`app/store.ts`). The runtime's worker sends
+  each file call to the in-app Linux's worker, which passes it to the
+  page, where `HostFs` answers it from the store. A file open for writing
+  is held in memory and stored whole on close or flush, in one
+  transaction, so a reload or a crash keeps the last whole version.
+- **One home, several writers**: the page answers every call from the
+  store with nothing cached, so Settings, the app's SSH writing
+  `known_hosts`, the Go shell and bash see each other's writes at once,
+  with no `BroadcastChannel`. Each replaces a file whole, so the last
+  write wins, as two programs writing one file do on a laptop.
+- **Bytes and times**: each file is stored as `{ data, mtime }`, its data
+  text where the bytes are UTF-8 (what the app's own writers write) and
+  bytes otherwise; a file stored before as a plain string reads as text
+  with no time. herdr-app's `readTextFile` keeps its 1 MiB limit; other
+  files are limited by the app's storage quota. Export and import carry
+  bytes as they are.
+- **Modes**: none. The binding carries no modes or owners, so every file
+  reads as `rwxrwxrwx` and coreutils has no `chmod` (Wasmer's limit,
+  in-app-linux-step1.md). OpenSSH accepts the device key from the home as
+  it is (step 3's test).
 - **The device key** is already an ordinary key file,
   `~/.ssh/id_ed25519`, so OpenSSH uses it with no change. The older
   WebCrypto key cannot leave WebCrypto: OpenSSH cannot use it; the app's
   SSH still offers it until it is forgotten.
-- **Outside the home**: `/tmp` is in memory and gone when the in-app Linux
-  closes; `/bin`, `/usr` and `/etc` come from the packages and are read
-  only. ChromeOS's folders at `/mnt` stay dropped (deviation 9, the owner,
+- **Outside the home**: `/tmp` is a second mount the page answers from
+  memory, so every terminal shares it; it is gone when the in-app Linux
+  closes. Anything else a program writes outside the two mounts only it
+  and its children see (step 2's findings). `/bin`, `/usr` and `/etc`
+  come from the packages. ChromeOS's folders at `/mnt` stay dropped (deviation 9, the owner,
   2026-12-07).
 - **Export and import** (deviation 16) already carry the whole home, so
   bash's files go with it.
@@ -268,9 +273,9 @@ the Chromebook before the whole is done, as with every version.
    `scripts/build-linux.mjs` (with `scripts/webc.mjs`, which reads
    Wasmer's package format), `tests/e2e/linux.ts`; *Step 2's findings*
    below.
-3. **The home**: bytes and modes in the store, the host mount in the
-   worker, the `BroadcastChannel`, and a test that a reload in the middle
-   of a write keeps the last whole file.
+3. **The home** (done 2026-12-15): `app/linux/home-fs.ts`, bytes and
+   times in the store, `/tmp` shared, `tests/e2e/linux-home.ts`; *Step 3's
+   findings* below.
 4. **Helpers**: the helper's pinned build, the Go side's input signal and
    end of input, the helper list per variant.
 5. **This computer's terminals on bash**: `spawn` to the in-app Linux, the
@@ -316,6 +321,23 @@ takes about 2.0 s (`csp-check.mjs` also passes). Found on the way:
   `git --no-pager`. In a terminal this is right.
 - **sed** joined the packages: `ssh-copy-id` and git's scripts call it, and
   coreutils (uutils) has none.
+
+### Step 3's findings
+
+`tests/e2e/linux-home.ts` passes: bash reads the device key the app wrote;
+the app reads what bash wrote; folders, `mv` into place, `rm -r` and an
+empty folder behave as on Linux; 300 KB of random bytes keep their
+checksum across a reload; a reload during a loop that rewrites a 2 MB file
+leaves a whole earlier version; `/tmp` is shared by two programs; OpenSSH
+logs in to testsshd with `~/.ssh/id_ed25519` from the mount, reading as
+`rwxrwxrwx`, and writes `~/.ssh/known_hosts` there. Found on the way:
+
+- **Modes cannot be kept**: the plan had the store keep a mode per file,
+  but the binding's calls carry none, so nothing could set or read one.
+- **No `BroadcastChannel`**: the page answers the mount, so nothing holds
+  a copy that could go stale.
+- **`ls` prints columns into a pipe** (the runtime's stdio bug); the test
+  uses `ls -1`.
 
 ## Still unknown
 

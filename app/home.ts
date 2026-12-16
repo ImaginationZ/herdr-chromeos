@@ -34,25 +34,68 @@ export interface OlderKeyFiles {
   forget(): Promise<void>;
 }
 
+/**
+ * One stored file: its bytes (text where they are UTF-8, which is what the
+ * app's own writers write) and when it last changed (ms since the epoch; 0
+ * for a file stored before 0.9, kept as text alone). The in-app Linux writes
+ * any bytes (app/linux/home-fs.ts).
+ */
+export interface HomeEntry {
+  data: string | Uint8Array;
+  mtime: number;
+}
+
 /** The stored files, by absolute path. IndexedDB in the app (app/store.ts), a map in tests. */
 export interface HomeStore {
+  /** A file's text: bytes that are not UTF-8 read with replacement characters. */
   get(path: string): Promise<string | undefined>;
   paths(): Promise<string[]>;
   /** Writes `text` (`undefined`: removes the file) if the file now holds `expected` (`undefined`: no file), in one transaction; false if it did not. */
   swap(path: string, expected: string | undefined, text: string | undefined): Promise<boolean>;
+  /** A file as stored. */
+  entry(path: string): Promise<HomeEntry | undefined>;
+  /** Writes (`undefined`: removes) several files in one transaction. */
+  apply(changes: ReadonlyArray<readonly [string, HomeEntry | undefined]>): Promise<void>;
 }
 
-export function memoryHomeStore(initial: Record<string, string> = {}): HomeStore & { files: Map<string, string> } {
-  const files = new Map(Object.entries(initial));
+/** A stored value as an entry: a plain string is a file from before 0.9. */
+export function asEntry(v: unknown): HomeEntry | undefined {
+  if (typeof v === "string") return { data: v, mtime: 0 };
+  if (v && typeof v === "object" && "data" in v) {
+    const e = v as HomeEntry;
+    if (typeof e.data === "string" || e.data instanceof Uint8Array) return { data: e.data, mtime: Number(e.mtime) || 0 };
+  }
+  return undefined;
+}
+
+export const entryText = (e: HomeEntry | undefined): string | undefined =>
+  e === undefined ? undefined : typeof e.data === "string" ? e.data : new TextDecoder().decode(e.data);
+
+/** Bytes as an entry's data: text where they are UTF-8. */
+export function entryData(bytes: Uint8Array): string | Uint8Array {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return bytes.slice();
+  }
+}
+
+/** A store in memory (tests, and the in-app Linux's /tmp): text the app writes stays a plain string, as the tests read it. */
+export function memoryHomeStore(initial: Record<string, string> = {}): HomeStore & { files: Map<string, string | HomeEntry> } {
+  const files = new Map<string, string | HomeEntry>(Object.entries(initial));
   return {
     files,
-    get: async (path) => files.get(path),
+    get: async (path) => entryText(asEntry(files.get(path))),
     paths: async () => [...files.keys()],
     swap: async (path, expected, text) => {
-      if (files.get(path) !== expected) return false;
+      if (entryText(asEntry(files.get(path))) !== expected) return false;
       if (text === undefined) files.delete(path);
       else files.set(path, text);
       return true;
+    },
+    entry: async (path) => asEntry(files.get(path)),
+    apply: async (changes) => {
+      for (const [path, e] of changes) e === undefined ? files.delete(path) : files.set(path, e);
     },
   };
 }

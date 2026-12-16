@@ -1,7 +1,8 @@
 // The app's own storage in IndexedDB (database `herdr-chromeos`): the device
 // key (app/device-key.ts, store `keys`); from version 2, the in-app core's
 // identity, machines and documents (store `core`); from version 3, the files
-// of the app's home (app/home.ts, store `home`, by absolute path). An update
+// of the app's home (app/home.ts, store `home`, by absolute path; each file a
+// string before 0.9, then `{ data, mtime }`, its data text or bytes). An update
 // only adds stores: a version 1 database, as 0.3.0 left it, gains `core` and
 // `home` and keeps its key; a version 2 one gains `home` and keeps the rest.
 // The pins version 2 kept in `core` (`known-hosts`) are left there, moved
@@ -11,7 +12,7 @@
 // left it, keeps every store and key, and needs no upgrade.
 
 import type { CoreStorage, Saved } from "../src/core/index.ts";
-import type { HomeStore } from "./home.ts";
+import { asEntry, entryText, type HomeStore } from "./home.ts";
 import type { Pin } from "./machine.ts";
 
 const DB = "herdr-chromeos";
@@ -116,10 +117,11 @@ export function homeStore(factory: IDBFactory = indexedDB): HomeStore {
     }
   };
   return {
-    get: (path) =>
-      run("readonly", async (s) => {
-        const v: unknown = await request(s.get(path));
-        return typeof v === "string" ? v : undefined;
+    get: (path) => run("readonly", async (s) => entryText(asEntry(await request(s.get(path))))),
+    entry: (path) => run("readonly", async (s) => asEntry(await request(s.get(path)))),
+    apply: (changes) =>
+      run("readwrite", async (s) => {
+        for (const [path, e] of changes) e === undefined ? s.delete(path) : s.put(e, path);
       }),
     paths: () => run("readonly", async (s) => (await request(s.getAllKeys())).map(String)),
     swap: (path, expected, text) =>
@@ -131,10 +133,10 @@ export function homeStore(factory: IDBFactory = indexedDB): HomeStore {
             const r = s.get(path);
             r.onerror = () => reject(r.error);
             r.onsuccess = () => {
-              const now = typeof r.result === "string" ? r.result : undefined;
+              const now = entryText(asEntry(r.result));
               if (now !== expected) return resolve(false);
               if (text === undefined) s.delete(path);
-              else s.put(text, path);
+              else s.put({ data: text, mtime: Date.now() }, path);
               resolve(true);
             };
           }),

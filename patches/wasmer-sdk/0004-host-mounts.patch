@@ -1,0 +1,18 @@
+The in-app Linux's home and /tmp are mounts the page answers
+(app/linux/home-fs.ts): the binding has mountHost(path, mountId, readOnly),
+which the TypeScript API does not expose (docs/spike-wasmer.md, *The home*).
+sandboxes.create takes hostMounts: [{ path, id, readOnly }].
+
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -242,6 +242,10 @@
+         for (const [key, value] of Object.entries(options.env ?? {})) {
+             builder.env(key, value);
+         }
++        // herdr-chromeos: the binding's host mounts, which the TypeScript API does not expose yet.
++        for (const mount of options.hostMounts ?? []) {
++            builder.mountHost(mount.path, mount.id, mount.readOnly === true);
++        }
+         const network = options.network ?? { mode: "disabled" };
+         let networkBridge;
+         if (network.mode === "wisp") {

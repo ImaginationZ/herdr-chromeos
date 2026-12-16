@@ -19,7 +19,7 @@
 // the home, so they come along; which tunnels were up does not (`wg-quick
 // up` again after an import).
 
-import { HOME, type AppHome } from "./home.ts";
+import { entryData, HOME, type AppHome } from "./home.ts";
 import type { Kv } from "./store.ts";
 
 export const BACKUP_PREFIX = "herdr-backup-";
@@ -52,12 +52,12 @@ async function freeFolder(dir: FileSystemDirectoryHandle, name: string): Promise
   }
 }
 
-async function writeFile(dir: FileSystemDirectoryHandle, path: string, text: string): Promise<void> {
+async function writeFile(dir: FileSystemDirectoryHandle, path: string, text: string | Uint8Array): Promise<void> {
   const parts = path.split("/").filter(Boolean);
   for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p, { create: true });
   const file = await dir.getFileHandle(parts.at(-1)!, { create: true });
   const w = await file.createWritable();
-  await w.write(text);
+  await w.write(text as FileSystemWriteChunkType);
   await w.close();
 }
 
@@ -73,9 +73,10 @@ export async function exportTo(dir: FileSystemDirectoryHandle, home: AppHome, co
       for (const p of rel.split("/").filter(Boolean)) d = await d.getDirectoryHandle(p, { create: true });
       continue;
     }
-    const text = await home.store.get(path);
-    if (text === undefined) continue;
-    await writeFile(folder, `home/${rel}`, text);
+    // Bytes as they are: the in-app Linux writes files that are not text.
+    const entry = await home.store.entry(path);
+    if (entry === undefined) continue;
+    await writeFile(folder, `home/${rel}`, entry.data);
     files++;
   }
   await writeFile(folder, "core/machines.json", `${JSON.stringify((await core.get("machines")) ?? [], null, 2)}\n`);
@@ -85,13 +86,13 @@ export async function exportTo(dir: FileSystemDirectoryHandle, home: AppHome, co
 }
 
 /** Every file under `dir`, by its path relative to it; an empty folder as its path ending in `/`. */
-async function readTree(dir: FileSystemDirectoryHandle, prefix = ""): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+async function readTree(dir: FileSystemDirectoryHandle, prefix = ""): Promise<Map<string, string | Uint8Array>> {
+  const out = new Map<string, string | Uint8Array>();
   let empty = true;
   for await (const [name, handle] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
     empty = false;
     if (handle.kind === "directory") for (const [p, t] of await readTree(handle as FileSystemDirectoryHandle, `${prefix}${name}/`)) out.set(p, t);
-    else out.set(`${prefix}${name}`, await (await (handle as FileSystemFileHandle).getFile()).text());
+    else out.set(`${prefix}${name}`, entryData(new Uint8Array(await (await (handle as FileSystemFileHandle).getFile()).arrayBuffer())));
   }
   if (empty && prefix) out.set(prefix, "");
   return out;
@@ -132,10 +133,14 @@ export async function importFrom(dir: FileSystemDirectoryHandle, home: AppHome, 
   for (const path of await home.store.paths()) {
     if (!wanted.has(path)) await home.store.swap(path, await home.store.get(path), undefined);
   }
-  for (const [path, text] of wanted) {
+  for (const [path, data] of wanted) {
+    if (typeof data !== "string") {
+      await home.store.apply([[path, { data, mtime: Date.now() }]]);
+      continue;
+    }
     for (;;) {
       const now = await home.store.get(path);
-      if (now === text || (await home.store.swap(path, now, text))) break;
+      if (now === data || (await home.store.swap(path, now, data))) break;
     }
   }
   await core.put("machines", machines);

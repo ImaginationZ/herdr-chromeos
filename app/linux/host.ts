@@ -6,6 +6,8 @@
 // A program asked for while it closes starts a new one.
 
 import type { TcpCarrier } from "../../src/carrier/carrier.ts";
+import { memoryHomeStore, type HomeStore } from "../home.ts";
+import { HostFs, respond, type HostFsRequest, type VirtualFiles } from "./home-fs.ts";
 import type { FromWorker, SpawnSpec, ToWorker } from "./protocol.ts";
 
 /** How long the in-app Linux stays after its last program ended (the owner, 2026-12-15). */
@@ -16,6 +18,9 @@ export interface InAppLinuxOptions {
   openCarrier(host: string, port: number): Promise<TcpCarrier>;
   home: string;
   user: string;
+  /** The app's home's store (app/store.ts), mounted at `home`; its older key's files. */
+  homeStore: HomeStore;
+  virtual?: VirtualFiles;
   /** Where the in-app Linux's files are (scripts/build-linux.mjs puts them at /linux/). */
   base?: string;
   /** Where the worker's script is. */
@@ -50,9 +55,20 @@ export class InAppLinux {
   #running: Running | null = null;
   #next = 1;
   #closeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The mounts by id: the home, and a /tmp in memory that lasts while the in-app Linux runs. */
+  #mounts = new Map<number, HostFs>();
 
   constructor(o: InAppLinuxOptions) {
     this.#o = o;
+  }
+
+  #serve(m: HostFsRequest): void {
+    const fs = this.#mounts.get(m.mount);
+    if (!fs) return respond(m, { error: { code: "ENOENT", message: `no mount ${m.mount}` } });
+    fs.call(m.method, m.args).then(
+      (value) => respond(m, { value }),
+      (e: Error & { code?: string }) => respond(m, { error: { code: e.code ?? "EIO", message: String(e.message ?? e) } }),
+    );
   }
 
   /** Whether the worker runs now. */
@@ -115,6 +131,8 @@ export class InAppLinux {
     if (!r) return;
     this.#running = null;
     r.worker.terminate();
+    for (const fs of this.#mounts.values()) fs.reset();
+    this.#mounts.clear();
     for (const c of r.carriers.values()) c.close();
     for (const p of r.programs.values()) if (p.live) p.exit(129);
     for (const done of r.runs.values()) done({ stdout: "", stderr: "the in-app Linux closed", code: -1 });
@@ -141,11 +159,17 @@ export class InAppLinux {
     ready.then((ms) => (r.startMs = ms), () => this.#running === r && this.close());
     worker.onerror = (e) => failed(new Error(`the in-app Linux's worker failed: ${e.message}`));
     worker.onmessage = (e: MessageEvent<FromWorker>) => this.#onMessage(r, e.data, started, failed);
-    this.#send(r, { t: "start", opts: { base: this.#o.base ?? "/linux/", home: this.#o.home, user: this.#o.user, env: {} } });
+    this.#mounts = new Map([
+      [1, new HostFs(this.#o.home, this.#o.homeStore, this.#o.virtual)],
+      [2, new HostFs("/tmp", memoryHomeStore())],
+    ]);
+    const mounts = [{ path: this.#o.home, id: 1 }, { path: "/tmp", id: 2 }];
+    this.#send(r, { t: "start", opts: { base: this.#o.base ?? "/linux/", home: this.#o.home, user: this.#o.user, env: {}, mounts } });
     return r;
   }
 
   #onMessage(r: Running, m: FromWorker, started: (ms: number) => void, failed: (e: Error) => void): void {
+    if ("type" in m) return this.#serve(m);
     switch (m.t) {
       case "started":
         started(m.ms);
