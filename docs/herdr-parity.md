@@ -305,13 +305,13 @@ app's side is `app/network.ts`, given to the herdr module as `network`
 
 ## Deviations
 
-Agreed with the owner on 2026-12-04; 16 and 17 on 2026-12-07.
+Agreed with the owner on 2026-12-04; 16 and 17 on 2026-12-07; 18 on 2026-12-16.
 "As the Herdr app" means no deviation: the app does what herdr-app does,
 through the in-app core.
 
 | # | Where | The Herdr app | In the app |
 | --- | --- | --- | --- |
-| 1 | New space with no machine named: `+`, menus, palette, picker, welcome | A person's new space goes on the shown space's machine; with no space shown, on this computer (`new_space_machine`, `src/window.rs:5883`; the owner saw the first on `desktop`) | As the Herdr app |
+| 1 | New space with no machine named: `+`, menus, palette, picker, welcome | A person's new space goes on the shown space's machine; with no space shown, on this computer (`new_space_machine`, `src/window.rs:5883`; the owner saw the first on a Linux desktop) | As the Herdr app |
 | 2 | This computer: sidebar group, machine menu, footer, Settings, welcome; `exec` without `on` | A "This computer" group with New space there, a row in the machine menu, the footer's label; its spaces run agents and terminals; `exec` runs any program there | As the Herdr app, but its spaces open terminals only, in the app's own shell; no agents run there. A mod's `exec` there runs in that shell, with its programs only; another program fails to start |
 | 3 | A machine that needs a login (`needs_login`): sidebar, toast, Settings, welcome | Tells the person to run `hc machine login <m>` in a terminal | As the Herdr app: `hc machine login <m>` in This computer's terminal takes a password or a code, and the machine's terminals share that login for 10 minutes after the last one closes (as `ControlPersist=600`). Where the machine refuses the device key and asks for nothing else, the terminal prints the device key's `authorized_keys` line to add there |
 | 4 | Add machine's host list | Hosts from `~/.ssh/config` and its Includes | As the Herdr app, over the app's own home: Add machine lists the hosts of its `~/.ssh/config`, which the app's SSH reads as ssh would. Add machine writes a `Host` for a typed target; Settings edits the file (DESIGN.md, *Credentials*) |
@@ -328,6 +328,7 @@ through the in-app core.
 | 15 | Terminals of panes not shown (another tab or space) | Every tab's terminals stay attached while the window is open (`src/window.rs:1761`) | A terminal attaches when its pane is first drawn; one whose pane has not been drawn for 2 minutes lets go of its stream, and attaches again when its pane is drawn, the core repainting its screen and history. Its status and agent state come from the core's listing and events, so the sidebar and tab marks stay right; `terminalRows()` answers null meanwhile, as without a view. Agreed with the owner, 2026-12-05: a terminal printing in another space cost the main thread about 8% with nothing of it on screen, 3.5% once detached (docs/power.md) |
 | 16 | Backup (Settings > Machines) | None: a laptop's files are the person's to copy | Export writes the app's home (the device key among it), the machines and the layouts as plain files into a folder picked in ChromeOS's picker; Import brings such a folder back into another install or variant, replacing what is there, and reloads the window (`app/backup.ts`; the owner, 2026-12-07). Not encrypted: who has the folder has the key |
 | 17 | Settings > Network (agreed, 2026-12-07) | None: on a laptop Tailscale, WireGuard and Xray have their own apps and commands | In a build with network components, a Network page after Machines, a group for each one: Tailscale (state, name, addresses, peers; Up with an optional auth key and login server and the login link; Down; Log out after a confirm), WireGuard (each `~/.config/wireguard/NAME.conf` with a toggle and its status; Import a .conf; New key pair, only the public key shown), Xray (running, its file, its inbounds with ChromeOS's proxy setting for each; Start and Stop; its last log lines; Import config.json). It drives the same device, tunnels and Xray as This computer's shell and reads them every 1.5 s while it shows; no private value shows. A build with none has no page (`app/network.ts`; *Settings > Network*) |
+| 18 | A finger on a terminal | None: a desktop app, no touch screen | One finger pans the normal screen's history (`touch-action: pan-y`) and turns the wheel on the alternate screen, a notch per row, which a program tracking the mouse hears (Doriterm's `touch-wheel.ts`, imported unchanged). Wide characters in output are laid out in idle time before they are drawn (Doriterm's `glyph-warmup.ts`), so a first scroll through CJK history does not stall. Agreed with the owner, 2026-12-16 (`tests/e2e/terminal.ts`) |
 
 `watchFolder` runs in the Herdr app only for spaces on this computer. In the
 app it never resolves, and Files polls, as remote spaces poll on a laptop.
@@ -374,7 +375,11 @@ the herdr module's model: the shown layout with its option sets, mod blocks,
 the active tab's panes in the layout's pane frame, the overlays, and the
 keyboard (`keys.json`). Each pane's terminal is Doriterm's (its ghostty
 engine and `@wterm/dom` renderer, imported unchanged), attached through the
-in-app core. Terminal size is negotiated as herdr-app does it: with a core
+in-app core. As in herdr-app's `src/terminal.rs`, it has the find bar
+(`terminal.search`), Ctrl+click on links (http, https and mailto; a file
+path opens nothing, as a remote one in herdr-app), the pane scrollbar
+(`pane_scrollbars`), `terminal_scroll_speed` and `copy_on_select`
+(`src/workspace/terminal-*.ts`, `tests/e2e/terminal.ts`). Terminal size is negotiated as herdr-app does it: with a core
 that offers hc's `size_control`, the view that was last typed into or
 focused sets the terminal's size and the others show that grid; the first
 focus claims nothing, nor does a reattach (`tests/workspace/size-control.test.ts`).
@@ -400,7 +405,7 @@ herdr-app yet:
 | Settings > Look: terminal font weight, bold weight, cell width | The terminal draws with them | Written to `settings.json`; the terminal does not apply them yet | `@wterm/dom` takes a font family, size and line height only |
 | Settings > Machines > Update | Copies this computer's hc | Runs `hc update` there, or hc's installer (deviation 6); shown, as in herdr-app, only for a machine whose hc is older than the in-app core's 0.1.23 | Not tried on a real machine with an older hc yet |
 | What's new media | Pictures from release notes | None: the notes are text only | `CHANGELOG.md` has no pictures (deviation 10) |
-| `terminal.search`, `terminal.adjust_selection`, `terminal.select` of cells | Its own find bar and selection | Reply with an error; `terminal.select` takes `mode: "word"` and `"line"` | `@wterm/dom` has no linear cell selection or find bar to drive from outside |
+| `terminal.adjust_selection`, `terminal.select` of cells | Its own selection | Reply with an error; `terminal.select` takes `mode: "word"` and `"line"` | `@wterm/dom` has no linear cell selection to drive from outside |
 | `terminal.paste_image` | Pastes an image | Pastes text, as `terminal.paste` | No image upload to a machine yet |
 | `pane.go` into a mod block | Also goes to a focusable mod block, and out of a zoomed pane | Goes between the shown tab's panes | No mod in `main.json` is focusable |
 | Pane header in the program's color (`program_background`) | The header and rim take the program's background | The header keeps the theme's background | The terminal's background is not read back from the renderer yet |

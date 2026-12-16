@@ -34,12 +34,28 @@
 // - unlike herdr-app, which keeps every tab's terminals attached, a view
 //   whose pane has not been drawn for IDLE_DETACH_MS lets go of its stream
 //   and attaches again, as a reattach, when its pane is drawn
-//   (docs/herdr-parity.md, deviation 15).
+//   (docs/herdr-parity.md, deviation 15);
+// - a finger pans the scrollback on the normal screen (`touch-action:
+//   pan-y`, as Doriterm's styles.css sets it) and turns the wheel on the
+//   alternate screen, a notch per row (Doriterm's touch-wheel.ts), which the
+//   renderer reports to a program that tracks the mouse; herdr-app, a
+//   desktop app, has no touch screen to answer;
+// - its scrollbar and wheel speed (terminal-scroll.ts), Ctrl+click on links
+//   (terminal-links.ts) and the find bar (terminal-find.ts) are drawn in a
+//   layer over it (`overlay`); with `copy_on_select`, a mouse selection is
+//   copied as the button comes up (terminal.rs `select`); wide characters in
+//   output are laid out in idle time before they are drawn (Doriterm's
+//   glyph-warmup.ts), so a first scroll through CJK history does not stall.
 
 import { loadGhosttyCore } from "@doriface/ghostty-wasm";
 import { WTerm } from "@wterm/dom";
 import { KittyPngTranscoder } from "../../upstream/doriterm/apps/web/src/terminal/kitty-png.ts";
 import { OutputPacer } from "../../upstream/doriterm/apps/web/src/terminal/output-pacer.ts";
+import { attachTouchWheel } from "../../upstream/doriterm/apps/web/src/terminal/touch-wheel.ts";
+import { GlyphWarmup } from "../../upstream/doriterm/apps/web/src/terminal/glyph-warmup.ts";
+import { attachLinks } from "./terminal-links.ts";
+import { TerminalFind, type FindColors } from "./terminal-find.ts";
+import { attachScroll } from "./terminal-scroll.ts";
 import type { TerminalStream } from "../../upstream/doriterm/packages/client/src/terminal-stream.ts";
 import type { StreamClose } from "../../upstream/doriterm/packages/client/src/stream-close.ts";
 import { onSizeControl, type SizeControl } from "./size-control.ts";
@@ -76,6 +92,14 @@ export interface TerminalLook {
    * cells are measured in the page's own pixels.
    */
   zoom?: number;
+  /** copy_on_select. */
+  copyOnSelect?: boolean;
+  /** pane_scrollbars. */
+  scrollbars?: boolean;
+  /** terminal_scroll_speed. */
+  scrollSpeed?: number;
+  /** The theme's panel colors, for the scrollbar (`muted`), link underlines and the find bar. */
+  ui?: FindColors;
 }
 
 /** A CSS font family: quoted, unless it is a generic one ("monospace"). */
@@ -128,6 +152,8 @@ export class TerminalPane {
    * while lost); hidden otherwise.
    */
   readonly notice: HTMLElement;
+  /** A layer over the terminal, its own size: the scrollbar, link underlines, the find bar and its marks. */
+  readonly overlay: HTMLElement;
   readonly address: string;
   wt: WTerm | null = null;
   stream: TerminalStream | null = null;
@@ -147,6 +173,11 @@ export class TerminalPane {
   #applying = false;
   #realResize: ((cols: number, rows: number) => void) | null = null;
   #fitObserver: ResizeObserver | null = null;
+  #untouch: (() => void) | null = null;
+  #unlink: (() => void) | null = null;
+  #scroll: { changed(): void; dispose(): void } | null = null;
+  #find: TerminalFind | null = null;
+  #warmup: GlyphWarmup | null = null;
   /** Attached once before: a reattach is `resumed` and claims nothing. */
   #resumed = false;
   /** Why the core ended the stream (`exited`, `finished` …): such a terminal is not reattached. */
@@ -173,21 +204,38 @@ export class TerminalPane {
     this.element = document.createElement("div");
     this.element.className = "wterm herdr-terminal";
     this.element.dataset.terminal = o.address;
-    Object.assign(this.element.style, { position: "absolute", inset: "0", borderRadius: "0", boxShadow: "none", boxSizing: "border-box" });
+    Object.assign(this.element.style, { position: "absolute", inset: "0", borderRadius: "0", boxShadow: "none", boxSizing: "border-box", touchAction: "pan-y" });
     this.notice = document.createElement("div");
     this.notice.className = "herdr-terminal-notice";
     Object.assign(this.notice.style, {
       position: "absolute", bottom: "8px", right: "12px", padding: "4px 8px", borderRadius: "6px",
       fontSize: "12px", lineHeight: "16px", pointerEvents: "none", display: "none",
     });
+    this.overlay = document.createElement("div");
+    this.overlay.className = "herdr-terminal-overlay";
+    Object.assign(this.overlay.style, { position: "absolute", inset: "0", pointerEvents: "none", overflow: "hidden" });
     this.setLook(o.look);
-    this.#kitty = new KittyPngTranscoder((bytes) => this.wt?.write(bytes));
-    this.#pacer = new OutputPacer((bytes) => this.#kitty.push(bytes));
+    this.#kitty = new KittyPngTranscoder((bytes) => {
+      this.wt?.write(bytes);
+      this.#scroll?.changed();
+      this.#find?.changed();
+    });
+    this.#pacer = new OutputPacer((bytes) => {
+      this.#warmup?.note(bytes);
+      this.#kitty.push(bytes);
+    });
     this.element.addEventListener("mousedown", (e) => {
       o.onPress?.();
       if (e.button === 2) this.#rightClick(e);
     }, true);
     this.element.addEventListener("contextmenu", (e) => e.preventDefault());
+    // copy_on_select: a mouse selection goes to the clipboard as the button comes up (terminal.rs `select`).
+    this.element.addEventListener("mouseup", (e) => {
+      if (e.button !== 0 || this.#o.look.copyOnSelect === false) return;
+      const text = this.selectionText();
+      if (text !== null) void navigator.clipboard?.writeText(text).catch(() => {});
+    });
+    this.element.addEventListener("scroll", () => this.#find?.changed(true), { passive: true });
     this.element.addEventListener("focusin", () => this.#focus(true));
     this.element.addEventListener("focusout", (e) => {
       if (!this.element.contains(e.relatedTarget as Node | null)) this.#focus(false);
@@ -231,6 +279,15 @@ export class TerminalPane {
     this.#fitObserver.observe(this.element);
     await wt.init();
     if (this.closed) return;
+    this.#untouch = attachTouchWheel(wt);
+    const look = () => this.#o.look;
+    this.#scroll = attachScroll(wt, this.overlay, () => ({ scrollbars: look().scrollbars !== false, speed: look().scrollSpeed ?? 1, color: look().ui?.muted ?? look().foreground }));
+    this.#unlink = attachLinks(wt, this.overlay, () => look().ui?.foreground ?? look().foreground);
+    this.#find = new TerminalFind(wt, this.overlay, this.address, () => look().ui ?? {
+      foreground: look().foreground, muted: look().foreground, popover: look().background, border: look().selection,
+      input: look().background, hover: look().selection, accent: look().selection,
+    }, () => this.focus());
+    this.#warmup = new GlyphWarmup(this.element, () => null);
     this.#o.onReady?.();
     // The first fit, if the box has a size; else the deadline attaches at the default grid.
     if (this.element.clientWidth > 0) this.#attach();
@@ -452,6 +509,8 @@ export class TerminalPane {
     l.palette.forEach((c, i) => s.setProperty(`--term-color-${i}`, c));
     const z = l.zoom ?? 1;
     s.zoom = z === 1 ? "" : String(1 / z);
+    this.overlay.style.zoom = s.zoom;
+    this.#scroll?.changed();
     s.setProperty("--term-font-family", `${fontFamily(l.fontFamily)}, "JetBrains Mono", monospace`);
     s.setProperty("--term-font-size", `${l.fontSize * z}px`);
     s.setProperty("--term-line-height", String(FONT_LINE * l.lineHeight));
@@ -463,6 +522,18 @@ export class TerminalPane {
 
   focus(): void {
     this.wt?.focus();
+  }
+
+  /** terminal.search: opens the find bar, or selects its query again. */
+  search(): boolean {
+    if (!this.#find) return false;
+    this.#find.open();
+    return true;
+  }
+
+  /** The find bar holds the keyboard: the terminal is still the one actions go to. */
+  findFocused(): boolean {
+    return this.#find?.isOpen === true && this.#find.bar.contains(document.activeElement);
   }
 
   hasFocus(): boolean {
@@ -600,6 +671,11 @@ export class TerminalPane {
     if (this.closed) return;
     this.closed = true;
     this.#fitObserver?.disconnect();
+    this.#untouch?.();
+    this.#unlink?.();
+    this.#scroll?.dispose();
+    this.#find?.dispose();
+    this.#warmup?.stop();
     if (this.#idleTimer) clearTimeout(this.#idleTimer);
     this.#held = [];
     this.#pacer.drop();
@@ -613,6 +689,7 @@ export class TerminalPane {
       queueMicrotask(() => core?.dispose?.());
     }
     this.element.remove();
+    this.overlay.remove();
     this.notice.remove();
   }
 }

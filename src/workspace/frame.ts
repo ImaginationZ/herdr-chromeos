@@ -223,6 +223,13 @@ export class Workspace {
       lineHeight: s.terminal_line_height ?? 1,
       padding: Array.isArray(s.terminal_padding) ? s.terminal_padding : [10, 6],
       zoom: this.zoom,
+      copyOnSelect: s.copy_on_select !== false,
+      scrollbars: s.pane_scrollbars !== false,
+      scrollSpeed: typeof s.terminal_scroll_speed === "number" ? Math.min(Math.max(s.terminal_scroll_speed, 0.1), 5) : 1,
+      ui: {
+        foreground: t.foreground ?? "#eeeeef", muted: t.muted ?? "#888888", popover: t.popover ?? "#222222", border: t.border ?? "#444444",
+        input: t.input ?? "#ffffff24", hover: t.hover ?? "#ffffff0e", accent: t.accent ?? "#4d8fe0",
+      },
     };
   }
 
@@ -462,7 +469,7 @@ export class Workspace {
       const address = overlay ? content.terminal : (this.address(n.id) ?? content.terminal);
       const key = overlay ? `ov${prefix}${address}` : address;
       const t = this.terminal(key, address, overlay ? null : n.id);
-      setChildren(holder, [t.element, t.notice]);
+      setChildren(holder, [t.element, t.overlay, t.notice]);
       return holder;
     }
     if (typeof content.mod === "string") return this.slot(prefix.startsWith("o:") ? n.id : n.id, content.mod, content.props ?? null);
@@ -869,8 +876,12 @@ export class Workspace {
         const key = named[k.key] ?? (/^f\d+$/.test(k.key) ? k.key.toUpperCase() : k.shift && k.key.length === 1 ? k.key.toUpperCase() : k.key);
         return t.sendKey({ key, ctrlKey: k.control, altKey: k.alt, shiftKey: k.shift, metaKey: k.platform }) ? null : fail(`terminal.send_key: ${a.keys} has no encoding`);
       }
-      case "terminal.search":
-        return fail("terminal.search is not available in Herdr for ChromeOS yet");
+      case "terminal.search": {
+        const t = view();
+        if (typeof t === "string") return fail(t.replace("no focused terminal", "no focused terminal to search"));
+        t.search();
+        return null;
+      }
     }
     return fail(`${name}: not drawn here`);
   }

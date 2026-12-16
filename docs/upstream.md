@@ -21,7 +21,9 @@ To move the pin: check out the new tag in the submodule, run `bun test`,
 `node scripts/build-iwa.mjs --test` and `bun tests/e2e/iwa.ts`, and read the
 diff of `packages/client/src/connection.ts`, `terminal-stream.ts` (the frame
 kinds it knows: `src/workspace/size-control.ts` wraps its `frame`),
-`apps/web/src/terminal/output-pacer.ts` and `kitty-png.ts`.
+`apps/web/src/terminal/output-pacer.ts`, `kitty-png.ts`, `touch-wheel.ts`,
+`long-press.ts` (its `longPressed`), `glyph-warmup.ts`, `scrollbar.ts`,
+`links.ts` and `find.ts`, then run `bun tests/e2e/terminal.ts`.
 
 ## Edits to Doriterm files
 
