@@ -1,6 +1,6 @@
 # Doriterm audit for an hc ChromeOS IWA client (SSH ByteLink)
 
-Clone: `<scratch>`, branch `dev`.
+A clone of Doriterm, branch `dev`.
 HEAD = `9568c7be1af4d1bc10c3c47d2da2d31190a8a2f3` (2026-12-01 15:34 +0900).
 The plan's `8433f4eb8cb2...` (2026-12-01 15:04 +0900) is 3 commits behind, about 30 minutes older. None of the 3 commits touches the parts below:
 `98a43612` (ghostty-wasm test teardown), `7551fa3b` (Files tree follows other clients), `9568c7be` (history-scroll layout perf).

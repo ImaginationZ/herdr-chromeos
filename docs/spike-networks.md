@@ -15,7 +15,7 @@ would run a `ProxyCommand`. It answers four questions:
 4. For each: how it plugs into the app, its power and memory costs, what the
    owner provides, and a first implementation step.
 
-Run on 2026-12-05 in the dev machine. Each transport ran end to end against
+Run on 2026-12-05 on the dev machine. Each transport ran end to end against
 servers on loopback, in-process and from the transport's own module: no
 real tailnet, no VPN server, no sign-in, no real keys. The experiments are
 in `spike/networks/`, each a Go module of its own; `go/go.mod` is

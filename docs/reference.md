@@ -1,8 +1,7 @@
 # The Herdr app as a reference
 
 To compare the app with the Herdr app by sight, the Herdr desktop app runs in
-a rootless Podman container in the dev machine (notes `AGENTS.md` rule 11, software
-on trial; notes `hosts/server/STATE.md`, *Podman*). The source in
+a rootless Podman container on the dev machine. The source in
 `upstream/herdr-app` stays the specification; the container shows what that
 source draws.
 
@@ -32,7 +31,7 @@ What differs from the app's own setting:
   source wins.
 - Its machine is this computer, with its own hc and no other machine, so it
   shows This computer where the app shows none (deviation 2).
-- Nested in the dev machine's Incus container, it runs with `--pid=host`.
+- Nested in an unprivileged Incus container, it runs with `--pid=host`.
 
 When the comparisons are done, the image is removed
 (`podman rmi localhost/herdr-chromeos-reference:0.1.20-git`); the next

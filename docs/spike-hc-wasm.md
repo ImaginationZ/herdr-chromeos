@@ -9,7 +9,7 @@ app's SSH), and iroh, Home and self-update turned off. The cost to measure:
 how big the patch over upstream is, and how badly it conflicts when replayed
 over upstream's history (v0.1.20, v0.1.23, then `master`).
 
-Run on 2026-12-05 in the dev machine, time-boxed. The deliverable is this report
+Run on 2026-12-05 on the dev machine, time-boxed. The deliverable is this report
 and the scripts and patches in `spike/hc-wasm/`.
 
 ## Answer

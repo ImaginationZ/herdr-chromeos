@@ -1,7 +1,7 @@
 # Sleep, standby and battery
 
 How the app behaves when the Chromebook sleeps or the window sits unused,
-and what that costs. Read 2026-11-30 in the dev machine unless a line says it was
+and what that costs. Read 2026-11-30 on the dev machine unless a line says it was
 read on the HP Chromebook.
 
 ## Does the app keep the Chromebook awake?
@@ -32,7 +32,7 @@ through the relay):
 | Hidden, the same output, not released | 9.8% | 9.4 KB/s | 4.2 KB/s | 83/s |
 | Hidden, after the connection is let go | 1.2% | 0 | 0 | 0 |
 
-On the in-app core (2026-12-04, the dev machine, one machine; PLAN.md, M5, 2):
+On the in-app core (2026-12-04, on the dev machine, one target machine; PLAN.md, M5, 2):
 
 | State | Main thread | Down | Up | Up messages |
 | :--- | :--- | :--- | :--- | :--- |
@@ -41,7 +41,7 @@ On the in-app core (2026-12-04, the dev machine, one machine; PLAN.md, M5, 2):
 | Hidden, the same output, not released | 11% | 9.7 KB/s | 4.3 KB/s | 84/s |
 | Hidden, after the connections are let go | 1.6-2% | 0 | 0 | 0 |
 
-With the ported window (2026-12-05, the dev machine, one machine; two spaces'
+With the ported window (2026-12-05, on the dev machine, one target machine; two spaces'
 shells, one at its prompt and one printing 100 lines/s):
 
 | State | Main thread | Down | Up | Up messages |
@@ -61,7 +61,7 @@ when it is drawn. The last row is from a 5 s run with
 **Idle detach** (deviation 15, docs/herdr-parity.md): a terminal whose
 pane has not been drawn for 2 minutes lets go of its stream
 (`IDLE_DETACH_MS`, `src/workspace/terminal.ts`), and attaches again when
-its pane is drawn. Measured 2026-12-05 in the dev machine, the same two spaces,
+its pane is drawn. Measured 2026-12-05 on the dev machine, the same two spaces,
 30 s per state; before is the build without it (`e4b6814`), after is
 with `--query '&idleDetachMs=2000'`, so the streaming terminal is
 detached 2 s after its space stops being shown:
@@ -141,7 +141,7 @@ is down, as hc does. So on waking, the app holds what Doriterm sends while
 it probes each SSH connection (`app/session.ts`, `revalidate`). If each
 answers and none ended during the sleep, what was held goes on; otherwise
 the app closes Doriterm's link, and Doriterm sends the input it held to its
-new link once the lines are back. Measured 2026-12-04 in the dev machine (20 s
+new link once the lines are back. Measured 2026-12-04 on the dev machine (20 s
 sleeps): short 0.1 s, no new socket; network changed 0.4 s; silently dead
 5.1 s; each typed line arrived once.
 
@@ -151,7 +151,7 @@ holds typing in each pane's terminal while the app probes each SSH
 connection (`ws.hold`, `app/boot.ts`). If all answer, what was held goes
 to the same streams; if the app closed the window's link, the connection
 opens again, each view reattaches (the core repaints its screen), and
-what was held goes to the new stream once. Measured in the dev machine, on a
+what was held goes to the new stream once. Measured on the dev machine, on a
 space's shell (20 s sleeps): short 0.2 s, no new socket; network changed
 0.2 s; silently dead 5.2 s; each typed line arrived once.
 
@@ -183,7 +183,7 @@ first tick that the core lists its terminal as running (terminal.rs
 new one. Before that limit, every dial of the machine joined the first
 connect, which could wait for minutes.
 
-Measured 2026-12-05 in the dev machine: the time to live output from waking,
+Measured 2026-12-05 on the dev machine: the time to live output from waking,
 or, where the network is late, from its return. Before is the build
 without these changes (`37cc8c7`); "never" means nothing within 90 s,
 with the view blank and its machine's line up again.
@@ -232,7 +232,7 @@ which is how tailscaled finds out on a laptop. So the app now:
 `bun tests/e2e/tailnet-sleep.ts` makes the test tailnet's DERP and control
 connections and the page's UDP silently dead (`go/cmd/testtailnet`'s
 `stall`), then types a line on the tailnet's peer every 5 s until one's
-output shows. Measured 2026-12-11 in the dev machine; "never" means nothing within
+output shows. Measured 2026-12-11 on the dev machine; "never" means nothing within
 150 s:
 
 | Case | Before | After |
@@ -268,7 +268,7 @@ sleeps), so a sleep does not run down the 10-minute release.
 2. **After voice input**: dictate one line, then check that the microphone
    indicator in the shelf disappears, and repeat check 1.
 3. **Battery** (A/B, on battery, the same brightness, Linux running in both):
-   in the dev machine, `bun tools/battery-log.ts --label "<state>" >> ~/battery.csv`,
+   in the Chromebook's Linux, `bun tools/battery-log.ts --label "<state>" >> ~/battery.csv`,
    20 minutes each: (a) the app closed; (b) the app open, an idle terminal;
    (c) the app open, an agent working; (d) the app hidden for more than
    10 minutes. Then `bun tools/battery-log.ts --summary ~/battery.csv`.
@@ -279,7 +279,7 @@ sleeps), so a sleep does not run down the 10-minute release.
    without Linux saves battery (it does: results below, 2026-12-04). It is
    measured on the ChromeOS side, since
    `battery-log.ts` runs inside Linux and stops with it (and so does any
-   agent session in the dev machine).
+   agent session there).
 
    **Every round**: on battery, starting at 80% or less, Android apps and
    spare tabs closed. Switch the state, wait 3 minutes, then in crosh
@@ -309,7 +309,7 @@ sleeps), so a sleep does not run down the 10-minute release.
    - Screen on, automatic brightness off, one fixed brightness. Network
      on, Do not disturb on, notifications off for Android apps that send
      them (Settings, Apps, Manage your apps).
-   - The output comes from another target machine, not the dev machine, which
+   - The output comes from another target machine, not the Chromebook's own Linux, which
      C2 shuts down: there, `while :; do date; sleep 0.01; done`.
    - **C1**: Linux running, that terminal followed over SSH in a Linux
      terminal window.
@@ -329,7 +329,7 @@ sleeps), so a sleep does not run down the 10-minute release.
    C2 against C1 compares the app with the alternative it replaces
    (DESIGN.md, *Alternatives*).
 
-   Seen in the dev machine on 2026-12-03, not a measurement: CPU 97% idle,
+   Seen in the Chromebook's Linux on 2026-12-03, not a measurement: CPU 97% idle,
    `herdr-core` averaging about 2% of a core over 3.6 days, the whole
    Chromebook drawing about 10.6 W with the screen on and agents running.
 
@@ -337,5 +337,4 @@ Results go here, with the date.
 
 **5, 2026-12-04**: an idle Linux costs about 1.6 W (1.59 W shut down,
 3.21 W running, the screen off), about a quarter of the 6.5 W with the
-screen on: the premise holds. The rounds and what Linux ran: notes,
-`hosts/chromebook/STATE.md`, layer 1, *What it costs in battery*.
+screen on: the premise holds.

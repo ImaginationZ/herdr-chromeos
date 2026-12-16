@@ -3,8 +3,8 @@
 // (a user and network namespace: `unshare -rn`, no root) with one interface
 // that has IPv4 and IPv6 (a ULA, as global as a test can make it), where
 // IPv4 UDP goes nowhere but STUN, as on a Wi-Fi whose router does not
-// hairpin (the Pixelbook Go's home, 2026-12-10: desktop and notebook,
-// Tailscale on Linux, went direct over IPv6 there; the app stayed on DERP).
+// hairpin (seen with the Pixelbook Go, 2026-12-10: two Linux laptops with
+// Tailscale went direct over IPv6 on that Wi-Fi; the app stayed on DERP).
 // Then `tailscale up`, `hc machine add` of the peer by its MagicDNS name, and
 // the path to it direct over IPv6, not through DERP.
 //

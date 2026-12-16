@@ -5,12 +5,10 @@ in Wasmer*, hands-on, plus three the owner added the same day: what Wasmer
 costs while idle (question 4), whether Go programs run on WASIX (question
 5), and which claims of [study-wasm-shells.md](study-wasm-shells.md) hold.
 
-Run on 2026-12-05 in the dev machine. Trial software ran only in rootless Podman
-containers or as page code in Playwright's Chromium (notes `AGENTS.md`,
-rule 11). Nothing was installed on the host, and the repository's code is
-unchanged. Scratch work, scripts and logs are in
-`<scratch>`. That folder does not
-survive a reboot.
+Run on 2026-12-05 on the dev machine. Trial software ran only in rootless Podman
+containers or as page code in Playwright's Chromium. Nothing was installed
+on the host, and the repository's code is unchanged. Scratch work, scripts
+and logs were in a temporary folder, since removed.
 
 ## Answers
 
@@ -55,7 +53,7 @@ real `~/.ssh` and an idle cost near zero, does.
 - **Runs**: with `--network=none` and `--pid=host`. The host's files were
   mounted read-only, except one output folder; no keys or credentials.
   testsshd ran beside the client inside the container on loopback, with
-  server's hc mounted read-only.
+  the dev machine's hc mounted read-only.
 - **Browser**: Playwright 1.65.1's Chromium on the host loaded a scratch
   page and the SDK from a local server (Bun), with COOP `same-origin` and
   COEP `require-corp`. Every request to another origin was refused, so
@@ -117,7 +115,7 @@ stands in that place; here, a stand-in over the WebSocket relay does.
   `packages.create`, which needs at least one command: a module of 36
   bytes that does nothing.
 - **Direct Sockets in the IWA**: not run here; a full IWA install is not
-  possible in server. What the stand-in shows is that the bridge needs only
+  possible on the dev machine. What the stand-in shows is that the bridge needs only
   `TCPSocket`'s promise and streams, which Direct Sockets provides. The
   bridge runs on the main thread, where the app's carrier already opens
   `TCPSocket`.

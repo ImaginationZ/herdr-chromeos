@@ -2,7 +2,7 @@
 
 Step 1 of [in-app-linux.md](in-app-linux.md): for each agreed program,
 where its WASIX build comes from, its size, and how it behaves next to the
-same program on Linux. Done 2026-12-13 in the dev machine; everything was
+same program on Linux. Done 2026-12-13 on the dev machine; everything was
 downloaded in rootless Podman.
 
 **The owner's decision, 2026-12-13**: every program comes from Wasmer's

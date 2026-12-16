@@ -129,7 +129,7 @@ describe("ssh_config", () => {
         "Host server",
         "  HostName server.lan",
         "  Port 2222",
-        "Host dev*",
+        "Host serv*",
         "  HostName other.lan",
         "  User dev",
         "  Port 22",
@@ -140,7 +140,7 @@ describe("ssh_config", () => {
       ].join("\n"),
     });
     expect(await resolve(home, "server")).toEqual({ host: "server.lan", port: 2222, user: "dev" });
-    expect(await resolve(home, "dev2")).toEqual({ host: "other.lan", port: 22, user: "dev" });
+    expect(await resolve(home, "serv2")).toEqual({ host: "other.lan", port: 22, user: "dev" });
     expect(await resolve(home, "elsewhere")).toEqual({ host: "elsewhere", port: 22, user: "nobody" });
   });
 

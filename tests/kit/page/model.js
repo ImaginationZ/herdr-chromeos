@@ -35,7 +35,7 @@ export function makeModel({ layout, theme }) {
         ],
       },
       {
-        id: "server/s2", index: 2, name: "notes", named: true, folder: "~/Projects/notes", machine: "server",
+        id: "server/s2", index: 2, name: "dotfiles", named: true, folder: "~/Projects/dotfiles", machine: "server",
         branch: "main", active: false, status: null,
         tabs: [tab("server/t5", 1, "1", false, null, true), tab("server/t6", 2, "2", false)],
       },
@@ -49,7 +49,7 @@ export function makeModel({ layout, theme }) {
       pane("laptop/t2", "laptop/w2", program.nvim, "main.js (~/Projects/herdr-chromeos/src/kit) - NVIM", { program_background: "#f3f1e8" }),
       pane("laptop/t3", "laptop/w3", program.shell, "~/Projects/herdr-chromeos"),
       pane("laptop/t4", "laptop/w4", program.codex, "codex", { status: "blocked" }),
-      pane("server/t5", "server/w5", program.shell, "~/Projects/notes"),
+      pane("server/t5", "server/w5", program.shell, "~/Projects/dotfiles"),
       pane("server/t6", "server/w6", program.claude, "✳ Claude Code", { status: "idle" }),
       pane("server/t7", "server/w7", program.nvim, "notes.md - NVIM"),
     ],

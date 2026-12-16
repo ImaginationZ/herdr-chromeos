@@ -280,7 +280,7 @@ The IWA's CSP (`scripts/csp-check.mjs`, `IWA_CSP`) stays as it is:
 
 ## Steps
 
-Each step ends with its tests passing in the dev machine; nothing is installed on
+Each step ends with its tests passing on the dev machine; nothing is installed on
 the Chromebook before the whole is done, as with every version.
 
 1. **Packages** (done 2026-12-13,

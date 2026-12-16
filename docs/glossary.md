@@ -1,6 +1,6 @@
 # Glossary
 
-Terms this project uses, chosen as notes's `TERMINOLOGY.md` says.
+Terms this project uses: one term per concept, defined here at its first use.
 
 - **App's home**: the files the app keeps as a home of its own, under
   `/home/herdr-chromeos` in IndexedDB: `~/.ssh/config`, `~/.ssh/known_hosts`
@@ -13,6 +13,12 @@ Terms this project uses, chosen as notes's `TERMINOLOGY.md` says.
   ([in-app-core.md](in-app-core.md)). Say *the core's screen*, not
   *screen* alone, where *screen* could mean a viewer (*two screens on one
   terminal*).
+- **Dev machine**: the Linux machine where the project is built and its
+  tests run: an unprivileged container with no GPU. Machines are named by
+  their role, never by host name: this repository is public (the owner,
+  2026-12-16). Say *test machine* or *target machine* for others.
+- **HP Chromebook** and **Pixelbook Go**: the two Chromebooks the app is
+  tested on in native Chrome. Avoid their host names.
 - **Deviation**: a way the app differs from the Herdr app on purpose, listed
   in [herdr-parity.md](herdr-parity.md). Avoid *difference* or *gap* for
   one that is agreed.

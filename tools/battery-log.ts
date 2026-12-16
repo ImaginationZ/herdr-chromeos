@@ -1,7 +1,7 @@
-// Logs the Chromebook's battery every few seconds, from laptop, for the
+// Logs the Chromebook's battery every few seconds, from its Linux, for the
 // owner's measurements (docs/power.md): power draw while discharging, and
 // how much charge a sleep costs. Samples stop while the Chromebook sleeps
-// (laptop is frozen with it), so a gap in the log is a sleep.
+// (its Linux is frozen with it), so a gap in the log is a sleep.
 //
 //   bun tools/battery-log.ts [--every 10] [--label "app open, idle"] >> battery.csv
 //   bun tools/battery-log.ts --summary battery.csv

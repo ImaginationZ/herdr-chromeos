@@ -94,10 +94,9 @@ an update manifest where you will publish the bundle, and writes it
 
 ## Build and test
 
-In the dev machine (Go 1.27 through `go.mod`'s toolchain, Rust with its
+On Linux, with Go 1.27 (through `go.mod`'s toolchain), Rust with its
 `wasm32-unknown-unknown` standard library and binaryen's `wasm-opt` for the
-syntax highlighter, bun, Node, Playwright's Chromium; notes
-`hosts/server/STATE.md`):
+syntax highlighter, bun, Node and Playwright's Chromium:
 
 ```sh
 git submodule update --init

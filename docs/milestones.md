@@ -2,7 +2,7 @@
 
 ## M0: skeleton
 
-Done 2026-11-30 in the dev machine. Doriterm pinned at v0.1.32; `apps/web` builds
+Done 2026-11-30 on the dev machine. Doriterm pinned at v0.1.32; `apps/web` builds
 with bun 1.4.5; `node scripts/build-iwa.mjs --sign` makes
 `dist/herdr-chromeos.swbn` (Web Bundle ID
 `cggpq5katgm7mxghizhrjbjkbcnbhjkjhlt2heehivogg2zd24oaaaic`, signing key in
@@ -40,7 +40,7 @@ Read 2026-11-30 (`docs/doriterm-audit.md`, `spike/ssh-exec-link.ts`):
 
 ## M2: one target
 
-Automated, 2026-11-30, in the dev machine:
+Automated, 2026-11-30, on the dev machine:
 
 - `bun test`: Doriterm's `packages/client` through the WebAssembly SSH layer
   to `go/cmd/testsshd` (a real, isolated `hc connect`): hello, run, attach,
@@ -57,27 +57,26 @@ Automated, 2026-11-30, in the dev machine:
 
 In native Chrome, with the owner, 2026-11-30: `dist/herdr-chromeos.swbn`
 (build of `82ae207`, Doriterm v0.1.32) installed on the HP Chromebook
-(Chrome 158) and connected to the dev machine over Direct Sockets
+(Chrome 158) and connected to the Chromebook's own Linux over Direct Sockets
 (`127.0.0.1:2223`, the `hc connect`-only key, the host key confirmed once):
 Doriterm's UI showed the owner's own hc session, with the agents in the
 sidebar.
 
 Typing and Doriterm's voice input reach the attached terminal: the owner
-wrote to the agent in the dev machine (Claude Code in an hc terminal) from the app.
+wrote to the agent on the dev machine (Claude Code in an hc terminal) from the app.
 
 Still to confirm in native Chrome: reconnecting after lid close and a
 network change (M3).
 
 ## M3: two targets and an update
 
-the dev machine over ChromeOS's owner tier VPN, with the device key (DESIGN.md,
-*Credentials*), with the owner, 2026-12-03: the app (0.2.0) on the
-HP Chromebook connected to the dev machine's port 22, by its name on that VPN, as `user` over
-Direct Sockets; the app adds no network of its own. Its line on the dev machine's
-`authorized_keys` is notes's (`hosts/server/STATE.md`).
+A second machine over ChromeOS's owner tier VPN, with the device key
+(DESIGN.md, *Credentials*), with the owner, 2026-12-03: the app (0.2.0) on
+the HP Chromebook connected to that machine's port 22, by its name on that
+VPN, over Direct Sockets; the app adds no network of its own.
 
 Updates installed over it (0.2.1 to 0.3.0, `chrome://web-app-internals`)
-kept the device key: the dev machine kept accepting it (the owner, 2026-12-03).
+kept the device key: that machine kept accepting it (the owner, 2026-12-03).
 
 The terminal drew soft after a scroll and sharp again after a touch with
 Doriterm v0.1.32, only in the terminal, while Doriterm in a Chrome tab drew
@@ -93,7 +92,7 @@ and a network change in native Chrome.
 
 ### Step 2: the app on the in-app core
 
-Automated, 2026-12-04, in the dev machine (branch `core-in-app`, not yet
+Automated, 2026-12-04, on the dev machine (branch `core-in-app`, not yet
 installed on the HP Chromebook). Doriterm's interface runs on the in-app core:
 `window.doriface.openHcLink` opens a link to the core, and the core holds a
 line to each saved machine over SSH with the device key (`app/session.ts`,
@@ -134,7 +133,7 @@ line to each saved machine over SSH with the device key (`app/session.ts`,
 
 **On the update from 0.3.0** the owner should see no setup screen: the app
 adds 0.3.0's machine to the in-app core under the name of its host's first
-label (the dev machine), with the pinned host key, and Doriterm shows it as a
+label (for example `server`), with the pinned host key, and Doriterm shows it as a
 machine group. If the machine cannot be reached then, the setup screen
 shows its saved values and the error; Connect tries again. 0.3.0's
 localStorage entries are left in place, and read no more once a machine is
@@ -145,7 +144,7 @@ deviation 2).
 
 ### Step 7: the app's SSH as OpenSSH
 
-Automated, 2026-12-04, in the dev machine (branch `ssh-home`, not yet installed
+Automated, 2026-12-04, on the dev machine (branch `ssh-home`, not yet installed
 on the HP Chromebook). The app's SSH resolves targets with `~/.ssh/config` and
 checks host keys with `~/.ssh/known_hosts`, both in the app's home
 (docs/ssh-home.md).
@@ -178,7 +177,7 @@ checks host keys with `~/.ssh/known_hosts`, both in the app's home
 
 ### Steps 4 and 5: boot integration and Add machine
 
-Automated, 2026-12-05, in the dev machine (branch `herdr-boot`, not yet installed
+Automated, 2026-12-05, on the dev machine (branch `herdr-boot`, not yet installed
 on the HP Chromebook). The IWA draws herdr-app's window (`src/workspace/` over
 `src/herdr/` over the in-app core) instead of Doriterm's `apps/web`, and
 machines are added through herdr-app's own `machine-add`.
@@ -233,7 +232,7 @@ start; herdr-app opens its welcome frame there, which is not ported.
 
 ### Step 5: Settings, the palette, the welcome and What's new
 
-Automated, 2026-12-05, in the dev machine (branch `herdr-settings`, not yet
+Automated, 2026-12-05, on the dev machine (branch `herdr-settings`, not yet
 installed on the HP Chromebook). herdr-app's own frames run in the window on
 `src/kit/` over the herdr module, with patches 0004 to 0010
 (docs/herdr-parity.md, *Mod patches*).
@@ -282,7 +281,7 @@ second page's Add a machine opens Add machine.
 
 ### Step 6: the panels, worktree, agents and new-menu
 
-Automated, 2026-12-05, in the dev machine (branch `herdr-panels`, not yet
+Automated, 2026-12-05, on the dev machine (branch `herdr-panels`, not yet
 installed on the HP Chromebook). herdr-app's `files`, `changes` and `worktree`
 run unchanged, with no patch (docs/herdr-parity.md, *The panels*).
 
@@ -334,7 +333,7 @@ The space menu and `+` offer New worktree and Open worktree.
 
 ## After M5: This computer, terminal only
 
-Automated, 2026-12-05, in the dev machine (branch `this-computer`, not yet
+Automated, 2026-12-05, on the dev machine (branch `this-computer`, not yet
 installed on the HP Chromebook; version not bumped). PLAN.md, *After M5: This
 computer, terminal only*, steps 1 to 4.
 
@@ -393,7 +392,7 @@ Beside *After M5: This computer, terminal only*, it brings:
   screenshots agree with it pixel by pixel where checked.
 - Terminals that went blank after a sleep attach again (`tests/e2e/away.ts`).
 
-Checked in the dev machine: `bun run test` 280 pass; the window's tests 161 pass;
+Checked on the dev machine: `bun run test` 280 pass; the window's tests 161 pass;
 `bun run test:go` and `bun run test:rust` pass; `csp-check` has no findings;
 `tests/e2e/iwa.ts` 11 steps and `tests/e2e/away.ts` pass. For the owner: the
 update from 0.4.0 to 0.5.0 on the HP Chromebook, by itself from the manifest.
@@ -406,7 +405,7 @@ app's windows are closed, so an update by itself is still to be seen.
 
 ## After M5: the core's screens
 
-Automated, 2026-12-05, in the dev machine (branch `screen-emulation`, not yet
+Automated, 2026-12-05, on the dev machine (branch `screen-emulation`, not yet
 installed; version not bumped). This computer's terminals keep a screen in
 the in-app core, on the ghostty engine the window's views run, in place of
 the 512 KiB replay (docs/in-app-core.md, *This computer's terminals*):
@@ -443,7 +442,7 @@ is not there.
 
 ## After M5: ChromeOS's folders, step 1
 
-Automated, 2026-12-05, in the dev machine (branch `chromeos-folders`, merged; not
+Automated, 2026-12-05, on the dev machine (branch `chromeos-folders`, merged; not
 installed, version not bumped). PLAN.md, *After M5: ChromeOS's own files
 in This computer*, step 1; its choices, in docs/herdr-parity.md, *ChromeOS's
 folders*, agreed by the owner the same day.
@@ -483,7 +482,7 @@ It brings the core's screens (the ghostty engine in place of the 512 KiB
 replay) and ChromeOS's folders step 1 (`mount /mnt/NAME`, Files and mods
 reading them, OSC 7 for This computer's folder; docs/herdr-parity.md).
 
-Checked in the dev machine: `bun run test` 292 pass; the window's tests 161 pass;
+Checked on the dev machine: `bun run test` 292 pass; the window's tests 161 pass;
 `bun run test:go` and `bun run test:rust` pass; `csp-check` has no findings;
 `tests/e2e/iwa.ts` 12 steps and `tests/e2e/away.ts` pass. For the owner:
 the update from 0.5.0 by itself (Chrome's schedule, no Update clicked), and
@@ -514,7 +513,7 @@ other host with the carrier. The device's state lives in IndexedDB (store
 `keys`, key `tailnet`) and survives reloads and updates. The Go modules'
 licenses are now in the bundle (`THIRD-PARTY-go.txt`).
 
-Checked in the dev machine: `bun run test:go` with `-race`; `bun run test` 292
+Checked on the dev machine: `bun run test:go` with `-race`; `bun run test` 292
 pass; the window's tests 161 pass; `csp-check` has no findings;
 `tests/e2e/iwa.ts` 12 steps, `tests/e2e/away.ts` and `tests/e2e/tailnet.ts`
 (login, `hc machine add` by MagicDNS name, hidden and released, reload with
@@ -543,7 +542,7 @@ signs every variant, `--with=<ids>` builds any set; each bundle's
 `app/build.json` names its variant and components, which
 `scripts/repro-check.mjs` rebuilds with.
 
-Checked in the dev machine: the base wasm is 12.6 MB, the Tailscale one 32.5 MB;
+Checked on the dev machine: the base wasm is 12.6 MB, the Tailscale one 32.5 MB;
 `bun run test:go` (both tag sets, `-race`) and `upstream-check` (now also:
 the base wasm links no Tailscale, gVisor or wireguard-go package); `bun run
 test` 292 pass; `tests/e2e/iwa.ts` passes on the base test build and on the
@@ -580,7 +579,7 @@ the older one got in (it records which key signed), and
 gains a Backup group (patch 0012, deviation 16): export to a picked folder,
 import from one, then a reload (`app/backup.ts`).
 
-Checked in the dev machine: `bun run test:go`; `bun run test` 294 pass (with
+Checked on the dev machine: `bun run test:go`; `bun run test` 294 pass (with
 `tests/backup.test.ts` and the device key's new tests); `tests/e2e/iwa.ts`
 13 steps, with step 12: after the update from 0.4.0 the older key gets in,
 `ssh-copy-id` adds the file's key, `rm` forgets the older one, the file's
@@ -643,7 +642,7 @@ WireGuard alone 18,597,516 (4,490,915), so +6.1 MB (+1.2 MB); Tailscale
 alone 32,398,899 (7,439,542); both 33,282,142 (7,616,012), so WireGuard
 adds 0.9 MB beside Tailscale.
 
-Checked in the dev machine: `bun run test:go` (vet and `-race` tests without a
+Checked on the dev machine: `bun run test:go` (vet and `-race` tests without a
 network component, with Tailscale and with WireGuard; `upstream-check`,
 which now also fails when the Tailscale-only build links wireguard-go);
 `bun test` 294 pass; `csp-check dist/iwa` no findings; on the full test
@@ -684,7 +683,7 @@ The `ProxyCommand` deviation changes, proposed for the owner to agree
 `none` and `tailscale nc %h %p` are read as no `ProxyCommand`, and any
 other `ProxyCommand` is now an error, where it was ignored.
 
-Checked in the dev machine: `bun run test:go` (vet and `-race` tests without tags,
+Checked on the dev machine: `bun run test:go` (vet and `-race` tests without tags,
 with `herdr_tailscale` and with `herdr_xray`; `upstream-check`: Xray-core
 is the one patched module, its copy equal to upstream plus the patches,
 and builds without Xray link none of it); `bun test` 295 pass;
@@ -718,7 +717,7 @@ state every 1.5 s while it shows and stops when Settings closes (a kit
 timer now ends with its copy). Deviation 17 is proposed for the owner to
 agree (docs/herdr-parity.md, *Settings > Network*).
 
-Checked in the dev machine: `bun run test:go` (vet and `-race` tests with each
+Checked on the dev machine: `bun run test:go` (vet and `-race` tests with each
 component and all together; `upstream-check` ok); `bun test` 309 pass;
 `node scripts/build-iwa.mjs --test` and `csp-check` no findings; on that
 build `tests/e2e/tailnet.ts` (7 steps: the page shows the device Running
@@ -772,15 +771,15 @@ far under a gist file's 100 MiB). `panels.test.ts`'s one hang was a run
 beside a release build rewriting `dist/`: three runs alone pass.
 
 For the owner, on the HP Chromebook: a bound `UDPSocket` in a real IWA (never
-run before) and `tailscale status` showing `active; direct` to the dev machine; the
+run before) and `tailscale status` showing `active; direct` to a real peer; the
 checks left from 0.8.0.
 
 ## 0.8.2: tailscale ping and netcheck, IPv6 local endpoints
 
 The first run of 0.8.1's direct paths in a real IWA (the Pixelbook Go,
 Chrome 150, 2026-12-10, PLAN.md *To do*): the bound `UDPSocket` opens and
-STUN works, but the app stayed on DERP to desktop on the same Wi-Fi,
-where desktop and notebook (Tailscale on Linux) went direct over IPv6. The
+STUN works, but the app stayed on DERP to a Linux laptop on the same Wi-Fi,
+where two Linux laptops with Tailscale went direct over IPv6. The
 app's IPv6 local endpoint carried the IPv4 socket's port (magicsock takes
 `pconn4`'s port for every local address; on a laptop both sockets share
 41641, in the page they are two): `patches/tailscale` now gives an IPv6
@@ -799,8 +798,8 @@ variants on the release, the owner's in its gist; `repro-check` ok for all
 four.
 
 On the Pixelbook Go after the update (the owner, 2026-12-11): `tailscale
-netcheck` finds UDP, IPv4 and IPv6 (nearest DERP Frankfurt), and
-`tailscale ping desktop` answers directly over IPv6 at the first ping,
+netcheck` finds UDP, IPv4 and IPv6, and
+`tailscale ping` to that laptop answers directly over IPv6 at the first ping,
 in 14 ms: the IPv6 local endpoint's port was the cause, and 0.8.1's direct
 paths work in a real IWA.
 

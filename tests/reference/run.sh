@@ -13,9 +13,8 @@ script=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 image=localhost/herdr-chromeos-reference:0.1.20-git
 out="$root/dist/reference"
 mkdir -p "$out"
-# Nested in server's unprivileged Incus container, crun cannot mount a
-# container's own /proc, so the container shares server's PID namespace
-# (notes hosts/server/STATE.md, Podman).
+# Nested in an unprivileged Incus container, crun cannot mount a
+# container's own /proc, so the container shares the host's PID namespace.
 podman image exists "$image" || podman build --pid=host -t "$image" "$here"
 podman run --rm --network=none --pid=host --userns=keep-id \
   -v "$out:/out:Z" -v "$script:/script.sh:ro,Z" -v "$root/tests/herdr/fixtures:/fixtures:ro,Z" "$image" sh -c '

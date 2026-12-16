@@ -91,8 +91,8 @@ and needs no chat view built for phones, and Doriterm is the closest to the
 Herdr app. Its client speaks hc's own protocol, so a target machine needs no
 web service of its own.
 
-**Chosen: Doriterm** (the agent in the dev machine, 2026-11-30; the owner agreed).
-Evidence, read in the dev machine:
+**Chosen: Doriterm** (the agent, 2026-11-30; the owner agreed).
+Evidence, read on the dev machine:
 
 - Doriterm's `packages/client`, unchanged, works over an SSH exec channel
   running `hc connect` (`spike/ssh-exec-link.ts`: Doriterm's `ProcessLink`
@@ -165,7 +165,7 @@ terminal (docs/upstream.md).
   when it is shown: a terminal's output costs CPU and traffic even in a hidden
   window. Measurements and the sleep cases: [docs/power.md](docs/power.md).
 - **SSH implementation: Go's `golang.org/x/crypto/ssh` in WebAssembly**
-  (chosen 2026-11-30 by the agent in the dev machine, PLAN.md *Decisions*).
+  (chosen 2026-11-30 by the agent, PLAN.md *Decisions*).
   `go/sshlink` opens one SSH connection per machine and exec channels on it;
   `go/wasm` exposes it to the page as `herdrSsh`; `src/ssh/ssh-link.ts` is the
   `ByteLink`. Why: it was already proven in this setup (`ovis-chromeos`'s

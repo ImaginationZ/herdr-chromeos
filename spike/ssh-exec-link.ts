@@ -16,7 +16,7 @@ const ms = () => `${(performance.now() - t0).toFixed(0)} ms`;
 const child = Bun.spawn(
   ["ssh", "-T", "-o", "BatchMode=yes", "-o", `UserKnownHostsFile=${home}/ovis-chromeos-test/known_hosts_2223`,
     "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-i", `${home}/ovis-chromeos-test/hc_test_key`,
-    "-p", "2223", "user@127.0.0.1"],
+    "-p", "2223", `${process.env["USER"]}@127.0.0.1`],
   { stdin: "pipe", stdout: "pipe", stderr: "pipe" },
 );
 const conn = await HcConnection.open(new ProcessLink(child));

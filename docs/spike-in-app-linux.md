@@ -4,10 +4,9 @@ This spike answers the three questions in PLAN.md, *In-app Linux*: bash,
 coreutils and OpenSSH on `@wasmer/sdk` beside the app's Go WebAssembly,
 with the network components kept on the Go side.
 
-Run on 2026-12-11 in the dev machine, in the app's own test build (0.8.3, all
+Run on 2026-12-11 on the dev machine, in the app's own test build (0.8.3, all
 components) in Playwright's Chromium, under the IWA's policy (`IWA_CSP`,
-Trusted Types). Downloads and builds ran in rootless Podman (notes
-`AGENTS.md`, rule 11); nothing was installed on the host, and the
+Trusted Types). Downloads and builds ran in rootless Podman; nothing was installed on the host, and the
 repository's code is unchanged. The spike's code is in
 `spike/in-app-linux/`; its downloads, the copied build and the helper's
 build output are gitignored there.

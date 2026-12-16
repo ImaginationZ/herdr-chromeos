@@ -1,10 +1,9 @@
 # Execution plan
 
 How the design in [DESIGN.md](DESIGN.md) is built, in order. Agreed with the
-owner on 2026-11-30. Work happened in the dev machine, the owner's environment on the
-HP Chromebook (notes: `hosts/laptop/`), and since 2026-12-04 in the dev machine, which
-took over its role (notes: `hosts/server/`). Follow notes's rules there for anything
-outside this repository: installs, sudo, and `STATE.md` updates.
+owner on 2026-11-30. Work happens on a Linux dev machine (at first the
+Chromebook's own Linux); the app is tested on an HP Chromebook and a
+Pixelbook Go.
 
 ## What upstream already gives us
 
@@ -25,20 +24,20 @@ Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
 ## Decisions (the owner, 2026-11-30)
 
 - **Client: Doriterm, chosen 2026-11-30** from the tests in DESIGN.md, *Why
-  Doriterm*; the owner agreed. Before that: **the agent in the dev machine chooses Doriterm or Ovis** (the owner,
+  Doriterm*; the owner agreed. Before that: **the agent on the dev machine chooses Doriterm or Ovis** (the owner,
   2026-11-30), from its local IWA tests and M1.5's checks. The owner leans to
   Doriterm (DESIGN.md, *Why Doriterm*); Ovis's path is planned in
   `ImaginationZ/ovis-chromeos`, branch `execution-plan`. Record the choice and
   its evidence in DESIGN.md and README.md, and tell the owner before M2. If
   Ovis is chosen, rework this plan's Doriterm-specific steps and the license
   (Ovis is MIT).
-- **Chosen by the agent in the dev machine** (2026-11-30, evidence in DESIGN.md
+- **Chosen by the agent on the dev machine** (2026-11-30, evidence in DESIGN.md
   and docs/milestones.md): SSH is Go's `x/crypto/ssh` in WebAssembly; the
   build is `scripts/build-iwa.mjs` over Doriterm's own build, with one patch
   (`patches/`); signing with `wbn-sign`, the key in `~/.config/herdr-chromeos/`;
   carriers interchangeable (Direct Sockets, a WebSocket relay; the owner,
   2026-11-30); Doriterm pinned at release tags.
-- **Technical choices are the agent's in the dev machine** (the owner, 2026-11-30):
+- **Technical choices are the agent's on the dev machine** (the owner, 2026-11-30):
   it has already run many local IWA tests, so it chooses from that evidence
   the SSH implementation, the build and signing set-up, and the other details
   this plan and DESIGN.md suggest, and records each choice and its evidence
@@ -85,13 +84,12 @@ Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
   owner's variant moves to a secret gist (a new key, so a new Web Bundle
   ID; installed fresh there and the home imported), and the public
   `update.json` becomes the base variant's.
-- **Target machines.** The first is the dev machine itself. The second is the dev machine,
-  which needs only sshd and hc, both already there.
-- **Tools in the dev machine.** Node 26 is there. Add **bun** from its official
+- **Target machines.** The first is the dev machine itself. The second is
+  another Linux machine, which needs only sshd and hc, both already there.
+- **Tools on the dev machine.** Node 26 is there. Add **bun** from its official
   script, at its default location, since Doriterm builds with bun. Add
   **Playwright's Chromium** for automated tests, at Playwright's default
-  location. Ask the owner before each install and record it in notes's
-  `hosts/laptop/STATE.md`.
+  location. Ask the owner before each install.
 - **License.** AGPL-3.0, as Doriterm's; credit in README.md.
 
 ## Steps
@@ -101,13 +99,12 @@ Read from Doriterm's `dev` branch, `8433f4eb8cb282e58182322fc2d183be2439f471`
 - Install `openssh-server` from apt (sudo, with the owner's passkey). Add a
   dedicated test key to `authorized_keys`. Keep sshd's defaults.
 - Check whether ChromeOS's localhost forwarding reaches port 22 through the
-  port bridge (notes: `system/laptop/`, `laptop-ports-watch`). Discuss
+  port bridge. Discuss
   another port with the owner only if 22 is not forwarded.
 - Keep the IWA signing key outside this repository (for example in
   `~/.config/herdr-chromeos/`, mode 600; a key made earlier for
   `ovis-chromeos` can be reused), separate from SSH keys. The owner
-  keeps a copy in their own a password manager, since `op` is not signed in on
-  the dev machine.
+  keeps a copy in their own password manager.
 
 ### M0: skeleton
 - Pin Doriterm as a git submodule at an exact commit.
@@ -150,13 +147,12 @@ Report the results to the owner, and ask before building M2.
   agent status in the sidebar.
 
 ### M3: two targets and an update
-- **Add the dev machine.** Direct Sockets use ChromeOS's network, and the app adds
+- **Add the second machine.** Direct Sockets use ChromeOS's network, and the app adds
   no network of its own: it assumes ChromeOS's owner tier VPN is always on
-  (the owner, 2026-12-03). That VPN reaches server's port 22 by its name there
-  (read from the dev machine 2026-12-03: the name resolves, sshd answers;
-  notes `hosts/chromebook/STATE.md`, layer 0). Still needed: the app's
-  device key on the dev machine, its line limited to `hc connect` and to the
-  Chromebook's owner-tier WireGuard address (notes `hosts/server/`).
+  (the owner, 2026-12-03). That VPN reaches the second machine's port 22 by
+  its name there (checked 2026-12-03: the name resolves, sshd answers).
+  Still needed: the app's device key on that machine, its line limited to
+  `hc connect` and to the Chromebook's address on the VPN.
 - **Routing.** Bind each stream and request to its machine when it starts.
 - **Recovery.** Recover after lid close, a network change, and a window hidden
   for an hour, with Energy Saver both on and off. Never replay input whose
@@ -175,7 +171,7 @@ As in DESIGN.md.
 
 ### M5 onward: the Herdr app's interface
 
-Each step is done in the dev machine with automated tests first; the owner installs
+Each step is done on the dev machine with automated tests first; the owner installs
 a build only once a step works there. Pins: herdr-app `a5b0c75000d0` and
 herdr-core `0b968a2f4218` (master, read 2026-12-04), moved as
 DESIGN.md, *Following upstream*, says.
@@ -193,7 +189,7 @@ DESIGN.md, *Following upstream*, says.
    with two test machines (`go/cmd/testsshd`) as its machines. Doriterm's interface runs on
    it meanwhile, so this step is usable on its own: several machines, and
    connecting without the setup screen once a machine is saved.
-   Done in the dev machine, 2026-12-04 (docs/milestones.md, *M5*): the port
+   Done on the dev machine, 2026-12-04 (docs/milestones.md, *M5*): the port
    (`src/core/`, docs/in-app-core.md) and its oracle test; then the app's
    boot on it (`app/session.ts`): Doriterm's `openHcLink` opens a link to
    the in-app core, which holds one SSH connection per saved machine with
@@ -324,7 +320,7 @@ DESIGN.md, *Following upstream*, says.
    the first-use host key asked in the page and written to `known_hosts`;
    the pins moved there on update (since step 2 in the core's store in
    IndexedDB, behind `Pins` in `app/machine.ts`).
-   Done in the dev machine, 2026-12-04 (docs/ssh-home.md; docs/milestones.md,
+   Done on the dev machine, 2026-12-04 (docs/ssh-home.md; docs/milestones.md,
    *M5*): the app's home in IndexedDB (version 3, store `home`),
    `~/.ssh/config` resolving each target as ssh_config(5) does for `Host`,
    `HostName`, `User`, `Port`, `IdentityFile` and `Include`, a `Host`
@@ -371,7 +367,7 @@ tell the person to run something in a terminal (`hc machine login <m>`,
    (back to the Herdr app's paths, in this terminal), 9 (This computer's
    files are the app's home). Patches 0001, 0003, 0005 and 0006 are gone.
 
-Done in the dev machine, 2026-12-05 (docs/milestones.md, *After M5: This
+Done on the dev machine, 2026-12-05 (docs/milestones.md, *After M5: This
 computer, terminal only*), not yet installed. The owner confirmed
 password and code logins, 2026-12-05; after one the shell offers nothing,
 and `ssh-copy-id` adds the device key (docs/ssh-home.md, *Logins*).
@@ -379,7 +375,7 @@ and `ssh-copy-id` adds the device key (docs/ssh-home.md, *Logins*).
 Follow-up, proposed 2026-12-05 after the owner accepted the replay "for
 now": the in-app core keeps a screen per terminal on the window's ghostty
 engine, so an attach is painted as hc paints its own terminals, the 512 KiB
-replay kept only for when the engine is not there. Done in the dev machine
+replay kept only for when the engine is not there. Done on the dev machine
 (branch `screen-emulation`; docs/milestones.md, *After M5: the core's
 screens*), not yet installed.
 
@@ -406,7 +402,7 @@ Agreed with the owner, 2026-12-05; after *This computer, terminal only*.
    folder is gone or its permission revoked, the app says so and offers to
    pick it again or to use the copy inside the app.
 
-Step 1 is built in the dev machine on the branch `chromeos-folders`, 2026-12-05,
+Step 1 is built on the dev machine on the branch `chromeos-folders`, 2026-12-05,
 merged, not installed: `mount /mnt/NAME` in This computer's shell, and
 herdr-app's `pickFolder` and `pickFiles`, mount a picked folder; Files
 browses it (docs/ssh-home.md, *Folders picked in ChromeOS*). Its choices,
@@ -422,7 +418,7 @@ to upstream's code, and `~/.ssh/config` would apply in full. The key may be
 an ordinary OpenSSH key file in that home, as on a laptop (the owner,
 2026-12-05: no more risk than the desktop); the home is kept by copying it
 to IndexedDB on each write. A spike, in a rootless Podman container
-(notes's rule 11), answers first:
+(software on trial never goes on the dev machine itself), answers first:
 
 1. **Network**: does a WASIX ssh client (OpenSSH or Dropbear) reach a test
    sshd through Chrome's Direct Sockets, with no relay?
@@ -481,7 +477,7 @@ of `~/.ssh/config`, come from upstream instead of the shell's own code.
 - **Not upstream Tailscale in the page.** tailscaled under WASIX would run
   without UDP, so through DERP only; it stays in the Go side.
 
-**Spike first**, in a rootless Podman container (notes's rule 11), as
+**Spike first**, in a rootless Podman container, as
 spike-wasmer.md was run:
 
 1. **TCP through the Go side**: WASIX OpenSSH, its connections handed to
@@ -578,7 +574,7 @@ the in-app core is unchanged. In order:
    then route as on a laptop, with no `ProxyCommand` (docs/herdr-parity.md,
    *Tailscale*). The node state is kept in IndexedDB beside the device key
    and released when the window is hidden (docs/power.md). A tag and ACL
-   in notes's `tailnet/` and `from=` in `authorized_keys` are optional now,
+   in the tailnet's policy and `from=` in `authorized_keys` are optional now,
    the owner's choice. Left: the owner's try on the HP Chromebook against the
    real tailnet. Direct paths over Direct Sockets UDP: released in 0.8.1
    (patches/tailscale), DERP as the fallback.
@@ -655,21 +651,21 @@ As of 2026-12-07, after 0.8.1; in no fixed order unless marked.
   HP Chromebook still: a bound `UDPSocket` in a real IWA (never run yet), and
   `tailscale status` showing `direct` to a real peer. First real run
   (the Pixelbook Go, Chrome 150, 2026-12-10): the bound `UDPSocket` opens and
-  STUN works (server's `tailscale debug peer-endpoint-changes` lists the
-  app's public endpoint), but the path to the dev machine stays on DERP. Both sit
-  behind the same public IPv4 (no hairpin), server inside penguin's NAT,
-  and that Wi-Fi hands out 100.64.0.0/10 addresses, which
+  STUN works (the peer's `tailscale debug peer-endpoint-changes` lists the
+  app's public endpoint), but the path to that peer stays on DERP. Both
+  sit behind the same public IPv4 (no hairpin), the peer inside a NAT of
+  its own, and that Wi-Fi hands out 100.64.0.0/10 addresses, which
   Tailscale's `netmon.LocalAddresses` skips as its own range on every OS,
   so the app's LAN endpoint is never offered; a laptop running Tailscale
-  there would relay too. But desktop and notebook, Tailscale on Linux on
-  that Wi-Fi, go direct over IPv6, and the app does not: 0.8.2 fixes the
+  there would relay too. But two Linux laptops with Tailscale on that
+  Wi-Fi go direct over IPv6, and the app does not: 0.8.2 fixes the
   IPv6 local endpoint's port (it carried the IPv4 socket's) and adds
   `tailscale ping` and `tailscale netcheck`; `tests/e2e/tailnet6.ts` goes
   direct over IPv6 on Linux, before the fix too. On the Pixelbook after
   0.8.2 (2026-12-11): `tailscale netcheck` finds UDP, IPv4 and IPv6, and
-  `tailscale ping desktop` answers directly over IPv6 at the first ping
-  (14 ms). So the port was it: done. server, IPv4 only behind penguin,
-  stays on DERP from that Wi-Fi (no hairpin), as a laptop would.
+  `tailscale ping` to one of those laptops answers directly over IPv6 at
+  the first ping (14 ms). So the port was it: done. The peer with IPv4
+  only stays on DERP from that Wi-Fi (no hairpin), as a laptop would.
 - **Personal mods** (*After M5: networks and personal mods*): where they
   come from is the owner's choice.
 - **Two windows on one terminal**: wait for herdr-core's and herdr-app's

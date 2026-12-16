@@ -37,7 +37,7 @@ const TYPES = {
   ".map": "application/json", ".pdf": "application/pdf",
 };
 
-// In laptop (an unprivileged container) Chromium's SwiftShader GPU process
+// In an unprivileged container with no GPU, Chromium's SwiftShader GPU process
 // starts but never produces a frame: no requestAnimationFrame, no
 // screenshot. Without the GPU, frames run (60 per second). Read 2026-11-30.
 export const LAUNCH_ARGS = ["--disable-gpu", "--disable-software-rasterizer"];
