@@ -4,6 +4,13 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
+## [0.9.1] - 2026-12-18
+
+### Fixed
+
+- **Ctrl+C and Ctrl+D in ssh from This computer's bash.** On a machine reached with ssh, Ctrl+C did not stop a program, Ctrl+D did not end the login, and some programs saw Enter as ^M: the machine's terminal got wrong settings from this ssh. bash's ssh now sets the machine's terminal right when the session starts; a login no longer shows the machine's message of the day. `command ssh` runs ssh without this. ssh's password prompts do not work in this bash; log in with the device key.
+- **Ctrl+L clears the screen in This computer's bash.**
+
 ## [0.9.0] - 2026-12-18
 <!-- spotlight -->
 

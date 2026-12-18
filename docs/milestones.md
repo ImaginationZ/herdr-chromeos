@@ -840,3 +840,21 @@ touch (deviation 18), and Tailscale's key fetch after a reload.
 For the owner, on the HP Chromebook: a terminal on This computer (bash's
 prompt, `ssh` to a machine, `git`, `nano`), and docs/power.md's *Owner
 checks*, 3 (e).
+
+## 0.9.1: Ctrl+C and Ctrl+D over ssh
+
+On the HP Chromebook with 0.9.0 (2026-12-18), in an ssh login from This
+computer's bash, Ctrl+C and Ctrl+D did nothing, and Ctrl+L did not clear
+bash's screen. WASIX's `tcgetattr` leaves the special characters and the
+input and output flags at zero, and OpenSSH sends those modes in its
+pty-req, so the machine's pty had no `intr`, no `eof` and no `ICRNL`; a real
+sshd in rootless Podman showed `^C`, `^M` and `^D` reaching `cat -v`. 0.9.1's
+bash wraps `ssh` to run `stty sane` on the machine when the session gets a
+terminal, and binds Ctrl+L to clear the screen (no terminfo here).
+`bun tests/e2e/linux-ssh.ts` runs testsshd's new `-pty` (a real pty with the
+client's modes) and checks Ctrl+C, Ctrl+D, `ssh -t` with a command, and
+Ctrl+L (docs/in-app-linux.md, *OpenSSH's terminal modes*).
+
+For the owner, on the HP Chromebook: ssh to the dev machine from This
+computer, then Ctrl+C on a running program and Ctrl+D to log out; Ctrl+L
+in This computer's bash.
