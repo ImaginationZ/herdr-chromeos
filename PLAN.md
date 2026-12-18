@@ -555,6 +555,15 @@ fetches nothing outside the app (start 0.8 s). The e2e tests install the
 app from a signed Web Bundle, as Chrome's install from a URL starts no
 second worker. Every e2e test passes.
 
+**Step 6 done** (2026-12-17): herdr-parity.md's This computer and
+deviations 2, 3, 5 and 9, the glossary's *Shell* and *In-app Linux*,
+DESIGN.md's *The Herdr app's interface* now say that This computer's
+terminals run bash. docs/power.md has bash idle at its prompt
+(`power.ts --here`): about 0.4% of the main thread and 1.2 to 1.8% of a
+core in all, shown or hidden, nothing once the in-app Linux has ended.
+The in-app Linux is built; it ships with the next version, after the
+owner's checks on the HP Chromebook.
+
 ### After M5: networks and personal mods
 
 Proposed 2026-12-05, agreed with the owner to plan; each step starts only

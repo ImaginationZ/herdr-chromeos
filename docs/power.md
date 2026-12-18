@@ -79,6 +79,27 @@ spaces or tabs keeps the live view without a repaint, and short enough
 that a terminal left printing elsewhere stops costing within a couple of
 minutes; shown again, its screen comes back as after a reconnect.
 
+**This computer's bash** (the in-app Linux, docs/in-app-linux.md):
+measured 2026-12-17 on the dev machine with `--here`, 30 s per state, one
+target machine added and nothing printing. The in-app Linux runs in a
+worker and the SDK's threads, off the main thread, so *All processes* is
+the CPU time of every browser process, as a share of one core. The last
+two rows are the same window after bash exited and the in-app Linux ended
+30 s later:
+
+| State | Main thread | All processes | Down | Up |
+| :--- | :--- | :--- | :--- | :--- |
+| Visible, bash at its prompt | 1.0% | 2.8% | 0.12 KB/s | 0.04 KB/s |
+| Hidden, bash at its prompt | 1.0% | 2.2% | 0.12 KB/s | 0.04 KB/s |
+| Visible, the in-app Linux ended | 0.6% | 1.0% | 0.12 KB/s | 0.04 KB/s |
+| Hidden, the in-app Linux ended | 0.6% | 1.0% | 0.12 KB/s | 0.04 KB/s |
+
+So bash idle at its prompt costs about 0.4% of the main thread and 1.2 to
+1.8% of a core in all, shown or hidden; it sends nothing. The in-app Linux
+ends 30 s after This computer's last terminal ends, and then costs
+nothing. The figure on the HP Chromebook is an owner check (*Owner
+checks*, 3).
+
 - **Idle costs almost nothing**: hc's heartbeat and the SSH keepalive, each
   every 15 s. On the in-app core a little more: as hc does for each
   machine it added, the core asks each machine for `server.status` every
@@ -271,7 +292,8 @@ sleeps), so a sleep does not run down the 10-minute release.
    in the Chromebook's Linux, `bun tools/battery-log.ts --label "<state>" >> ~/battery.csv`,
    20 minutes each: (a) the app closed; (b) the app open, an idle terminal;
    (c) the app open, an agent working; (d) the app hidden for more than
-   10 minutes. Then `bun tools/battery-log.ts --summary ~/battery.csv`.
+   10 minutes; (e) the app open, one of This computer's terminals at
+   bash's prompt. Then `bun tools/battery-log.ts --summary ~/battery.csv`.
 4. **Lid closed for an hour, then opened**: how long until the terminal
    works, and whether anything typed right away arrives once. The log's gap
    also shows the charge the sleep cost.

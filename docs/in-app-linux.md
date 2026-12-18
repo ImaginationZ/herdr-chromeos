@@ -2,9 +2,9 @@
 
 This is the full plan for the in-app Linux that PLAN.md, *In-app Linux*,
 asks for once its spike holds. The spike held on 2026-12-11
-([spike-in-app-linux.md](spike-in-app-linux.md)). Nothing here is built
-yet. The owner agreed to it on 2026-12-15, with the recommended answer
-to each choice (marked **The owner**).
+([spike-in-app-linux.md](spike-in-app-linux.md)). The owner agreed to it
+on 2026-12-15, with the recommended answer to each choice (marked **The
+owner**). It is built (*Steps*, done 2026-12-17) and not yet released.
 
 The in-app Linux: bash, coreutils, OpenSSH, grep, less, nano and git as
 Wasmer's WASIX packages on `@wasmer/sdk`, in a dedicated worker, started
@@ -312,9 +312,11 @@ the Chromebook before the whole is done, as with every version.
    `/etc/bash.bashrc`: the folder to start in, the prompt, OSC 7,
    `clear`), the terminal fixes in the worker; every e2e test now types
    into bash; *Step 5's findings* below.
-6. **Docs and checks**: herdr-parity.md's deviations 2, 3, 5 and 9, the
-   glossary (*Shell*, *In-app Linux*), docs/power.md's figures with bash
-   idle and hidden, DESIGN.md's *The Herdr app's interface*.
+6. **Docs and checks** (done 2026-12-17): herdr-parity.md's deviations 2,
+   3, 5 and 9, the glossary (*Shell*, *In-app Linux*), docs/power.md's
+   figures with bash idle and hidden (`tests/e2e/power.ts --here`: about
+   0.4% of the main thread and 1.2 to 1.8% of a core in all), DESIGN.md's
+   *The Herdr app's interface*.
 
 **Upstream at Wasmer**: exit statuses above 78 and stdio read as a
 terminal are already reported (issues #7172 and #7164) and fixed in
@@ -442,4 +444,6 @@ after the app opens in the installed app. Found on the way:
   not yet seen there.
 - git's remotes over `ssh` and `https` (git starts `ssh` itself; git is
   built with asyncify): not tried yet.
-- The idle and hidden-window cost on the HP Chromebook with bash at its prompt.
+- The idle and hidden-window cost on the HP Chromebook with bash at its
+  prompt: measured on the dev machine only (docs/power.md); on the
+  Chromebook it is an owner check (docs/power.md, *Owner checks*, 3).

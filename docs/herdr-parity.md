@@ -42,13 +42,16 @@ Matched against herdr-app `a5b0c75000d0` and herdr-core `0b968a2f4218`
 herdr-app names this computer `null`: a space's `machine`, an entry of
 `machines()`, and a call whose `on` is left out. In the app, This computer
 runs terminals only, in the in-app core (`src/core/local.ts`), and each runs
-the app's own shell (`go/shell/`), not a login shell of the device. No agents
-run there: `knownAgents` lists each agent as not installed. The shell runs
-`ssh`, `hc machine` and `hc label`, and a few file commands over the app's
-home (docs/ssh-home.md). A mod's `exec` there runs in the same shell, with
-its programs only, so Files lists This computer's folders; the shell says
-its folder with OSC 7, and the pane's folder follows `cd`, as hc reads it
-from the process (docs/in-app-core.md).
+bash in the in-app Linux (docs/in-app-linux.md), with coreutils, OpenSSH,
+grep, less, nano and git, over the app's home (docs/ssh-home.md); `hc` and
+the network components' commands there are helpers that run the app's own
+shell's (`go/shell/`). Where the in-app Linux cannot start, the terminal
+says why and runs that shell instead. No agents run there: `knownAgents`
+lists each agent as not installed. A mod's `exec` there runs in the app's
+own shell, with its programs only (`ssh`, `hc machine`, `hc label` and a
+few file commands), so Files lists This computer's folders. bash says its
+folder with OSC 7, and the pane's folder follows `cd`, as hc reads it from
+the process (docs/in-app-core.md).
 Deviations 2, 3, 5 and 9 say where this differs.
 
 ### ChromeOS's folders (dropped by the owner, 2026-12-07)
@@ -312,14 +315,14 @@ through the in-app core.
 | # | Where | The Herdr app | In the app |
 | --- | --- | --- | --- |
 | 1 | New space with no machine named: `+`, menus, palette, picker, welcome | A person's new space goes on the shown space's machine; with no space shown, on this computer (`new_space_machine`, `src/window.rs:5883`; the owner saw the first on a Linux desktop) | As the Herdr app |
-| 2 | This computer: sidebar group, machine menu, footer, Settings, welcome; `exec` without `on` | A "This computer" group with New space there, a row in the machine menu, the footer's label; its spaces run agents and terminals; `exec` runs any program there | As the Herdr app, but its spaces open terminals only, in the app's own shell; no agents run there. A mod's `exec` there runs in that shell, with its programs only; another program fails to start |
-| 3 | A machine that needs a login (`needs_login`): sidebar, toast, Settings, welcome | Tells the person to run `hc machine login <m>` in a terminal | As the Herdr app: `hc machine login <m>` in This computer's terminal takes a password or a code, and the machine's terminals share that login for 10 minutes after the last one closes (as `ControlPersist=600`). Where the machine refuses the device key and asks for nothing else, the terminal prints the device key's `authorized_keys` line to add there |
+| 2 | This computer: sidebar group, machine menu, footer, Settings, welcome; `exec` without `on` | A "This computer" group with New space there, a row in the machine menu, the footer's label; its spaces run agents and terminals; `exec` runs any program there | As the Herdr app, but its spaces open terminals only, each running bash in the in-app Linux (the app's own shell where the in-app Linux cannot start); no agents run there. A mod's `exec` there runs in the app's own shell, with its programs only; another program fails to start |
+| 3 | A machine that needs a login (`needs_login`): sidebar, toast, Settings, welcome | Tells the person to run `hc machine login <m>` in a terminal | As the Herdr app: `hc machine login <m>` in This computer's terminal (a helper in bash) takes a password or a code, and the machine's terminals share that login for 10 minutes after the last one closes (as `ControlPersist=600`). Where the machine refuses the device key and asks for nothing else, the terminal prints the device key's `authorized_keys` line to add there |
 | 4 | Add machine's host list | Hosts from `~/.ssh/config` and its Includes | As the Herdr app, over the app's own home: Add machine lists the hosts of its `~/.ssh/config`, which the app's SSH reads as ssh would. Add machine writes a `Host` for a typed target; Settings edits the file (DESIGN.md, *Credentials*) |
-| 5 | Add machine, when the machine needs something (`hc_missing`, `incompatible`, `login_needed`, `auth_failed`, `host_key`) | ssh would ask in a terminal, so the dialog says to run `hc machine add` there | As the Herdr app: `hc machine add` in This computer's terminal asks as ssh would (a new host key's fingerprint, a password or a code), and prints the device key's line where the machine refuses it |
+| 5 | Add machine, when the machine needs something (`hc_missing`, `incompatible`, `login_needed`, `auth_failed`, `host_key`) | ssh would ask in a terminal, so the dialog says to run `hc machine add` there | As the Herdr app: `hc machine add` in This computer's terminal (a helper in bash) asks as ssh would (a new host key's fingerprint, a password or a code), and prints the device key's line where the machine refuses it |
 | 6 | Settings > Machines > Update, and Add machine's install | Copies this computer's hc to the machine (`hc machine update`, `--install`) | As the Herdr app, as far as the result goes: the in-app core has no hc binary to copy, so it has the machine update itself (`hc update` there) or run hc's own installer there |
 | 7 | Folders shown as `~/…` | Shortened with this computer's `home()` | As the Herdr app: `home()` is the app's own home, so a machine's folders show in full, as a remote machine's do on a laptop whose home differs |
 | 8 | Font choices (Settings > Look) | This computer's fonts (`fonts()`) | The fonts the app bundles, and the system's default monospace |
-| 9 | This computer's files: `home()`, `readTextFile`, `pickFolder`, `pickFiles`, Files | The real home and the system's pickers | This computer's files are the app's own home (4): the shell's commands write it (the device key's files among them), Settings writes `~/.ssh/config` (4), Files browses it, and mods read it; no pickers for it: `pickFolder` and `pickFiles` resolve null. `appHome()` (settings, keys, layouts) stays writable. The owner dropped ChromeOS's folders at `/mnt`, 2026-12-07 (*ChromeOS's folders*) |
+| 9 | This computer's files: `home()`, `readTextFile`, `pickFolder`, `pickFiles`, Files | The real home and the system's pickers | This computer's files are the app's own home (4): bash's programs and the shell's commands write it (the device key's files among them), Settings writes `~/.ssh/config` (4), Files browses it, and mods read it; no pickers for it: `pickFolder` and `pickFiles` resolve null. `appHome()` (settings, keys, layouts) stays writable. The owner dropped ChromeOS's folders at `/mnt`, 2026-12-07 (*ChromeOS's folders*) |
 | 10 | Updates (Settings > Updates, the update dot, whatsnew) | The app's and the core's own updater, release notes | This project's versions and release notes, from its own commits; no core row. Later, perhaps an IWA update manifest at a public URL (where it is hosted: the owner's decision) |
 | 11 | Telemetry and feedback | Telemetry settings; feedback sent to Herdr's service | Not implemented: the app sends nothing |
 | 12 | Window chrome | macOS traffic lights, window buttons, zoom | ChromeOS's own window frame; the app also works as an ordinary web app outside the IWA |

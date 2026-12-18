@@ -33,12 +33,15 @@ Terms this project uses: one term per concept, defined here at its first use.
 - **Export** and **import**: Settings' Backup group (`app/backup.ts`):
   the home, the machines and the layouts as plain files in a folder picked
   in ChromeOS's picker, and back. Avoid *sync*: nothing is kept in step.
-- **In-app Linux**: bash, coreutils and OpenSSH as WASIX packages that the
-  app runs in the page on `@wasmer/sdk`, on demand, for This computer's
-  terminals (PLAN.md, *In-app Linux*; the owner, 2026-12-11). Say
-  *in-app Linux*, not *Linux* or *Linux terminal* alone: on a Chromebook
-  those mean ChromeOS's own Linux (Crostini, docs/power.md). The Go side
-  is the app's own Go WebAssembly beside it.
+- **In-app Linux**: bash, coreutils, OpenSSH, grep, less, nano and git as
+  Wasmer's WASIX packages that the app runs in a worker on `@wasmer/sdk`,
+  for This computer's terminals: started with the first of them, ended
+  30 s after the last (docs/in-app-linux.md). Say *in-app Linux*, not
+  *Linux* or *Linux terminal* alone: on a Chromebook those mean ChromeOS's
+  own Linux (Crostini, docs/power.md). The Go side is the app's own Go
+  WebAssembly beside it; a **helper** is a command in the in-app Linux
+  (`hc`, `nc`, `tailscale`, `wg`, `wg-quick`, `xray`) that runs the Go
+  side's command of that name.
 - **Inbound** and **outbound**: Xray's own words. An inbound is a proxy the
   app's Xray listens as on `127.0.0.1` (SOCKS, HTTP); an outbound is how it
   reaches its server ([xray.md](xray.md)). **ChromeOS's proxy** is
@@ -76,10 +79,12 @@ Terms this project uses: one term per concept, defined here at its first use.
   mod's structure, matched to a recorded herdr-app commit.
 - **Target machine**: a machine whose terminals the app shows. It runs sshd
   and hc, and nothing else for this app.
-- **Shell**: the app's own shell (`go/shell/`), which each of This
-  computer's terminals runs: `ssh`, `hc machine`, `hc label`, `hc ls` and a
-  few file commands over the app's home. Avoid *login shell* for it: no
-  device shell runs.
+- **Shell**: the app's own shell (`go/shell/`): `ssh`, `hc machine`, `hc
+  label`, `hc ls` and a few file commands over the app's home. Mods'
+  `exec` on This computer runs in it, and This computer's terminals run it
+  where the in-app Linux cannot start; otherwise they run bash there. Say
+  *This computer's shell* or *the Go shell* where bash could be meant.
+  Avoid *login shell* for it; `bash -l` is one.
 - **Variant**: a released app with one set of network components, signed
   with its own key, so with its own Web Bundle ID, data and update
   manifest; variants install side by side and share nothing. The public

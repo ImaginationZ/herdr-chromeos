@@ -47,20 +47,21 @@ and could only come close to the Herdr app's. Now:
   `remote/`, `machines.rs`). Each line is an SSH connection with the device
   key (*Credentials*). Its own terminals are This computer's. It is
   tested against a real hc acting as the same hub.
-- **The in-app Linux, proposed** (the owner, 2026-12-11; PLAN.md, *In-app
-  Linux*, spike first): This computer's terminals run bash, coreutils and
-  OpenSSH as WASIX packages in the page, started on demand, in place of the
-  app's own shell. The network components stay in the app's Go
-  WebAssembly. The in-app Linux's TCP goes out through its dialer, and
-  `tailscale`, `wg-quick`, `wg`, `xray`, `hc` and `nc` there are helpers
-  that run the Go side's commands. The app's own connections to each
-  machine's hc stay on the app's SSH and do not need the in-app Linux.
-  Both read the same `~/.ssh/config`, `known_hosts` and device key. Until
-  the spike holds and the owner agrees the full plan, the next point
-  stands as is.
+- **The in-app Linux** (the owner, 2026-12-11; built 2026-12-13 to
+  2026-12-17, docs/in-app-linux.md): This computer's terminals run bash,
+  coreutils, OpenSSH, grep, less, nano and git as Wasmer's WASIX packages
+  in a worker, started with the first terminal and ended 30 s after the
+  last. The network components stay in the app's Go WebAssembly. The
+  in-app Linux's TCP goes out through its dialer, and `tailscale`,
+  `wg-quick`, `wg`, `xray`, `hc` and `nc` there are helpers that run the
+  Go side's commands. The app's own connections to each machine's hc stay
+  on the app's SSH and do not need the in-app Linux. Both read the same
+  `~/.ssh/config`, `known_hosts` and device key. Where the in-app Linux
+  cannot start, a terminal runs the app's own shell instead.
 - **This computer runs terminals only** (the owner, 2026-12-05). herdr-app
   marks it as `null` (a space's `machine`, `machines()`, `on` omitted). The
-  in-app core runs its terminals, each in the app's own shell (`ssh`, `hc
+  in-app core runs its terminals, each running bash in the in-app Linux
+  (above); mods' `exec` there runs in the app's own shell (`ssh`, `hc
   machine`, `hc label` and a few file commands over the app's home); no
   agents run there. As hc does for its terminals, the in-app core keeps a
   screen for each of them, on the ghostty engine the window runs, and
