@@ -7,19 +7,22 @@
 //!
 //! Frames both ways: type (u8), length (u32 LE), payload.
 //!   helper → page: 0 start (cols u16, rows u16, flags u8: stdin, stdout,
-//!                  stderr a terminal; then the working folder and argv,
-//!                  each ending in NUL),
+//!                  stderr a terminal; then the working folder, the
+//!                  terminal's id (HERDR_TTY) and argv, each ending in NUL),
 //!                  1 input, 2 resize (cols u16, rows u16), 3 end of input
 //!   page → helper: 1 stdout, 5 stderr, 7 the terminal (the Go side's
 //!                  echo and questions: to stderr or stdout, whichever is
-//!                  the terminal), 6 wants input (u8: 1 yes, 0 no),
-//!                  4 exit (status i32)
+//!                  the terminal), 6 wants input from a piped stdin (u8:
+//!                  1 yes, 0 no), 4 exit (status i32)
 //!
-//! Input is read only while the Go side's command waits for it, so what is
-//! typed meanwhile stays with bash, and a script's stdin is not taken by a
-//! command that never reads it. While it reads a terminal, the terminal is
-//! raw (no echo, no line buffering): the Go side's terminal echoes, edits
-//! the line and takes Ctrl+C; otherwise the terminal stays as bash left it.
+//! A terminal's input is read as it comes, with the terminal raw (no echo,
+//! no line buffering) from start to end: the Go side's terminal echoes,
+//! edits the line, takes Ctrl+C and Ctrl+D, and keeps what its command did
+//! not read, which the page gives back to the terminal at the end (so
+//! type-ahead is bash's). The terminal's mode changes only at the start and
+//! the end: WASIX reorders a line typed while it changes. A piped stdin is
+//! read only while the Go side's command waits on it, so a script's stdin
+//! is not taken by a command that never reads it.
 //!
 //! Plain wasm32-wasip1 Rust with the few WASIX calls declared by hand
 //! (wasmer-wasix 0.706.0: sock_open, sock_connect, tty_get, tty_set,
@@ -167,6 +170,7 @@ fn run() -> std::io::Result<i32> {
 
     let saved = tty();
     let mut term = Terminal { saved, raw: false };
+    term.set_raw(true);
     let flag = |f: fn(&Tty) -> bool| saved.map(|t| f(&t)).unwrap_or(false);
     let (stdin_tty, stdout_tty, stderr_tty) = (flag(|t| t.stdin_tty), flag(|t| t.stdout_tty), flag(|t| t.stderr_tty));
     let any_tty = stdin_tty || stdout_tty || stderr_tty;
@@ -177,6 +181,8 @@ fn run() -> std::io::Result<i32> {
     start.extend_from_slice(&(rows as u16).to_le_bytes());
     start.push(stdin_tty as u8 | (stdout_tty as u8) << 1 | (stderr_tty as u8) << 2);
     start.extend_from_slice(cwd().as_bytes());
+    start.push(0);
+    start.extend_from_slice(std::env::var("HERDR_TTY").unwrap_or_default().as_bytes());
     start.push(0);
     for a in &argv {
         start.extend_from_slice(a.as_bytes());
@@ -195,7 +201,7 @@ fn run() -> std::io::Result<i32> {
         let mut subs = Vec::new();
         sub(&mut subs, 1, Some(fd), 0);
         let mut n = 1;
-        if input_open && wanted {
+        if input_open && (stdin_tty || wanted) {
             sub(&mut subs, 0, Some(0), 0);
             n += 1;
         }
@@ -250,7 +256,6 @@ fn run() -> std::io::Result<i32> {
                             }
                             6 => {
                                 wanted = body.first() == Some(&1);
-                                term.set_raw(wanted && input_open);
                             }
                             4 => {
                                 return Ok(i32::from_le_bytes(body[..4].try_into().unwrap()));
@@ -263,7 +268,6 @@ fn run() -> std::io::Result<i32> {
                     let k = stdin.read(&mut buf)?;
                     if k == 0 {
                         input_open = false;
-                        term.set_raw(false);
                         frame(&mut sock, 3, &[])?;
                     } else {
                         frame(&mut sock, 1, &buf[..k])?;

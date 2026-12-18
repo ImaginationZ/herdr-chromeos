@@ -1,0 +1,24 @@
+# /etc/profile of the in-app Linux (docs/in-app-linux.md, *The in-app
+# core's terminals*): read by the `bash -l` each of This computer's
+# terminals runs. As Debian's, it reads /etc/bash.bashrc for an
+# interactive bash. A home with none of ~/.bash_profile, ~/.bash_login and
+# ~/.profile reads ~/.bashrc, as Debian's default ~/.profile (/etc/skel)
+# would have it read.
+#
+# HERDR_CD is the terminal's folder: the in-app Linux starts a login shell
+# at / (the SDK cannot start a program in a mounted folder), and it goes
+# there first.
+
+if [ -n "${HERDR_CD-}" ]; then
+  cd -- "$HERDR_CD" 2>/dev/null || cd
+  unset HERDR_CD
+fi
+
+if [ "${PS1-}" ] && [ "${BASH-}" ] && [ "$BASH" != "/bin/sh" ]; then
+  if [ -f /etc/bash.bashrc ]; then
+    . /etc/bash.bashrc
+  fi
+  if [ ! -e "$HOME/.bash_profile" ] && [ ! -e "$HOME/.bash_login" ] && [ ! -e "$HOME/.profile" ] && [ -f "$HOME/.bashrc" ]; then
+    . "$HOME/.bashrc"
+  fi
+fi

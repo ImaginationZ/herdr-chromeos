@@ -70,37 +70,26 @@ func TestRunWithPipes(t *testing.T) {
 	}
 }
 
-// A command that reads the terminal says so; one that does not, never does,
-// so what is typed meanwhile stays where it is (bash's, in the in-app Linux).
-func TestTerminalSaysWhenItWaits(t *testing.T) {
-	var w waits
-	r := runOn(t, newHost(t), w.f, "sh", "-c", "echo first; cat; echo after")
+// What a command did not read is the terminal's still: a helper gives it
+// back to bash when the command ends (TTY.Pending).
+func TestTerminalKeepsWhatWasNotRead(t *testing.T) {
+	r := run(t, newHost(t), "sh", "-c", "echo first; cat; echo after")
 	r.wait("first\r\n")
-	deadline := time.Now().Add(5 * time.Second)
-	for len(w.list()) == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if got := w.list(); len(got) != 1 || !got[0] {
-		t.Fatalf("cat waiting: %v", got)
-	}
 	r.typed("hi\r")
 	r.wait("hi\r\nhi\r\n")
 	r.typed("\x04")
 	r.wait("after\r\n")
-	if status := r.exited(); status != 0 {
-		t.Fatalf("status %d", status)
-	}
-	got := w.list()
-	if got[len(got)-1] {
-		t.Fatalf("still waiting after cat: %v", got)
-	}
+	r.exited()
 
-	var quiet waits
-	r2 := runOn(t, newHost(t), quiet.f, "sh", "-c", "echo only")
+	r2 := run(t, newHost(t), "sh", "-c", "echo only")
+	r2.typed("ls -l\r")
 	r2.wait("only\r\n")
 	r2.exited()
-	if len(quiet.list()) != 0 {
-		t.Fatalf("echo said it waited: %v", quiet.list())
+	if got := string(r2.tty.Pending()); got != "ls -l\r" {
+		t.Fatalf("pending %q, want what was typed", got)
+	}
+	if got := r2.tty.Pending(); len(got) != 0 {
+		t.Fatalf("pending twice: %q", got)
 	}
 }
 

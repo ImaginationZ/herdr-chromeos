@@ -190,15 +190,8 @@ type running struct {
 
 func run(t *testing.T, h Host, argv ...string) *running {
 	t.Helper()
-	return runOn(t, h, nil, argv...)
-}
-
-// runOn is run with wait set on the terminal before the shell starts (TTY.OnWait).
-func runOn(t *testing.T, h Host, wait func(bool), argv ...string) *running {
-	t.Helper()
 	out := &screen{}
 	tty := NewTTY(out, 80, 24)
-	tty.OnWait(wait)
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &running{t: t, tty: tty, out: out, done: make(chan int, 1), cancel: cancel}
 	go func() { r.done <- New(h, tty).Run(ctx, argv, nil, "") }()

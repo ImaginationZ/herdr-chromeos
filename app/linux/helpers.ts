@@ -6,9 +6,11 @@
 // herdrSsh.shell, as one of This computer's terminals would, and passes
 // the bytes both ways. The frames are the helper's (linux/helper/src/main.rs).
 //
-// The Go side says when its command waits for input (`wants`), and the
-// helper reads its stdin only then, so what is typed meanwhile stays with
-// bash. A stdin that is not a terminal ends with the helper's end of input.
+// A terminal's input goes to the Go side as it is typed; what its command
+// did not read comes back at the end (`pending`) and goes to the terminal
+// again (`giveBack`), so type-ahead is bash's. A piped stdin is read only
+// while the command waits on it (`wants`), and ends with the helper's end
+// of input.
 
 import type { TcpCarrier } from "../../src/carrier/carrier.ts";
 
@@ -27,7 +29,8 @@ export interface HelperSpec {
   /** The terminal itself, as a terminal's echo goes there and not to stdout. */
   writeTerminal(bytes: Uint8Array): void;
   wants(waiting: boolean): void;
-  exit(status: number): void;
+  /** The end: its status, and what was typed at the terminal and not read. */
+  exit(status: number, pending?: Uint8Array): void;
 }
 
 export interface HelperProgram {
@@ -51,8 +54,11 @@ function frame(type: number, body: Uint8Array): Uint8Array {
   return out;
 }
 
+/** Puts bytes back in the in-app Linux terminal of that id (HERDR_TTY, app/linux/worker.ts). */
+export type GiveBack = (tty: number, bytes: Uint8Array) => void;
+
 /** One helper's connection, answered in the page. */
-export function helperCarrier(run: RunHelper): TcpCarrier {
+export function helperCarrier(run: RunHelper, giveBack: GiveBack = () => {}): TcpCarrier {
   let data: (b: Uint8Array) => void = () => {};
   const early: Uint8Array[] = [];
   let listening = false;
@@ -74,7 +80,7 @@ export function helperCarrier(run: RunHelper): TcpCarrier {
     const dv = new DataView(body.buffer, body.byteOffset, body.byteLength);
     if (type === 0) {
       const flags = body[4]!;
-      const [cwd = "", ...argv] = dec.decode(body.subarray(5)).split("\0").slice(0, -1);
+      const [cwd = "", tty = "", ...argv] = dec.decode(body.subarray(5)).split("\0").slice(0, -1);
       const started = run({
         argv,
         cwd,
@@ -87,7 +93,10 @@ export function helperCarrier(run: RunHelper): TcpCarrier {
         writeErr: (b) => !done && push(frame(5, new Uint8Array(b))),
         writeTerminal: (b) => !done && push(frame(7, new Uint8Array(b))),
         wants: (waiting) => !done && push(frame(6, Uint8Array.of(waiting ? 1 : 0))),
-        exit: finish,
+        exit: (status, pending) => {
+          if (pending?.byteLength && /^\d+$/.test(tty)) giveBack(Number(tty), new Uint8Array(pending));
+          finish(status);
+        },
       });
       if ("error" in started) {
         push(frame(5, enc.encode(`${argv[0]}: ${started.error}\n`)));

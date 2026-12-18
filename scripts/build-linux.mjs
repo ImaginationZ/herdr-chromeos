@@ -30,7 +30,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { constants, gzipSync } from "node:zlib";
-import { readWebc } from "./webc.mjs";
+import { decodeCbor, readWebc } from "./webc.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const PATCHES = join(root, "patches/wasmer-sdk");
@@ -181,7 +181,7 @@ export async function buildLinux(out) {
   writeFileSync(join(out, "sdk/pkg/wasmer_sdk_js_bg.wasm.gz"), gz(readFileSync(join(sdkDir, "pkg/wasmer_sdk_js_bg.wasm"))));
 
   // 3. The packages
-  const desc = { sdk: sdkPin.version, webc: [], modules: {}, commands: {}, files: {}, fileBytes: {}, env: {} };
+  const desc = { sdk: sdkPin.version, webc: [], registry: {}, modules: {}, commands: {}, files: {}, fileBytes: {}, env: {} };
   const written = new Map(); // sha256 → file name, so the same bytes go in once
   const put = (name, bytes) => {
     const sha = createHash("sha256").update(bytes).digest("hex");
@@ -192,6 +192,21 @@ export async function buildLinux(out) {
   };
   for (const name of ["wasmer/bash", "wasmer/coreutils", "wasmer/grep", "wasmer/sed", "wasmer/nano", "wasmer/less"]) {
     desc.webc.push(put(`${name.split("/")[1]}.webc`, got.get(name)));
+  }
+  // bash's package names wasmer/coreutils as a dependency, which the SDK
+  // looks up in Wasmer's registry even with the package loaded. The worker
+  // answers that lookup with the pinned package (app/linux/worker.ts), so
+  // nothing is asked of the registry: its answer, as the registry gives it.
+  for (const name of ["wasmer/coreutils"]) {
+    const pin = all.find((p) => p.name === name);
+    const bytes = got.get(name);
+    desc.registry[name] = {
+      version: pin.version,
+      sha256: pin.pin,
+      file: put(`${name.split("/")[1]}.webc`, bytes),
+      size: bytes.length,
+      manifest: JSON.stringify(decodeCbor(readWebc(bytes).manifest)),
+    };
   }
 
   // OpenSSH: ssh, scp and ssh-keygen; scp starts /usr/bin/ssh.
@@ -206,6 +221,8 @@ export async function buildLinux(out) {
   // The helper: its commands are the page's to name (app/linux/worker.ts).
   desc.modules.helper = put("herdr-helper.wasm", got.get("linux/helper"));
   desc.files["/usr/bin/ssh-copy-id"] = got.get("openssh/openssh-portable/contrib/ssh-copy-id").toString("utf8");
+  // bash's login files: the prompt and OSC 7 for This computer's terminals (linux/etc/).
+  for (const name of readdirSync(join(root, "linux/etc"))) desc.files[`/etc/${name}`] = readFileSync(join(root, "linux/etc", name), "utf8");
 
   // git: its command, and its files where its build put them (/nix/store/…), but what GIT_LEFT_OUT names.
   const git = readWebc(got.get("kilyanni/git"));

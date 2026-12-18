@@ -278,18 +278,26 @@ export async function startRig(opts: { headed?: boolean; args?: string[]; connec
 }
 
 /**
- * The rig's page installed as a dev-mode IWA, in a profile of its own: Chrome
- * serves isolated-app://<id>/ from the rig's server and gives it what an
- * installed app has, Direct Sockets (TCPSocket, TCPServerSocket) included,
- * which a plain page never gets. Resolves the context and the app's origin.
+ * The rig's build (dist/iwa) installed as an IWA, in a profile of its own:
+ * signed into a web bundle with a key made for this run, as a release is,
+ * and installed from that file. Chrome serves isolated-app://<id>/ from the
+ * bundle and gives it what an installed app has, Direct Sockets (TCPSocket,
+ * TCPServerSocket) included, which a plain page never gets. Not Chrome's
+ * install from a URL (a dev-mode proxy to the rig's server): there a worker
+ * started after the first never runs, so the in-app Linux's own workers
+ * never start. Resolves the context and the app's origin.
  */
-export async function installIwa(rig: Rig, args: string[] = LAUNCH_ARGS): Promise<{ ctx: BrowserContext; origin: string; close(): Promise<void> }> {
+export async function installIwa(_rig: Rig, args: string[] = LAUNCH_ARGS): Promise<{ ctx: BrowserContext; origin: string; close(): Promise<void> }> {
   const dir = await mkdtemp(join(tmpdir(), "herdr-iwa-"));
+  const signed = await mkdtemp(join(tmpdir(), "herdr-iwa-bundle-"));
+  const bundle = join(signed, "app.swbn");
+  const made = Bun.spawnSync(["node", join(root, "scripts/bundle.mjs"), join(root, "dist/iwa"), "--key", join(signed, "key.pem"), "--out", bundle], { stdout: "ignore", stderr: "pipe" });
+  if (made.exitCode !== 0) throw new Error(`could not sign dist/iwa: ${made.stderr.toString()}`);
   const ctx = await chromium.launchPersistentContext(dir, {
     channel: "chromium",
     headless: true,
     viewport: { width: 1100, height: 760 },
-    args: [...args, "--enable-features=IsolatedWebApps,IsolatedWebAppDevMode,DirectSockets", `--install-isolated-web-app-from-url=${rig.origin}`],
+    args: [...args, "--enable-features=IsolatedWebApps,IsolatedWebAppDevMode,DirectSockets", `--install-isolated-web-app-from-file=${bundle}`],
   });
   // The install's app ID is in the profile's preferences once Chrome writes them.
   let origin = "";
@@ -298,7 +306,8 @@ export async function installIwa(rig: Rig, args: string[] = LAUNCH_ARGS): Promis
     origin = /isolated-app:\/\/[a-z0-9]+/.exec(prefs)?.[0] ?? "";
     if (!origin && Date.now() > end) {
       await ctx.close();
-      throw new Error(`Chrome did not install ${rig.origin} as an IWA`);
+      await rm(signed, { recursive: true, force: true });
+      throw new Error("Chrome did not install dist/iwa as an IWA");
     }
   }
   // A TCPSocket to loopback or the local network needs Chrome's local network access: where Chrome asks the
@@ -310,6 +319,7 @@ export async function installIwa(rig: Rig, args: string[] = LAUNCH_ARGS): Promis
     async close() {
       await ctx.close().catch(() => {});
       await rm(dir, { recursive: true, force: true });
+      await rm(signed, { recursive: true, force: true });
     },
   };
 }
@@ -630,6 +640,8 @@ export function savedCore(page: Page): Promise<SavedCore> {
         r.onerror = () => reject(r.error);
         r.onsuccess = () => {
           const db = r.result;
+          // A home file: text before 0.9, then { data, mtime } (app/store.ts).
+          const text = (v: unknown) => (typeof v === "string" ? v : typeof (v as { data?: unknown })?.data === "string" ? (v as { data: string }).data : "");
           const get = (store: string, key: string) =>
             new Promise<unknown>((res, rej) => {
               if (!db.objectStoreNames.contains(store)) return res(undefined);
@@ -652,8 +664,8 @@ export function savedCore(page: Page): Promise<SavedCore> {
             resolve({
               machines: (machines as SavedCore["machines"]) ?? [],
               pins: (pins as SavedCore["pins"]) ?? {},
-              config: typeof config === "string" ? config : "",
-              knownHosts: typeof knownHosts === "string" ? knownHosts : "",
+              config: text(config),
+              knownHosts: text(knownHosts),
               version,
               key: key !== undefined,
               docs: (docs as SavedCore["docs"]) ?? {},

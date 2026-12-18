@@ -177,7 +177,11 @@ export class InAppLinux {
   async #open(host: string, port: number): Promise<TcpCarrier> {
     if (`${host}:${port}` !== HELPER_ADDRESS) return this.#o.openCarrier(host, port);
     if (!this.#o.helpers) throw new Error("connection refused");
-    return helperCarrier(this.#o.helpers.run);
+    // What a helper's command did not read goes back to the terminal it ran in.
+    return helperCarrier(this.#o.helpers.run, (tty, b) => {
+      const r = this.#running;
+      if (r?.programs.get(tty)?.live) this.#send(r, { t: "input", id: tty, b });
+    });
   }
 
   #onMessage(r: Running, m: FromWorker, started: (ms: number) => void, failed: (e: Error) => void): void {

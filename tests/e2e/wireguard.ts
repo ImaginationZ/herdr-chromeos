@@ -171,7 +171,8 @@ try {
   // 7. wg-quick down: the tunnel's address is out of reach again, and stays down after a reload.
   await typeIn(page, here2, `clear; wg-quick down wg0; ssh tester@${world.address} echo still-$((9*9)); echo status=$?\n`);
   await screenShows(page, here2, "[#] wg0 down");
-  await screenShows(page, here2, "status=255");
+  // ssh exits 255; Wasmer reports any status above 78 as 79.
+  await screenShows(page, here2, "status=79");
   if ((await screenOf(page, here2)).includes("still-81")) throw new Error("reached the tunnel's address with the tunnel down");
   await load(rig, page, query);
   const here3 = await spaceHere(page);
@@ -180,7 +181,8 @@ try {
   step(7, "wg-quick down: no route there, and not back after a reload");
 
   // The machine's lines retry while the tunnel is down: refused by the relay, which reaches loopback only.
-  const real = problems.filter((p) => !/Failed to load resource|WebSocket connection to .* failed/.test(p));
+  // Step 7's ssh in the in-app Linux is refused the same way, and the SDK logs each refused connection.
+  const real = problems.filter((p) => !/Failed to load resource|WebSocket connection to .* failed|\[wasmer-wisp\] connectTcp failed/.test(p));
   if (real.length) throw new Error(`the page reported problems:\n${real.join("\n")}`);
   log(`wireguard: PASS (screenshots: ${shots.join(", ")})`);
 } catch (e) {

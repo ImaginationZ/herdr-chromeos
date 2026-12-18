@@ -203,10 +203,13 @@ the build checks it, as it checks the downloads.
   is not the terminal gets no `\r`; a piped stdin ends with the helper's
   end of input (`wg genkey | wg pubkey`). The Go side's echo and questions
   go to the terminal, not to a redirected stdout.
-- **Input only when read**: the Go side says when its command waits for
-  input (`wants`), and the helper reads its stdin only then, with the
-  terminal raw so the Go side echoes and edits the line. Type-ahead stays
-  with bash, and a script's stdin is left to the commands that read it.
+- **The terminal's input**: at a terminal, the helper sets it raw once at
+  start, reads it the whole time, and sets it back at the end; the Go side
+  echoes and edits the line. What its command did not read goes back to
+  bash's terminal when it ends (the worker's program named by
+  `HERDR_TTY`), so type-ahead still reaches bash. A piped stdin is read
+  only when the Go side says its command waits for input (`wants`), so a
+  script's stdin is left to the commands that read it.
 - **Ctrl+C**: while the Go side reads, it reaches the Go side as a byte, as
   now; otherwise the terminal sends the helper `SIGINT`, the helper ends,
   and the page stops the command (51 ms in the test).
@@ -217,8 +220,8 @@ the build checks it, as it checks the downloads.
 
 Known limits that stay until Wasmer changes:
 
-- Exit statuses from 79 up arrive in bash as 79; a helper ended by Ctrl+C
-  shows 27 (WASI's `EINTR`), not 130.
+- Exit statuses from 79 up arrive in bash as 79: `ssh`'s 255 among them,
+  and a helper ended by Ctrl+C, which would show 130 on Linux.
 - WASIX sends no `SIGWINCH`, so a helper reads the size every 250 ms while
   it runs; nothing polls while no helper runs.
 
@@ -226,6 +229,9 @@ Known limits that stay until Wasmer changes:
 
 Every package is fetched by the build, checked by SHA-256, and put in the
 Web Bundle: no download when a terminal starts, and the app works offline.
+The worker fetches nothing but the app's own files; the SDK's lookup of
+bash's dependency in Wasmer's registry is answered from the pinned package
+(*Step 5's findings*).
 
 Sizes as the build writes them (scripts/build-linux.mjs), gzipped, then
 as unpacked in the worker:
@@ -275,8 +281,9 @@ The IWA's CSP (`scripts/csp-check.mjs`, `IWA_CSP`) stays as it is:
   origin isolation, which an IWA always has; the plain web app outside the
   IWA gets the in-app Linux only where `crossOriginIsolated` is true, and
   the Go shell otherwise.
-- `scripts/csp-check.mjs` runs the release build with an in-app Linux
-  terminal open, and the e2e tests run under the same policy.
+- `scripts/csp-check.mjs` runs the test build with an in-app Linux
+  terminal open, and the e2e tests run under the same policy; those that
+  need an installed app install a signed Web Bundle of the test build.
 
 ## Steps
 
@@ -299,10 +306,12 @@ the Chromebook before the whole is done, as with every version.
    `app/linux/helpers.ts`, the Go side's `wants`, piped stdin with its
    end, stderr and the terminal apart, `nc`, the names per variant;
    `tests/e2e/linux-helpers.ts`; *Step 4's findings* below.
-5. **This computer's terminals on bash**: `spawn` to the in-app Linux, the
-   30 s close, the fallback to the Go shell. E2e: a terminal opened from
-   the sidebar runs bash; `ssh` to testsshd over testtailnet; `hc machine
-   add` through the helper; the worker gone after the last terminal.
+5. **This computer's terminals on bash** (done 2026-12-16):
+   `app/linux/spawn.ts` (bash for This computer, the Go shell when the
+   in-app Linux cannot start), `linux/etc/` (`/etc/profile` and
+   `/etc/bash.bashrc`: the folder to start in, the prompt, OSC 7,
+   `clear`), the terminal fixes in the worker; every e2e test now types
+   into bash; *Step 5's findings* below.
 6. **Docs and checks**: herdr-parity.md's deviations 2, 3, 5 and 9, the
    glossary (*Shell*, *In-app Linux*), docs/power.md's figures with bash
    idle and hidden, DESIGN.md's *The Herdr app's interface*.
@@ -389,11 +398,48 @@ afterwards; Ctrl+C ends a helper. Found on the way:
   a line typed between a program's end and bash's next prompt is lost,
   and Ctrl+D at a terminal does not end `cat`'s input.
 
+### Step 5's findings
+
+Every e2e test passes with This computer's terminals on bash, the
+installed-app tests (`xray.ts`, `tailnet6.ts`) included, and `bun test`,
+the Go tests and `csp-check.mjs` pass. bash shows its prompt about 2.2 s
+after the app opens in the installed app. Found on the way:
+
+- **The registry, at every start**: bash's package names
+  `wasmer/coreutils` as a dependency, and the SDK looks it up in Wasmer's
+  registry even with the same package loaded. The IWA's policy allows
+  `https:`, so since step 2 every start of the in-app Linux downloaded
+  coreutils (12.7 MB) from Wasmer's CDN. The build now puts the
+  registry's answer for the pinned package in `linux.json`
+  (`scripts/webc.mjs` reads the manifest's CBOR), the worker answers both
+  requests from it, and it refuses every other fetch outside the app. The
+  start fell from about 2.0 s to 0.8 s.
+- **Chrome's install from a URL** (a dev-mode proxy, which the e2e tests
+  used) starts no worker after the first, so the SDK's own workers never
+  ran and bash never started. The same build signed into a Web Bundle
+  and installed from the file, as ChromeOS installs a release, works; the
+  tests now install it that way, signed with a key made for each run.
+- **No `\r` before `\n`**: WASIX's terminal does not add it, so the
+  worker does, as a Linux terminal's `onlcr` would.
+- **A resize while bash starts ends it** with status 27 (WASI's `EINTR`):
+  `SIGWINCH`'s default is to end the program. The worker holds a resize
+  until bash's first prompt (its OSC 7) or 2 s after its first output,
+  then gives only the last size; a login shell starts with no `exec`,
+  which a resize would also end.
+- **Changing the terminal's mode with a line half read reorders the
+  bytes** ("yes" arrived as "eys"). So a helper sets the terminal raw once
+  for its whole run and gives back what was not read (*Helpers*), instead
+  of switching it each time the Go side reads.
+- **No ncurses**: `clear` is a function in `/etc/bash.bashrc`.
+- **OpenSSH and the WebCrypto key**: a test that ran `ssh-copy-id` with
+  the older key (`iwa.ts`, step 12) now runs it in the Go shell, since
+  OpenSSH cannot use that key and `127.0.0.1` is the in-app Linux's own.
+
 ## Still unknown
 
-- Direct Sockets in the installed IWA for the in-app Linux: the same
-  carriers as the app's SSH, so the same answer, but not yet seen.
+- Direct Sockets in the installed IWA for the in-app Linux on a
+  Chromebook: the same carriers as the app's SSH, so the same answer, but
+  not yet seen there.
 - git's remotes over `ssh` and `https` (git starts `ssh` itself; git is
-  built with asyncify); step 5 answers them.
-- How much of the runtime's stdio bug shows in a real terminal (step 5).
+  built with asyncify): not tried yet.
 - The idle and hidden-window cost on the HP Chromebook with bash at its prompt.

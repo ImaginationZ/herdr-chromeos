@@ -20,8 +20,11 @@ package main
 //	stdinPipe, stdoutPipe, stderrPipe,  // true: that stream is not the terminal
 //	writeErr(bytes) {...},              // stderr, apart from stdout
 //	writeTerminal(bytes) {...},         // the terminal itself: echo and questions
-//	wants(waiting) {...},               // a command waits for input (true), has some (false)
+//	wants(waiting) {...},               // a command waits on the piped stdin (true), has some (false)
 //	p.end();                            // the end of a piped stdin
+//
+// and exit(status, pending): pending is what was typed at the terminal and
+// not read, which the helper gives back to the terminal.
 
 import (
 	"context"
@@ -99,8 +102,6 @@ func startShell(_ js.Value, args []js.Value) any {
 	if o.Get("stdinPipe").Truthy() {
 		pipe = shell.NewPipe(ctx, wants)
 		std.In = pipe
-	} else if wants != nil {
-		tty.OnWait(wants)
 	}
 	if o.Get("stdoutPipe").Truthy() {
 		std.Out = jsWriter{o.Get("write")}
@@ -116,8 +117,9 @@ func startShell(_ js.Value, args []js.Value) any {
 	go func() {
 		status := sh.RunWith(ctx, argv, env, cwd, std)
 		cancel()
+		pending := tty.Pending()
 		tty.Close()
-		exit.Invoke(status)
+		exit.Invoke(status, uint8Array(pending))
 	}()
 	return js.ValueOf(map[string]any{
 		"input": js.FuncOf(func(_ js.Value, a []js.Value) any {

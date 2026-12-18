@@ -21,4 +21,4 @@ webc wasmer/less 685.0.1 6a4d00fa1bc7cedd8f7561d0c539c999c778bf1708a3e3912e616b2
 webc kilyanni/git 2.52.0 c05d336334550ed81c35e330a0f1e4162c06ee28035c7c119c5f2c92e663241b
 webc icedcoffee/openssh 9.9.2 53e35590b62626e4d3bafbacb29cd0d61451c9c2e897e1b5e1d500490d510de2
 file openssh/openssh-portable/contrib/ssh-copy-id V_9_9_P2 d6666d3a3e50681936374efa7a3ae1000fffaffc57d597c6dfa7a75378927437
-build linux/helper 0.0.0 3f8e1d7be62fba6cc764d35bd67adb82365e0abd3f54d949315b027902756b8e
+build linux/helper 0.0.0 f402f11b769ffa14b91130d8e2df635ad5ef2dfe28d75cc8c4b66cb323f70208

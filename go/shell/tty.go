@@ -30,10 +30,6 @@ type TTY struct {
 	cols    int
 	rows    int
 	resize  []func(cols, rows int)
-	// wait, when set, is told when a reader starts waiting for input (true)
-	// and when it has some (false): a helper in the in-app Linux passes
-	// what is typed only then, so type-ahead stays with bash (OnWait).
-	wait func(waiting bool)
 }
 
 // NewTTY is a terminal of cols × rows that writes to out.
@@ -155,27 +151,13 @@ func (t *TTY) ReadContext(ctx context.Context, p []byte) (n int, err error) {
 		defer stop()
 	}
 	t.mu.Lock()
-	var waited func(bool)
-	defer func() {
-		t.mu.Unlock()
-		if waited != nil {
-			waited(false)
-		}
-	}()
+	defer t.mu.Unlock()
 	for len(t.buf) == 0 {
 		if t.closed {
 			return 0, io.EOF
 		}
 		if err := ctx.Err(); err != nil {
 			return 0, err
-		}
-		if waited == nil && t.wait != nil {
-			// Said outside the lock: what it calls may type at once.
-			waited = t.wait
-			t.mu.Unlock()
-			waited(true)
-			t.mu.Lock()
-			continue
 		}
 		t.cond.Wait()
 	}
@@ -184,12 +166,15 @@ func (t *TTY) ReadContext(ctx context.Context, p []byte) (n int, err error) {
 	return n, nil
 }
 
-// OnWait sets f to be told when a reader waits for input and when it has
-// some; nil for none.
-func (t *TTY) OnWait(f func(waiting bool)) {
+// Pending takes what was typed and not read: a helper in the in-app Linux
+// gives it back to the terminal when its command ends, so type-ahead the
+// command did not read is bash's, as a terminal's input queue keeps it.
+func (t *TTY) Pending() []byte {
 	t.mu.Lock()
-	t.wait = f
-	t.mu.Unlock()
+	defer t.mu.Unlock()
+	b := t.buf
+	t.buf = nil
+	return b
 }
 
 // unread puts bytes read too far back in front of what is still to read.

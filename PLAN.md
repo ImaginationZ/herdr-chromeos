@@ -545,6 +545,16 @@ bash), takes a piped stdin and its end, and keeps stderr and the terminal
 apart. Found: Wasmer's `ssh` cannot fork, so `ProxyCommand` and
 `ProxyJump` fail in the in-app Linux. `tests/e2e/linux-helpers.ts` passes.
 
+**Step 5 done** (2026-12-16, in-app-linux.md, *Step 5's findings*): This
+computer's terminals run `bash -l` in the in-app Linux, with the Go shell
+when it cannot start; `/etc/profile` and `/etc/bash.bashrc` give the
+prompt, OSC 7 and `clear`. Found: since step 2 the SDK downloaded
+coreutils (12.7 MB) from Wasmer's registry at every start, for bash's
+dependency; the worker now answers that lookup from the pinned package and
+fetches nothing outside the app (start 0.8 s). The e2e tests install the
+app from a signed Web Bundle, as Chrome's install from a URL starts no
+second worker. Every e2e test passes.
+
 ### After M5: networks and personal mods
 
 Proposed 2026-12-05, agreed with the owner to plan; each step starts only

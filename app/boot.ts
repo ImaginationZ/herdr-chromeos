@@ -31,6 +31,7 @@ import { deviceKey, indexedDbStore, olderKey } from "./device-key.ts";
 import { AppHome, HOME, homeReader, OLDER_KEY, OLDER_KEY_PUB } from "./home.ts";
 import { KnownHosts } from "./known-hosts.ts";
 import { InAppLinux } from "./linux/host.ts";
+import { LINUX_SHELL, linuxSpawn } from "./linux/spawn.ts";
 import { addressOf, legacyConfig, legacyPins, SshLines } from "./machine.ts";
 import { Questions, RELAY_KEY } from "./questions.ts";
 import { addMachine, AppCore } from "./session.ts";
@@ -230,7 +231,11 @@ async function main(): Promise<void> {
   const host = shellHost({ core: () => inApp!, lines, home, knownHosts, keys, openCarrier });
   // Each of This computer's terminals keeps a screen on the engine the views use (docs/in-app-core.md).
   const screens = () => loadGhosttyCore({ scrollbackLimit: SCREEN_HISTORY_BYTES });
-  const core = await startCore({ storage: coreStorage(store), openLink: lines.openLink, name: CORE_NAME, spawn: shellSpawn(() => host), shell: ["sh"], home: HOME, screens });
+  // This computer's terminals run bash in the in-app Linux, or This computer's shell where it cannot run
+  // (app/linux/spawn.ts); mods' exec stays on the shell (the owner, 2026-12-15).
+  const spawn = linuxSpawn(linux, shellSpawn(() => host));
+  const shell = globalThis.crossOriginIsolated === true ? LINUX_SHELL : ["sh"];
+  const core = await startCore({ storage: coreStorage(store), openLink: lines.openLink, name: CORE_NAME, spawn, shell, home: HOME, screens });
   inApp = core;
   const app = new AppCore(core, lines);
 

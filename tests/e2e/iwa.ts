@@ -555,8 +555,10 @@ try {
   const homeText = (page: Page, path: string) =>
     page.evaluate((p) => (Reflect.get(window, "herdrHome") as { readTextFile(p: string): Promise<string | null> }).readTextFile(p), path);
   if (!(await homeText(four, "~/.ssh/id_ed25519_webcrypto.pub"))?.startsWith(fourLine)) problems.push("after the update, ~/.ssh/id_ed25519_webcrypto.pub is not the older key's line");
-  await typeIn(four, here6, "ssh-copy-id e2e-v4-box\n");
-  await screenShows(four, here6, "Number of key(s) added: 1");
+  // Through This computer's shell (a mod's exec): OpenSSH's ssh-copy-id in bash cannot use the older key,
+  // which WebCrypto holds and never gives out, and its 127.0.0.1 is the in-app Linux's own.
+  const copied = await four.evaluate(() => (Reflect.get(window, "herdrWindow") as any).ws.o.herdr.exec("ssh-copy-id", ["e2e-v4-box"]));
+  if (!`${copied.stdout}${copied.stderr}`.includes("Number of key(s) added: 1")) problems.push(`ssh-copy-id in This computer's shell: ${JSON.stringify(copied)}`);
   await typeIn(four, here6, "rm ~/.ssh/id_ed25519_webcrypto; ls ~/.ssh\n");
   await four.waitForTimeout(500);
   if ((await homeText(four, "~/.ssh/id_ed25519_webcrypto")) !== null) problems.push("rm ~/.ssh/id_ed25519_webcrypto did not forget the older key");

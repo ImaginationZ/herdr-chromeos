@@ -97,3 +97,50 @@ export function readWebc(bytes) {
   }
   return result;
 }
+
+/**
+ * Decodes CBOR (RFC 8949) as far as a webc manifest uses it: integers,
+ * byte and text strings, arrays, maps, tags (their content), true, false,
+ * null and floats. Byte strings come back as arrays of numbers, as serde's
+ * JSON writes them.
+ */
+export function decodeCbor(bytes) {
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = 0;
+  const arg = (info) => {
+    if (info < 24) return info;
+    const n = 1 << (info - 24);
+    if (info > 27) throw new Error(`cbor: argument ${info} not handled`);
+    const v = n === 1 ? b[at] : n === 2 ? b.readUInt16BE(at) : n === 4 ? b.readUInt32BE(at) : Number(b.readBigUInt64BE(at));
+    at += n;
+    return v;
+  };
+  const item = () => {
+    const head = b[at++];
+    const major = head >> 5;
+    const info = head & 31;
+    if (major === 7) {
+      if (info === 20) return false;
+      if (info === 21) return true;
+      if (info === 22 || info === 23) return null;
+      if (info === 25) throw new Error("cbor: half floats not handled");
+      if (info === 26) return (at += 4), b.readFloatBE(at - 4);
+      if (info === 27) return (at += 8), b.readDoubleBE(at - 8);
+      throw new Error(`cbor: simple value ${info} not handled`);
+    }
+    if (info === 31) throw new Error("cbor: indefinite lengths not handled");
+    const n = arg(info);
+    switch (major) {
+      case 0: return n;
+      case 1: return -1 - n;
+      case 2: return [...b.subarray(at, (at += n))];
+      case 3: return b.subarray(at, (at += n)).toString("utf8");
+      case 4: return Array.from({ length: n }, item);
+      case 5: { const o = {}; for (let i = 0; i < n; i++) { const k = item(); o[String(k)] = item(); } return o; }
+      default: return item(); // 6: a tag, its content as it is
+    }
+  };
+  const value = item();
+  if (at !== b.length) throw new Error("cbor: bytes after the value");
+  return value;
+}
