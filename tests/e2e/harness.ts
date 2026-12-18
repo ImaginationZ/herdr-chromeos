@@ -100,7 +100,8 @@ export async function startRig(opts: { headed?: boolean; args?: string[]; connec
           return new Response("offline", { status: 503 });
         }
         if (offline) return new Response("offline", { status: 503 });
-        const to = url.searchParams.get("to") ?? "";
+        // sshd.test: loopback by a name, for OpenSSH in the in-app Linux, whose own 127.0.0.1 is its own.
+        const to = (url.searchParams.get("to") ?? "").replace(/^sshd\.test:/, "127.0.0.1:");
         if (!/^127\.0\.0\.1:\d+$/.test(to)) return new Response("loopback only", { status: 403 });
         const asked = req.headers.get("sec-websocket-protocol") ?? "";
         if (!asked.split(",").map((p) => p.trim()).includes("herdr-relay.v1")) return new Response("subprotocol", { status: 400 });

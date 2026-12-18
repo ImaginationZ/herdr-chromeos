@@ -156,11 +156,23 @@ mod.
   same terminal, as now (deviations 3 and 5), and the in-app core keeps
   that login for the machine's lines. The spike passed a host-key answer
   through a helper this way.
-- **`ssh` typed in bash** is OpenSSH: its own `known_hosts` handling, its
-  own password and code prompts, and its own connection, not shared with
+- **`ssh` typed in bash** is OpenSSH: its own `known_hosts` handling and
+  its own connection, not shared with the app's lines. Its password and
+  code prompts read `/dev/tty`, which WASIX has as an empty file: they
+  get no answer, and the login fails (`Permission denied`). It logs in
+  with the device key; `hc machine login` takes a password or a code for
   the app's lines. Both read and write the same `~/.ssh/config`,
   `~/.ssh/known_hosts` and device key. A pin line stays a comment to
   OpenSSH (glossary, *Pin*).
+- **The machine's terminal**: WASIX's `tcgetattr` reports a terminal
+  with no special characters (`intr`, `eof`, …) and no input or output
+  processing, and OpenSSH gives the machine's terminal those modes, where
+  Ctrl+C and Ctrl+D then do nothing (Step 5's findings). So
+  `/etc/bash.bashrc` has an `ssh` function: where ssh asks for a terminal,
+  the machine's shell first runs `stty sane` (a login runs `stty sane;
+  exec $SHELL -l` there, so the machine prints no message of the day).
+  Left as it is: no terminal, and a host whose `ssh_config` has its own
+  `RemoteCommand` or `RequestTTY no`. `command ssh` runs OpenSSH alone.
 - **`ssh-copy-id`** is upstream's shell script, which runs in bash over
   OpenSSH; the Go shell's own goes with its `ssh`.
 - **What OpenSSH cannot do here**: listen. WASIX in the browser has no
@@ -432,7 +444,19 @@ after the app opens in the installed app. Found on the way:
   bytes** ("yes" arrived as "eys"). So a helper sets the terminal raw once
   for its whole run and gives back what was not read (*Helpers*), instead
   of switching it each time the Go side reads.
-- **No ncurses**: `clear` is a function in `/etc/bash.bashrc`.
+- **No ncurses**: `clear` is a function in `/etc/bash.bashrc`, and so is
+  Ctrl+L (`bind -x`), which readline does with the terminal's description.
+- **OpenSSH's terminal modes** (found on the HP Chromebook after 0.9.0):
+  wasix-libc's `tcgetattr` fills only `c_lflag` (`ISIG`, `IEXTEN`, and
+  `ECHO`, `ICANON` from the WASIX terminal) and leaves `c_cc`, `c_iflag`
+  and `c_oflag` zero. OpenSSH sends those modes with its PTY request, so on
+  the machine `intr` and `eof` were undefined: Ctrl+C reached a program as
+  a byte, Ctrl+D did not end the login, Enter arrived as `^M`. The `ssh`
+  function in `/etc/bash.bashrc` has the machine's shell run `stty sane`
+  first. `tests/e2e/linux-ssh.ts` checks it against testsshd's `-pty`,
+  which runs `sh` on a real PTY with the client's modes, as sshd does.
+  Also found: OpenSSH's password prompt reads `/dev/tty`, an empty file in
+  WASIX, so password logins fail (*Logins and SSH*).
 - **OpenSSH and the WebCrypto key**: a test that ran `ssh-copy-id` with
   the older key (`iwa.ts`, step 12) now runs it in the Go shell, since
   OpenSSH cannot use that key and `127.0.0.1` is the in-app Linux's own.

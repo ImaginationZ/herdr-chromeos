@@ -10,7 +10,10 @@
 // and -code also take a password or a keyboard-interactive code for any
 // user; -sh runs an exec channel's command other than `hc connect` with
 // `sh -c` in the scratch home (whose ~/.ssh/authorized_keys counts too), and
-// serves a PTY "shell" that answers each line typed with `you said <line>`
+// serves a PTY "shell" that answers each line typed with `you said <line>`,
+// shows another control byte as ^X and ends at Ctrl+D on an empty line; with
+// -pty as well, a session that asked for a PTY runs `sh` on a real one with
+// the modes the client sent, as OpenSSH's sshd does
 // (`size` prints the PTY's size, `exit` ends it).
 //
 // It prints one JSON line when it listens:
@@ -49,6 +52,7 @@ func main() {
 	password := flag.String("password", "", "a password it also takes")
 	code := flag.String("code", "", "a keyboard-interactive code it also takes")
 	withSh := flag.Bool("sh", false, "run other exec commands with sh -c, and serve a PTY shell")
+	withPty := flag.Bool("pty", false, "with -sh: run a session that asked for a PTY on a real one, with the client's modes")
 	flag.Parse()
 	scratch, err := os.MkdirTemp("", "herdr-chromeos-testsshd-")
 	if err != nil {
@@ -121,7 +125,7 @@ func main() {
 			if err != nil {
 				return
 			}
-			go serve(c, cfg, hcPath, scratch, env, *withSh)
+			go serve(c, cfg, hcPath, scratch, env, *withSh, *withPty)
 		}
 	}()
 	io.Copy(io.Discard, os.Stdin) // until the test closes our stdin
@@ -131,7 +135,7 @@ func main() {
 	stop.Run()
 }
 
-func serve(c net.Conn, cfg *ssh.ServerConfig, hc, dir string, env []string, withSh bool) {
+func serve(c net.Conn, cfg *ssh.ServerConfig, hc, dir string, env []string, withSh, withPty bool) {
 	_, chans, reqs, err := ssh.NewServerConn(c, cfg)
 	if err != nil {
 		return
@@ -150,14 +154,15 @@ func serve(c net.Conn, cfg *ssh.ServerConfig, hc, dir string, env []string, with
 		if err != nil {
 			continue
 		}
-		go session(ch, creqs, hc, dir, env, withSh)
+		go session(ch, creqs, hc, dir, env, withSh, withPty)
 	}
 }
 
-func session(ch ssh.Channel, reqs <-chan *ssh.Request, hc, dir string, env []string, withSh bool) {
+func session(ch ssh.Channel, reqs <-chan *ssh.Request, hc, dir string, env []string, withSh, withPty bool) {
 	defer ch.Close()
 	var sizeMu sync.Mutex
 	cols, rows := 0, 0
+	modes, hasPty := "", false
 	for r := range reqs {
 		if withSh && r.Type == "pty-req" {
 			var p struct {
@@ -169,6 +174,7 @@ func session(ch ssh.Channel, reqs <-chan *ssh.Request, hc, dir string, env []str
 			sizeMu.Lock()
 			cols, rows = int(p.Cols), int(p.Rows)
 			sizeMu.Unlock()
+			modes, hasPty = p.Modes, true
 			r.Reply(true, nil)
 			continue
 		}
@@ -178,6 +184,15 @@ func session(ch ssh.Channel, reqs <-chan *ssh.Request, hc, dir string, env []str
 			sizeMu.Lock()
 			cols, rows = int(w.Cols), int(w.Rows)
 			sizeMu.Unlock()
+			continue
+		}
+		if withPty && hasPty && (r.Type == "shell" || r.Type == "exec") {
+			var e struct{ Command string }
+			if r.Type == "exec" {
+				ssh.Unmarshal(r.Payload, &e)
+			}
+			r.Reply(true, nil)
+			go func() { ptyShell(ch, e.Command, dir, env, modes, cols, rows); ch.Close() }()
 			continue
 		}
 		if withSh && r.Type == "shell" {
@@ -240,6 +255,13 @@ func echoShell(ch ssh.Channel, size func() (int, int)) {
 				fmt.Fprintf(ch, "\r\nyou said %s\r\ntestsshd$ ", text)
 			}
 			line = line[:0]
+		case b[0] == 4 && len(line) == 0: // Ctrl+D on an empty line ends it, as a shell's EOF
+			fmt.Fprint(ch, "\r\n")
+			ch.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, 0))
+			ch.Close()
+			return
+		case b[0] < 0x20: // another control byte shows as ^X, so a test sees it arrived
+			fmt.Fprintf(ch, "^%c", b[0]+'@')
 		case b[0] >= 0x20:
 			line = append(line, b[0])
 			ch.Write(b) // the PTY's echo
