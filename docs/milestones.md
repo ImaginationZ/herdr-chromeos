@@ -826,3 +826,17 @@ tree and replaced within the hour, so the release's bundles are the clean
 ones.
 
 For the owner, on the Pixelbook Go: the next wake after a long sleep.
+
+## 0.9.0: the in-app Linux
+
+This computer's terminals run bash in the in-app Linux: bash, coreutils,
+OpenSSH, grep, less, nano and git from Wasmer's registry, pinned, on
+`@wasmer/sdk` in a worker (docs/in-app-linux.md, steps 1 to 6). `hc`, `nc`
+and the network components' commands are helpers that run the Go side's.
+The app's own shell runs where the in-app Linux cannot start, and for
+mods' `exec`. Also in 0.9.0: the terminal's find bar, links, scrollbar and
+touch (deviation 18), and Tailscale's key fetch after a reload.
+
+For the owner, on the HP Chromebook: a terminal on This computer (bash's
+prompt, `ssh` to a machine, `git`, `nano`), and docs/power.md's *Owner
+checks*, 3 (e).

@@ -4,6 +4,18 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
+## [0.9.0] - 2026-12-18
+<!-- spotlight -->
+
+### New
+
+- **This computer's terminals run bash.** A terminal on This computer now runs bash with ls, cat, cp, mv, rm, mkdir, grep, less, nano, git and OpenSSH's ssh, scp, ssh-keygen and ssh-copy-id, over the app's home. The programs are Wasmer's builds for the browser, which the app runs in the window, started with the first terminal and ended 30 seconds after the last; the first terminal takes about 2 seconds to its prompt. hc, nc and the variant's network commands (tailscale, wg, wg-quick) work in bash as before. ProxyJump and ProxyCommand do not work in this ssh. Where these programs cannot start, the terminal says why and runs the app's own shell, as before.
+- **Find, links and the scrollbar in a terminal.** Ctrl+Shift+F finds text in a terminal's history; Ctrl+click opens a link; the pane scrollbar, the scroll speed and copy on select follow Settings, as in the Herdr app. A finger scrolls a terminal's history.
+
+### Fixed
+
+- **Tailscale after a reload, in the Tailscale variant.** After the connections died during a sleep and the window was reloaded, Tailscale's login could wait for minutes and the first connection went through a relay; it now retries within 10 seconds.
+
 ## [0.8.3] - 2026-12-11
 
 ### Fixed
