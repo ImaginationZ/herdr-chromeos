@@ -86,10 +86,12 @@ window (docs/power.md).
   wasm as the SSH layer) with a host object for the app's home, the core's
   calls, the SSH layer and the device key.
 - **Clients.** The window's connection (`app/core-link.ts`) opens a link
-  with `openHcLink`, which returns `core.connect()` after waiting at most
-  6 s for machines still `connecting`, so the window's first
-  `terminal.list` has them. It opens again after a release or a cut, and
-  the window then reads its terminals again and reattaches its views.
+  with `openHcLink`, which returns `core.connect()` at once: a machine
+  still `connecting` joins the window when it connects, and the window
+  shows its space again then. (Until 0.9.4 it waited at most 6 s for such
+  machines, which kept the window blank for about 3 s at each start over
+  Tailscale.) It opens again after a release or a cut, and the window
+  then reads its terminals again and reattaches its views.
 
 ## This computer's terminals
 

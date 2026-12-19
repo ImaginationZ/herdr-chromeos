@@ -173,6 +173,21 @@ try {
   await noQuestions(page, "the relaunch");
   step("relaunch: connected, nothing asked, the space and its shell again");
 
+  // 2b. A relaunch while the machine cannot be reached yet (a connect into a VPN not up): the window is drawn at once, not
+  //     after the machine (it waited up to 6 s until 0.9.4); once the machine answers, its space and shell are back.
+  rig.offline(true, true);
+  const relaunched = Date.now();
+  await page.reload();
+  await page.waitForSelector("body[data-ready]", { timeout: STEP });
+  const drawnMs = Date.now() - relaunched;
+  if (drawnMs > 3000) problems.push(`with the machine unreachable, the window was drawn after ${drawnMs} ms`);
+  rig.offline(false);
+  await echoOn(page, m1, rig.sshd);
+  // The relay's refusals while offline, as away.ts drops them: the browser logs each as an error.
+  problems.splice(0, problems.length, ...problems.filter((p) => !/__bridge.*Unexpected response code: 503/.test(p)));
+  await noQuestions(page, "the relaunch with the machine late");
+  step(`relaunch with the machine unreachable: the window in ${drawnMs} ms, the space and its shell once it answers`);
+
   // 3. A second machine from the sidebar's machine menu; each terminal stays on its own machine.
   const f2 = await newSshd(line);
   await page.locator('[data-gk-id="sheet-machines"]').click();

@@ -20,8 +20,6 @@ import type { AppHome } from "./home.ts";
 import { targetOf, type MachineConfig, type SshLines } from "./machine.ts";
 import { addHost } from "./ssh-config.ts";
 
-/** How long a new link waits for machines still connecting, so the window's first terminal.list has them. */
-export const SETTLE_MS = 6_000;
 
 interface Client {
   link: ByteLink;
@@ -45,7 +43,7 @@ export class AppCore {
   #paused: { promise: Promise<void>; resolve: () => void } | undefined;
   #checking: Promise<boolean> | undefined;
 
-  constructor(readonly core: InAppCore, readonly lines: SshLines, readonly settleMs = SETTLE_MS) {}
+  constructor(readonly core: InAppCore, readonly lines: SshLines) {}
 
   get paused(): boolean {
     return this.#paused !== undefined;
@@ -64,22 +62,7 @@ export class AppCore {
     while (this.#paused || this.#checking) {
       await waitFor(this.#paused?.promise ?? this.#checking!, signal);
     }
-    await this.#settled(signal);
     return this.#client();
-  }
-
-  /** Waits, at most `settleMs`, until no machine is still connecting, so the first `terminal.list` has them. */
-  async #settled(signal?: AbortSignal): Promise<void> {
-    const core = this.core.core;
-    const end = Date.now() + this.settleMs;
-    const connecting = () => core.machines.some((m) => (core.lines.get(m.id)?.state ?? "connecting") === "connecting");
-    while (connecting() && Date.now() < end) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await waitFor(
-        Promise.race([core.changed.notified(), new Promise<void>((r) => (timer = setTimeout(r, Math.max(0, end - Date.now()))))]),
-        signal,
-      ).finally(() => clearTimeout(timer));
-    }
   }
 
   #client(): ByteLink {
