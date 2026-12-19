@@ -4,6 +4,12 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
+## [0.9.4] - 2026-12-19
+
+### Fixed
+
+- **The app opens about 3 s sooner.** At start the window waited until every machine had connected, about 3 s over Tailscale. It now opens at once; a machine's space shows as soon as the machine connects.
+
 ## [0.9.3] - 2026-12-19
 
 ### Fixed

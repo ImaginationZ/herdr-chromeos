@@ -20,7 +20,7 @@ or Android on the Chromebook, which saves battery: an idle Linux costs about
 - [In-app core](docs/in-app-core.md)
 - [Glossary](docs/glossary.md)
 
-Status (2026-12-19): 0.9.3 draws the Herdr app's window (Herdr's mods over
+Status (2026-12-19): 0.9.4 draws the Herdr app's window (Herdr's mods over
 the in-app core), with Add machine, Settings, Files, Changes and worktrees,
 and This computer's terminals running bash, coreutils, OpenSSH and git in
 the app (the in-app Linux). The device key is

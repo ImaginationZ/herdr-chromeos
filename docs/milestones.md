@@ -894,3 +894,18 @@ appearance (no white page), then Ctrl+Shift+I and send the two lines
 that start with `herdr-chromeos:` (*started in ms* and *the in-app Linux
 started*).
 
+## 0.9.4: the window without waiting for machines
+
+0.9.3's start line on the HP Chromebook (2026-12-19): `ssh 544, keys 583,
+networks 611, core 634, window 3711`. The 3 s was the window's first link
+to the in-app core, which waited up to 6 s (since 0.4.0) until no machine
+was still connecting; over Tailscale the dev machine took about 3 s. On
+the dev machine, a relaunch with the machine unreachable drew the window
+after 6.5 s. 0.9.4 opens the link at once: the window shows This
+computer's space, and the machine's space comes back, shown again, when
+the machine connects. `tests/e2e/iwa.ts` step 3 relaunches with the
+machine unreachable and requires the window within 3 s (563 ms here).
+
+For the owner, on the HP Chromebook: the time from a click on the app to
+the window, and the machine's space a moment later.
+
