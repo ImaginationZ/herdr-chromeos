@@ -858,3 +858,20 @@ Ctrl+L (docs/in-app-linux.md, *OpenSSH's terminal modes*).
 For the owner, on the HP Chromebook: ssh to the dev machine from This
 computer, then Ctrl+C on a running program and Ctrl+D to log out; Ctrl+L
 in This computer's bash.
+
+## 0.9.2: alert sounds
+
+On the HP Chromebook (2026-12-18), Play in Settings > Alerts made no sound:
+`playSound` had been a stub since the first release, though
+parity/settings.md and parity/api.md planned it, and `alert()` left out
+herdr-app's sound. `setBadge` was a stub the same way. 0.9.2 plays
+herdr-app's bundled MP3s (`src/herdr/sound.ts`) and sets the shelf badge
+(`src/herdr/badge.ts`). `tests/herdr/ledger.test.ts` now fails on a planned
+function that ignores its arguments, and on a Settings row that
+docs/herdr-parity.md's *Settings, row by row* does not account for; that
+table marks three rows Missing (custom alert sounds, terminal font weight,
+terminal cell width).
+
+For the owner, on the HP Chromebook: Play in Settings > Alerts, and an
+agent's alert with a real coding agent.
+

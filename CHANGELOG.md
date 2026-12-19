@@ -4,6 +4,13 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
+## [0.9.2] - 2026-12-18
+
+### Fixed
+
+- **Alert sounds.** Play in Settings > Alerts was silent, and an agent's alert made no sound. Both now play the Herdr app's own sounds when Play sounds is on. Sounds chosen in `settings.json` (`sounds.done`, `sounds.blocked`) are not played yet: the app plays its own two.
+- **The badge on the shelf icon.** A mod's badge now shows on the app's icon: a number as itself, other text as a dot.
+
 ## [0.9.1] - 2026-12-18
 
 ### Fixed
