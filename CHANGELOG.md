@@ -4,6 +4,16 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
+## [0.9.3] - 2026-12-19
+
+### Fixed
+
+- **No white page at start.** While the app starts, the window now shows the default theme's background, dark or light as ChromeOS's appearance is, in place of white.
+
+### New
+
+- **The start's times in the console.** The console (Ctrl+Shift+I) shows how long each step of the start took, and when This computer's bash started.
+
 ## [0.9.2] - 2026-12-18
 
 ### Fixed

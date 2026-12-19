@@ -875,3 +875,22 @@ terminal cell width).
 For the owner, on the HP Chromebook: Play in Settings > Alerts, and an
 agent's alert with a real coding agent.
 
+## 0.9.3: the start
+
+On the HP Chromebook (2026-12-19), every open showed a white page for
+about 3 s, since 0.9.0 by the owner's sense. index.html had no
+background, so the page stayed white until boot.ts drew the window; it
+now paints the default themes' background as the system's appearance
+picks. On the dev machine (also on 2 cores) the window is drawn at
+0.5 to 0.8 s, most of it the SSH module (`herdr-ssh.wasm.gz`, decompressed
+in the page, so Chrome keeps no compiled code for it); on a reopen the
+in-app Linux starts for the restored terminal before the window is drawn
+(at 474 ms, the window at 527 ms). 0.9.3 logs each step's time in the
+console, and the in-app Linux's start, to measure this on a Chromebook
+before changing the order or the module.
+
+For the owner, on the HP Chromebook: open the app with the dark
+appearance (no white page), then Ctrl+Shift+I and send the two lines
+that start with `herdr-chromeos:` (*started in ms* and *the in-app Linux
+started*).
+
