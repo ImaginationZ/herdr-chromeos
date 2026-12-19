@@ -13,7 +13,7 @@ test("the patches apply to a copy and leave the submodule as it is", () => {
   expect(patches()).toEqual([
     "0002-search-key-name.patch", "0004-frames-search-key-name.patch", "0007-settings-ssh-config.patch", "0008-settings-own-updates.patch", "0009-frames-no-feedback-telemetry.patch",
     "0010-welcome-main-layout-only.patch", "0011-welcome-this-computer-terminal-only.patch", "0012-settings-backup.patch",
-    "0013-settings-network.patch",
+    "0013-settings-network.patch", "0014-settings-notifications.patch",
   ]);
   const out = mkdtempSync(join(tmpdir(), "herdr-app-"));
   try {
@@ -43,6 +43,11 @@ test("the patches apply to a copy and leave the submodule as it is", () => {
     expect(settings).toContain("if (!networkComponents().length) return SECTIONS;");
     for (const g of ['"Tailscale"', '"WireGuard"', '"Xray"']) expect(settings).toContain(`this.group(t, ${g}`);
     expect(read(dir, "frame/settings/network.svg")).toContain("lucide-globe");
+    // 0014, a backport of herdr-app b0e6d7d: Settings > Alerts > Notifications.
+    expect(settings).toContain('this.group(t, "Notifications"');
+    expect(settings).toContain('run("app.test_notification")');
+    expect(settings).toContain('else p.notifications = value;');
+    expect(settings).not.toContain("A note shows in the corner either way.");
     expect(existsSync(join(UPSTREAM, "frame/settings/network.svg"))).toBe(false);
     const welcome = read(dir, "frame/welcome/main.js");
     const whatsnew = read(dir, "frame/whatsnew/main.js");

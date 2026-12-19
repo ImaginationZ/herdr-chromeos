@@ -1,0 +1,194 @@
+Backport of herdr-app b0e6d7d (#634, after the pin a5b0c75): Settings >
+Alerts > Notifications.
+
+herdr-app's main branch adds a Notifications group under Sounds: Show
+notifications, In-app (the default) or System, written to settings.json's
+`notifications` ("system", or absent for in-app), and Send a test
+notification, which runs `app.test_notification`. With System, every
+toast (an agent's alert, "Saved", a mod's notify) is a system
+notification instead, and a click on it runs its action
+(src/herdr/window.ts). The Play sounds caption loses "A note shows in the
+corner either way.", as upstream. Upstream moved Settings into pages/
+after the pin; this patch adds the same rows to the pin's single main.js,
+the segmented control drawn as its Appearance picker. defaults/AGENTS.md
+and defaults/herdr.d.ts take upstream's text as b0e6d7d changed it
+(`notifications`, `systemNotify`, `withdrawSystemNotification`,
+`nextSystemNotificationClick`), so agents and mods read what the app
+does. Drop this patch when the pin moves past b0e6d7d.
+
+--- a/defaults/frame/settings/main.js
++++ b/defaults/frame/settings/main.js
+@@ -1314,16 +1314,65 @@
+     const sounds = this.person.sounds ?? {};
+     const on = sounds.enabled !== false;
+     const file = (f) => (f ? f.split(/[\\/]/).pop() : "Herdr's sound");
+-    return this.group(t, "Sounds", [
+-      this.row(
++    return v_flex().w_full().gap(26)
++      .child(this.group(t, "Sounds", [
++        this.row(
++            t,
++            "Play sounds",
++            "When an agent needs you, and when one finishes while you're not looking.",
++            this.toggle(t, "st-sounds", on, (_e, cx) => this.change((p) => (p.sounds = { ...(p.sounds ?? {}), enabled: !on }), cx)),
++        ),
++        this.row(t, "An agent needs you", file(sounds.blocked), this.button(t, "st-play-blocked", "Play", () => playSound("blocked"))),
++        this.row(t, "An agent finished", file(sounds.done), this.button(t, "st-play-done", "Play", () => playSound("done"))),
++      ], "Want your own sounds? Ask your agent to set sounds.done and sounds.blocked in settings.json to an MP3."))
++      .child(this.group(t, "Notifications", [
++        this.row(
+           t,
+-          "Play sounds",
+-          "When an agent needs you, and when one finishes while you're not looking. A note shows in the corner either way.",
+-          this.toggle(t, "st-sounds", on, (_e, cx) => this.change((p) => (p.sounds = { ...(p.sounds ?? {}), enabled: !on }), cx)),
+-      ),
+-      this.row(t, "An agent needs you", file(sounds.blocked), this.button(t, "st-play-blocked", "Play", () => playSound("blocked"))),
+-      this.row(t, "An agent finished", file(sounds.done), this.button(t, "st-play-done", "Play", () => playSound("done"))),
+-    ], "Want your own sounds? Ask your agent to set sounds.done and sounds.blocked in settings.json to an MP3.");
++          "Show notifications",
++          "Choose where Herdr shows app and agent alerts.",
++          this.notificationsPicker(t),
++        ),
++        this.row(
++          t,
++          "Send a test notification",
++          window()?.platform === "macos"
++            ? "macOS may ask for permission the first time."
++            : "See how a notification shows outside Herdr.",
++          this.button(t, "st-test-notification", "Send", () => run("app.test_notification")),
++        ),
++      ]));
++  }
++
++  // In-app or System, drawn as the Appearance picker is.
++  notificationsPicker(t) {
++    const now = this.person.notifications ?? "in_app";
++    return h_flex()
++      .p(2)
++      .gap(2)
++      .rounded(8)
++      .border_1()
++      .border_color(t.border)
++      .bg(t.background)
++      .children(
++        [["in_app", "In-app"], ["system", "System"]].map(([value, label]) =>
++          div()
++            .id(`st-notifications-${value}`)
++            .px(12)
++            .py(4)
++            .rounded(6)
++            .text_size(13)
++            .cursor_pointer()
++            .when(now === value, (el) => el.bg(t.raised).text_color(t.foreground).border_1().border_color(t.border))
++            .when(now !== value, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
++            .on_click((_e, cx) =>
++              this.change((p) => {
++                if (value === "in_app") delete p.notifications;
++                else p.notifications = value;
++              }, cx),
++            )
++            .child(label),
++        ),
++      );
+   }
+ 
+   // Updates --------------------------------------------------------------
+--- a/defaults/AGENTS.md
++++ b/defaults/AGENTS.md
+@@ -341,12 +341,10 @@
+   handle Ctrl-clicks (Cmd-clicks on macOS) in terminals, in order. Clone a
+   shipped layout before adding link handlers.
+ - Root only: `"toast": "my-toast"` chooses the mod that shows notifications
+-  (Herdr's own and every `notify()`), in place of the shipped `toast`; an
+-  unknown mod logs a warning and falls back to `toast`. It gets the same
+-  `props()`: `{title, body, level, icon, action, timeout, overlay}` (`timeout`
+-  is optional). A mod that hands them to the system instead
+-  (`exec("notify-send", ...)`) closes itself at once
+-  with `closeOverlay(props().overlay)`.
++  in In-app mode, including Herdr's own alerts and every `notify()` call.
++  An unknown mod logs a warning and falls back to the shipped `toast`.
++  The mod gets `props()` with `{title, body, level, icon, action, timeout, overlay}`
++  (`timeout` is optional).
+ - Colors are theme names (`border`, `accent`, `surface`, ...) or `#rrggbb[aa]`.
+ 
+ A personal terminal menu replaces the whole menu; it doesn't merge items.
+@@ -947,10 +945,12 @@
+   (0.5 to 3; the zoom keys change it). Write sizes as designed at zoom 1.
+ - `sounds`: `{ "enabled": true, "done": "<file>", "blocked": "<file>" }`.
+   When an agent needs the person, or finishes while they aren't looking at
+-  it, Herdr plays a sound and (unless they're looking) posts a toast that
+-  goes there when clicked. `done` / `blocked` replace the bundled MP3s
++  it, Herdr plays a sound and (unless they're looking) posts a notification
++  that goes there when clicked. `done` / `blocked` replace the bundled MP3s
+   (path absolute or relative to `~/.config/herdr-app`). Changes apply live,
+   including the Play buttons in Settings > Alerts.
++- `notifications`: `"in_app"` (default) shows app and agent notifications as
++  toasts. `"system"` sends them to the OS. Change this live in Settings > Alerts.
+ - `core`: the herdr-core binary to use, when it isn't where Herdr looks
+   (PATH, the login shell's PATH, `~/.local/bin`, Homebrew, mise, Nix,
+   cargo). Read at start.
+@@ -1429,8 +1429,8 @@
+   returns an id; the mod gets `props().overlay` and closes itself with
+   `closeOverlay(id)`; Esc closes the top dialog or popup. `frame: "none"`
+   drops Herdr's border, corners and shadow so the mod draws its own.
+-  `notify({ title, body, level, icon, timeout })` posts a notification, drawn
+-  by the layout-chosen mod (default: `toast`).
++  `notify({ title, body, level, icon, timeout })` posts a notification using the
++  delivery selected in Settings > Alerts. In-app delivery uses the layout's toast mod.
+ - Windows (`kind: "window"`): stay open until closed, over the layout and
+   under dialogs; a press the mod doesn't stop drags it (stop it on your
+   controls, like a title bar's buttons), it stays where dropped, and the one
+@@ -1480,7 +1480,18 @@
+ - App icon badge: `setBadge(text)` puts `text` on the app's Dock icon (macOS; other platforms
+   ignore it), e.g. `setBadge(blocked ? String(blocked) : null)`. The last call wins; `null` or `""`
+   clears it.
+-- `notify({ ..., action: { name, args } })`: the toast runs the command when clicked.
++- System notifications: `systemNotify({ tag, title, body })` posts a native notification
++  (Notification Center on macOS) as Herdr. A newer one from this mod with the same `tag`
++  replaces the older one; other mods' tags never clash with yours. `withdrawSystemNotification(tag)`
++  takes it down. `nextSystemNotificationClick()` resolves with `{ tag }` when the person clicks
++  one this mod posted, after Herdr comes forward; the mod decides what a click does
++  (e.g. `run("agent.focus", { terminal })`). If the OS launches Herdr from a notification,
++  the click waits until a copy of the mod calls `nextSystemNotificationClick()`.
++  Check `window().active` if a mod's notification should only show while the person is away.
++  On macOS, run Herdr from an app bundle and use Send a test notification in Settings > Alerts
++  (`app.test_notification`) to request permission the first time.
++- `notify({ ..., action: { name, args } })` runs the command when clicked. System
++  notification actions for `notify()` are available in the session that posted them.
+ - This copy: `props()`, `shared(key)` / `setShared(key, value)` (every mod
+   sees it; setting re-renders all), `nextCommand()` (key commands for this
+   mod: `cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); …; cx.notify(); } })`).
+--- a/defaults/herdr.d.ts
++++ b/defaults/herdr.d.ts
+@@ -356,6 +356,20 @@
+  *  when the text changes, not on every render. */
+ export function setBadge(text: string | null): null;
+ 
++/** Posts a native notification (Notification Center on macOS) as Herdr. A newer one from this mod
++ *  with the same `tag` replaces the older one; another mod's tags never clash with yours. Nothing
++ *  decides for you when to post: check `window().active` yourself if it should only show while
++ *  the person is away. On macOS this requires an app bundle and notification permission. */
++export function systemNotify(notification: { tag: string; title: string; body?: string }): null;
++
++/** Takes down this mod's notification with `tag`, if it is still up. */
++export function withdrawSystemNotification(tag: string): null;
++
++/** Waits for a click on a notification this mod posted, after Herdr comes forward. A click on one
++ *  from an earlier run waits for a listening copy if the OS opens Herdr.
++ *   cx.spawn(async () => { for (;;) { const { tag } = await nextSystemNotificationClick(); ... } }); */
++export function nextSystemNotificationClick(): Promise<{ tag: string }>;
++
+ /** For a floating mod: where it sits now. `vertical` on the left/right edges, horizontal on
+  *  top/bottom; while dragged, where it would land. `hovered` is true while the pointer is on it
+  *  (or it's dragged); a `peek` drawer is open then. Null for mods that don't float. */
+@@ -477,8 +491,8 @@
+  *  dialog or popup. A kept window closed this way stays closed. */
+ export function closeOverlay(id: string): null;
+ 
+-/** Posts a notification. Shown by the `toast` mod (replaceable), which runs `action` when clicked.
+- *  Herdr posts one itself when an agent needs you or finished while you weren't looking. Returns its id. */
++/** Posts a notification using the delivery selected in Settings > Alerts. Clicking runs `action`
++ *  in the session that posted it. Returns its id. */
+ export function notify(n: {
+   title: string;
+   body?: string;

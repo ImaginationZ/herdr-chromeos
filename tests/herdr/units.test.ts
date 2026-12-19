@@ -12,11 +12,13 @@ import * as P from "../../src/herdr/programs.ts";
 import * as S from "../../src/herdr/settings.ts";
 
 const upstream = join(import.meta.dir, "../../upstream/herdr-app");
+// Commands backported from herdr-app past the pin (docs/herdr-parity.md, *System notifications*): not in the pin's guide or table.
+const BACKPORTED = ["app.test_notification"];
 
 describe("commands.rs", () => {
   test("the guide names every command", () => {
     const guide = readFileSync(join(upstream, "defaults/AGENTS.md"), "utf8");
-    expect(COMMANDS.map((c) => c.name).filter((n) => !guide.includes(`\`${n}`))).toEqual([]);
+    expect(COMMANDS.map((c) => c.name).filter((n) => !guide.includes(`\`${n}`) && !BACKPORTED.includes(n))).toEqual([]);
   });
 
   test("unknown arguments are rejected for every command", () => {
@@ -60,7 +62,7 @@ describe("commands.rs", () => {
   test("the table is the Rust's, command for command", () => {
     const rust = readFileSync(join(upstream, "src/commands.rs"), "utf8");
     const names = [...rust.matchAll(/cmd\("([^"]+)"/g)].map((m) => m[1]);
-    expect(COMMANDS.map((c) => c.name)).toEqual(names as string[]);
+    expect(COMMANDS.map((c) => c.name).filter((n) => !BACKPORTED.includes(n))).toEqual(names as string[]);
   });
 });
 

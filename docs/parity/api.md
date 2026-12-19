@@ -61,6 +61,9 @@ All functions are registered in `mods::module` (mods.rs:1353-1634). Every "Live"
 | `window()` (338) | Window state | mods.rs:1561; `window_json` window/titlebar.rs:76; visibility window.rs:697-700 | OS window | **TS app state** (`document.visibilityState`, `matchMedia`, and the IWA `window-controls-overlay`) | `platform` has no `"chromeos"`; use `"linux"`. `null` only during check. |
 | `setWindowTitle(title\|null)` (351) | OS window title | mods.rs:1529-1536 → window.rs:4440 | OS | **TS app state** (`document.title`) | `null` restores `"Herdr"`. Last call wins. |
 | `setBadge(text\|null)` (357) | Dock badge | mods.rs:1537-1544 → badge.rs:12 (macOS only) | OS | **TS app state** (`navigator.setAppBadge`, which takes a number or nothing: a number shows as itself, other text as a dot, null or blank clears it; `src/herdr/badge.ts`) | — |
+| `systemNotify({tag, title, body?})` (b0e6d7d) | A system notification, tagged by the mod; the same tag replaces it | Backport of herdr-app b0e6d7d (after the pin): mods.rs `systemNotify` → alert.rs `notification` | OS notifications | **TS app state** (the browser's Notification API, `src/herdr/system-notify.ts`) | Throws without `tag` and `title`, as mods.rs does. |
+| `withdrawSystemNotification(tag)` (b0e6d7d) | Takes the mod's notification down | b0e6d7d: mods.rs → `dismiss_system_notification` | OS notifications | **TS app state** (`src/herdr/system-notify.ts`) | — |
+| `nextSystemNotificationClick()` (b0e6d7d) | The next click on the mod's notifications | b0e6d7d: mods.rs → alert.rs `listen`; clicks for a mod with no listener are held | OS notifications | **TS app state** (`src/herdr/system-notify.ts`) | A click on one from an earlier run never comes: ChromeOS does not start the app for it. |
 | `placement()` (362) | A floating mod's edge, alignment and hover | mods.rs:1592-1596; `float_placements` window/floats.rs:100 | App state | **TS app state** | `null` unless the props have `float`. |
 | `theme()` (375) | Resolved colors | mods.rs:1562 → settings.rs:715; `resolve` settings.rs:306 | Presets plus `themes/*.json` | **TS app state** | — |
 | `themes()` (379) | Every theme | mods.rs:1497-1500 → settings.rs:272 | Presets settings.rs:80 plus `themes/` | **TS app state** | — |
@@ -74,7 +77,7 @@ All functions are registered in `mods::module` (mods.rs:1353-1634). Every "Live"
 | `OverlaySpec` type (441) | Overlay spec | window.rs:4235 (`open_overlay`) | App state | TS app state | `key`/`keep` persist to `windows.json` (window/movable.rs:24-45). |
 | `openOverlay(spec)` (474) | Opens a mod or layout overlay, returns its id | mods.rs:1568-1581 → window.rs:4235 | App state | **TS app state** | The id is `o<N>` (mods.rs:1020-1025). It needs `mod` (legacy `piece`) or a `layout` object, else it throws. |
 | `closeOverlay(id)` (478) | Closes an overlay | mods.rs:1582-1585 → window.rs:4374 | App state | **TS app state** | — |
-| `notify(n)` (482) | Toast | mods.rs:1586-1591 (an overlay of `kind:"toast"`) | App state | **TS app state** | The app posts its own toasts for agent alerts (window.rs:2585-2626). |
+| `notify(n)` (482) | Toast | mods.rs:1586-1591 (an overlay of `kind:"toast"`) | App state | **TS app state** | The app posts its own toasts for agent alerts (window.rs:2585-2626). With Settings > Alerts > Show notifications on System (b0e6d7d), a toast is a system notification instead (`src/herdr/window.ts` openOverlay). |
 | `LinkClick`, `HandleLink` types (492-515) | Link-handler contract (`link.js`) | `mods::handle_link` mods.rs:1750 (30 s timeout); `links::dispatch` links.rs:446; source built in window.rs:2449-2458 | App state | **TS app state** | `source.machine` is the address prefix. |
 | `props()` (523) | The copy's props | mods.rs:1597 | App state | **TS app state** | A per-props `localStorage` file lives at `data/<mod>/store[-<hash>].json` (mods.rs:1738-1748). |
 | `shared(key)` (526) | Shared, persisted value | mods.rs:1598-1601 | `shared.json` (mods.rs:606, `SharedStore` 618-692) | **TS app state** (IndexedDB) | — |
@@ -160,6 +163,7 @@ Common pre-checks in `run_as` (window.rs:3281-3354):
 | `app.palette` (98) | Command palette | 3953-3962 | App state | **TS app state** | — |
 | `app.settings {section?}` (99) | Settings dialog | 3974-3986 | App state | **TS app state** | — |
 | `app.check_updates` (100) | Look for updates | 3987 | HTTPS | **local-only: cut** | — |
+| `app.test_notification` (b0e6d7d) | A test system notification | Backport of b0e6d7d: window.rs → alert.rs `test_notification` | OS notifications | **TS app state** (`src/herdr/system-notify.ts`) | — |
 | `app.update_core` (101) | Update the core binary | 3988-3993; update.rs:237 (`core_bin::update`) | Local binary | **local-only: cut** | — |
 | `app.reset` (102) | Set the layout and keys aside | 4003; `reset` 4411 | Files | **TS app state** | — |
 | `app.theme {name}` (103) | Theme on the shown layout's look | 4004-4019 | Clicks (`state.theme`) | **TS app state** | Fills only the light or dark half (`with_theme` 87-97). |

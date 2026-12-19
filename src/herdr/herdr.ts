@@ -19,6 +19,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { play as playBundled } from "./sound.ts";
 import { setBadge as showBadge } from "./badge.ts";
+import * as SN from "./system-notify.ts";
 import { asCopy, currentCopy, invalidate } from "../kit/host.js";
 import { APP_HOME, AppHome, HOME, LIMIT, browserKeyValue, memoryKeyValue, type KeyValue } from "./apphome.ts";
 import { listing } from "./commands.ts";
@@ -371,6 +372,46 @@ export const setBadge = (text: string | null): null => {
   showBadge(text);
   return null;
 };
+// System notifications a mod posts (herdr-app b0e6d7d, mods.rs systemNotify): tagged with the mod's name, so two
+// mods never replace each other's, and a click goes back to the mod that posted it.
+const modName = (): string => String((currentCopy() as any)?.name ?? "");
+
+export const systemNotify = (notification: { tag: string; title: string; body?: string }): null => {
+  const n = (notification ?? {}) as Record<string, unknown>;
+  const field = (k: string) => (typeof n[k] === "string" ? (n[k] as string) : "");
+  const [tag, title] = [field("tag"), field("title")];
+  if (!tag || !title) throw new Error("systemNotify needs { tag, title }");
+  const system = SN.systemTag(modName(), tag);
+  SN.show({ tag: system, title, body: field("body") }, () => SN.clicked(system));
+  return null;
+};
+
+export const withdrawSystemNotification = (tag: string): null => {
+  SN.dismiss(SN.systemTag(modName(), String(tag)));
+  return null;
+};
+
+/** The next click on a notification this mod posted; clicks while none waits are kept, in order. */
+const clickQueues = new Map<object, { tags: string[]; waiting: ((tag: string) => void) | null; stop: () => void }>();
+export function nextSystemNotificationClick(): Promise<{ tag: string }> {
+  const copy = currentCopy();
+  if (!copy) return new Promise(() => {});
+  let q = clickQueues.get(copy);
+  if (!q) {
+    const queue = { tags: [] as string[], waiting: null as ((tag: string) => void) | null, stop: () => {} };
+    clickQueues.set(copy, (q = queue));
+    queue.stop = SN.listen(String((copy as any).name ?? ""), (tag) => {
+      if (queue.waiting) {
+        const ok = queue.waiting;
+        queue.waiting = null;
+        ok(tag);
+      } else queue.tags.push(tag);
+    });
+  }
+  const queue = q;
+  const next = queue.tags.shift();
+  return asCopy(next !== undefined ? Promise.resolve({ tag: next }) : new Promise<{ tag: string }>((ok) => (queue.waiting = (tag) => ok({ tag }))), copy);
+}
 export const placement = () => null;
 export const theme = () => live("theme") ?? {};
 
@@ -491,7 +532,11 @@ export function deliverCommand(copy: object, command: string): boolean {
 }
 
 /** A copy that closed takes no more commands. */
-export const forgetCopy = (copy: object): boolean => commandQueues.delete(copy);
+export const forgetCopy = (copy: object): boolean => {
+  clickQueues.get(copy)?.stop();
+  clickQueues.delete(copy);
+  return commandQueues.delete(copy);
+};
 
 /** No folder watch here: it resolves with [] when cancelled (mods poll on a timer too). */
 export function watchFolder(_path: string) {

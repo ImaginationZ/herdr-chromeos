@@ -29,6 +29,7 @@ import { Model, Tab, addresses, pane, spaceJson, type FolderInfo } from "./model
 import * as P from "./programs.ts";
 import * as S from "./settings.ts";
 import { play as playSound } from "./sound.ts";
+import * as SN from "./system-notify.ts";
 import { Launch, readRecord, type Note } from "./notes.ts";
 
 export type Json = any;
@@ -221,6 +222,9 @@ export class AppWindow {
   chrome: Node;
   layoutName = "main";
   person: S.Person = S.defaultPerson();
+  /** window.rs (b0e6d7d): this run's system notifications' tag prefix, and the actions of those still up, oldest first. */
+  private readonly notificationPrefix = `herdr-app/${Date.now().toString(16)}/`;
+  private readonly notificationActions: [string, Json][] = [];
   settingsError: string | null = null;
   agent: string | null = null;
   swapped = new Map<string, string>();
@@ -1091,11 +1095,36 @@ export class AppWindow {
   }
 
   openOverlay(id: string, spec: Json): void {
+    // window.rs (b0e6d7d): with Settings > Alerts > Show notifications on System, a toast is a system notification
+    // instead; a click on it brings the window forward and runs its action.
+    if (spec?.kind === "toast" && this.person.notifications === "system") {
+      const note = spec.notification ?? {};
+      const tag = `${this.notificationPrefix}${id}`;
+      this.takeNotificationAction(id);
+      // The platform only reports clicks. Bound the history of alerts that can still run an action.
+      if (this.notificationActions.length === 256) SN.dismiss(`${this.notificationPrefix}${this.notificationActions.shift()![0]}`);
+      this.notificationActions.push([id, note.action ?? null]);
+      SN.show({ tag, title: str(note.title) ?? "", body: str(note.body) ?? "" }, () => {
+        const action = this.takeNotificationAction(id);
+        const name = str(action?.name);
+        if (name) void this.run(name, action.args ?? null);
+      });
+      return;
+    }
     this.overlays.push({ id, spec: structuredClone(spec) });
     this.hooks.openOverlay?.(id, structuredClone(spec));
   }
 
+  private takeNotificationAction(id: string): Json | undefined {
+    const i = this.notificationActions.findIndex(([key]) => key === id);
+    return i < 0 ? undefined : this.notificationActions.splice(i, 1)[0]![1];
+  }
+
   closeOverlay(id: string): void {
+    if (this.takeNotificationAction(id) !== undefined) {
+      SN.dismiss(`${this.notificationPrefix}${id}`);
+      return;
+    }
     const i = this.overlays.findIndex((o) => o.id === id);
     if (i < 0) return;
     this.overlays.splice(i, 1);
@@ -1886,6 +1915,9 @@ export class AppWindow {
         if (!open || section !== null) this.openOverlay("settings", { mod: "frame-settings", kind: "dialog", width: 880, props: { section } });
         return null;
       }
+      case "app.test_notification":
+        SN.show(SN.TEST_NOTIFICATION);
+        return null;
       case "app.help": {
         if (this.overlays.some((o) => o.id === "help")) this.closeOverlay("help");
         else this.openOverlay("help", { mod: "help", kind: "dialog", width: 640, height: 520 });

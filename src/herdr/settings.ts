@@ -144,6 +144,8 @@ export interface Person {
   minimum_contrast: number;
   option_as_alt: string;
   appearance: "system" | "light" | "dark";
+  /** Settings > Alerts > Show notifications (herdr-app b0e6d7d): in the window (absent) or the system's. */
+  notifications?: "in_app" | "system";
   theme?: ThemeChoice;
   colors: Record<string, string>;
   layouts: unknown;

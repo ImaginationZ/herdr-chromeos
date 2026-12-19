@@ -306,6 +306,30 @@ app's side is `app/network.ts`, given to the herdr module as `network`
   key from a config is shown; a peer's or a tunnel's public key is not
   shown either, as the status needs none.
 
+### System notifications (a backport of herdr-app b0e6d7d, agreed 2026-12-19)
+
+herdr-app's main branch, after the pin, posts system notifications
+(b0e6d7d, #634; in no release yet). The owner asked for them on
+2026-12-19, to be reached while away from the app. The app carries them
+as herdr-app has them, not as a deviation:
+
+- **Settings > Alerts > Notifications** (patch 0014): Show notifications,
+  In-app (the default) or System, kept as `settings.json`'s
+  `notifications`; Send a test notification (`app.test_notification`).
+- **System**: every toast (an agent's alert, "Saved", a mod's `notify`)
+  is a system notification instead of a toast, through the browser's
+  Notification API, which ChromeOS shows in its notification area; a
+  click brings the window forward and runs the toast's action. A mod
+  closing it takes it down (`src/herdr/window.ts`, `src/herdr/system-notify.ts`).
+- **Mods**: `systemNotify`, `withdrawSystemNotification` and
+  `nextSystemNotificationClick`, tagged by the mod's name, as herdr-app's.
+- **Where it differs**: ChromeOS asks for permission the first time one
+  is posted (macOS asks, in herdr-app); with the app closed nothing
+  shows, as nothing runs; a click on a notification from a run before
+  this one does nothing (herdr-app's OS can start it).
+
+When the pin moves past b0e6d7d, patch 0014 goes.
+
 ## Deviations
 
 Agreed with the owner on 2026-12-04; 16 and 17 on 2026-12-07; 18 on 2026-12-16.
@@ -360,6 +384,7 @@ nothing else.
 | `0011-welcome-this-computer-terminal-only.patch` | 2, 9, 14 | The welcome keeps herdr-app's words; page two's row for This computer says "terminal only" in place of "here"; page one drops *Coming from herdr?*; the last page drops *Make it yours* (an agent editing `~/.config/herdr-app`) (the owner, 2026-12-05) |
 | `0012-settings-backup.patch` | 16 | Settings > Machines gains a "Backup" group under ssh config: Export, and Import after a line that says what it replaces (`exportBackup`, `importBackup`) |
 | `0013-settings-network.patch` | 17 | Settings gains a Network page after Machines when `networkComponents()` lists any, with a Tailscale, WireGuard and Xray group for those listed, over `networkStatus` and `networkRun`; its icon, `network.svg`, is lucide's globe, as the other sections' icons are lucide's |
+| `0014-settings-notifications.patch` | Backport (*System notifications*) | Settings > Alerts gains herdr-app b0e6d7d's Notifications group: Show notifications, In-app or System, and Send a test notification; Play sounds' caption drops "A note shows in the corner either way.", as upstream |
 
 The palette and What's new carry no patch but 0004 and 0009: the commands the
 app does not run (deviations 10, 11, 12 and 14) are left out of `commands()`
@@ -518,6 +543,8 @@ silent since the first release).
 | Machines | footer | As herdr-app |
 | Alerts › Sounds | Play sounds | As herdr-app: an alert plays herdr-app's bundled sound (`src/herdr/sound.ts`) |
 | Alerts › Sounds | An agent needs you / An agent finished | Missing: Play and alerts play the bundled sounds, but not an MP3 that `sounds.done` or `sounds.blocked` names, which the caption invites |
+| Alerts › Notifications | Show notifications | As herdr-app (b0e6d7d, *System notifications*, patch 0014): System posts ChromeOS notifications |
+| Alerts › Notifications | Send a test notification | As herdr-app (b0e6d7d, patch 0014): ChromeOS asks for permission the first time |
 | Updates › Herdr | `Herdr <version>` | Deviation 10 |
 | Updates › herdr-core | `herdr-core <version>` | Deviation 10: no herdr-core row |
 | Privacy › Usage data | Share anonymous usage data | Deviation 11: no Privacy section |
