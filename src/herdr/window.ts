@@ -28,6 +28,7 @@ import { Slot, round, type Outcome } from "./mirror-sync.ts";
 import { Model, Tab, addresses, pane, spaceJson, type FolderInfo } from "./model.ts";
 import * as P from "./programs.ts";
 import * as S from "./settings.ts";
+import { play as playSound } from "./sound.ts";
 import { Launch, readRecord, type Note } from "./notes.ts";
 
 export type Json = any;
@@ -736,6 +737,7 @@ export class AppWindow {
   }
 
   alert(addr: string, alert: "blocked" | "done", looking: boolean): void {
+    if (this.person.sounds.enabled) playSound(alert);
     const pane = this.model.paneOf(this.rootAgent(addr));
     const ctx = pane ? this.model.tabOf(pane)?.id : undefined;
     if (ctx && this.model.unsettle(ctx)) {

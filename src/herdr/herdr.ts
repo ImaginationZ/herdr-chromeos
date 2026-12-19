@@ -17,6 +17,8 @@
 // herdr-app is Apache-2.0, by its authors; this port is part of herdr-chromeos.
 
 // deno-lint-ignore-file no-explicit-any
+import { play as playBundled } from "./sound.ts";
+import { setBadge as showBadge } from "./badge.ts";
 import { asCopy, currentCopy, invalidate } from "../kit/host.js";
 import { APP_HOME, AppHome, HOME, LIMIT, browserKeyValue, memoryKeyValue, type KeyValue } from "./apphome.ts";
 import { listing } from "./commands.ts";
@@ -313,7 +315,10 @@ export const networkRun = (component: string, action: string, args: Record<strin
   asCopy(network ? network.run(component, action, args) : Promise.reject(new Error("This app has no network components here.")));
 export const pickFolder = (_o?: unknown): Promise<string | null> => asCopy(Promise.resolve(null));
 export const pickFiles = (_o?: unknown): Promise<string[] | null> => asCopy(Promise.resolve(null));
-export const playSound = (_sound: string): null => null;
+export const playSound = (sound: string): null => {
+  playBundled(String(sound));
+  return null;
+};
 
 // ---- commands -----------------------------------------------------------------
 
@@ -362,7 +367,10 @@ export const setWindowTitle = (title: string | null): null => {
   if (typeof document !== "undefined") document.title = title ?? "Herdr";
   return null;
 };
-export const setBadge = (_text: string | null): null => null;
+export const setBadge = (text: string | null): null => {
+  showBadge(text);
+  return null;
+};
 export const placement = () => null;
 export const theme = () => live("theme") ?? {};
 

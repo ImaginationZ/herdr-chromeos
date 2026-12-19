@@ -324,7 +324,7 @@ through the in-app core.
 | 8 | Font choices (Settings > Look) | This computer's fonts (`fonts()`) | The fonts the app bundles, and the system's default monospace |
 | 9 | This computer's files: `home()`, `readTextFile`, `pickFolder`, `pickFiles`, Files | The real home and the system's pickers | This computer's files are the app's own home (4): bash's programs and the shell's commands write it (the device key's files among them), Settings writes `~/.ssh/config` (4), Files browses it, and mods read it; no pickers for it: `pickFolder` and `pickFiles` resolve null. `appHome()` (settings, keys, layouts) stays writable. The owner dropped ChromeOS's folders at `/mnt`, 2026-12-07 (*ChromeOS's folders*) |
 | 10 | Updates (Settings > Updates, the update dot, whatsnew) | The app's and the core's own updater, release notes | This project's versions and release notes, from its own commits; no core row. Later, perhaps an IWA update manifest at a public URL (where it is hosted: the owner's decision) |
-| 11 | Telemetry and feedback | Telemetry settings; feedback sent to Herdr's service | Not implemented: the app sends nothing |
+| 11 | Telemetry and feedback | Telemetry settings; feedback sent to Herdr's service | Not implemented: the app sends nothing (`telemetry()` is null; `feedbackPreview`, `feedbackAttachImages`, `sendFeedback` and the other feedback calls say there is no feedback) |
 | 12 | Window chrome | macOS traffic lights, window buttons, zoom | ChromeOS's own window frame; the app also works as an ordinary web app outside the IWA |
 | 13 | Keys (help, Settings) | macOS and other desktop key names | ChromeOS key names (Search for Super) |
 | 14 | Layouts | Herdr, Terminals, Herdr 98 (`win98`) | Herdr's default layout (`layouts/main.json`) only |
@@ -464,7 +464,7 @@ they do not:
 | `sheet-pane` | Yes: pane headers | Runs unchanged on each pane's frame (`tests/herdr/`) |
 | `confirm` | Opened by others | Runs unchanged (`tests/herdr/`, `tests/kit/`) |
 | `menu`, `toast`, `peek`, `picker`, `prompt`, `help` | Opened by others | Run unchanged but for patch 0002 (deviation 13) in `menu` and `help`, opened by right-click, keys, failed commands and `terminal.peek` (`tests/herdr/`) |
-| `agents`, `new-menu` | Opened by others | Run unchanged but for 0002 (13) in `new-menu`. `new-menu` lists the machine's agents (`knownAgents` over its login shell), and one started from it that reports over OSC 7501 shows as Working, then Needs you, in the sidebar, with its tab's spinner and dot; `agents` opens its sort menu (`tests/herdr/panels.test.ts`, with a stand-in for Claude Code). Not tried: a real coding agent, and the Done alert and sound |
+| `agents`, `new-menu` | Opened by others | Run unchanged but for 0002 (13) in `new-menu`. `new-menu` lists the machine's agents (`knownAgents` over its login shell), and one started from it that reports over OSC 7501 shows as Working, then Needs you, in the sidebar, with its tab's spinner and dot; `agents` opens its sort menu (`tests/herdr/panels.test.ts`, with a stand-in for Claude Code). Alerts play herdr-app's bundled sounds (`src/herdr/sound.ts`). Not tried: a real coding agent, and the Done alert and sound on a Chromebook |
 | `machine-add` | Opened by others | Runs unchanged in the app (`tests/e2e/iwa.ts`), from the welcome, the sidebar's machine menu, `mod.open machine-add`, and at start with no machine once welcomed; 4 is met in `hc machine add`, and 5 in This computer's terminal. Not yet: 6's install, so a machine without hc fails to add with the core's error |
 | `changes`, `files` | Yes: `panel` | Run unchanged over the in-app core, opened from the tab row, `layout.select` and the welcome's page 3: Files' tree with git marks and its read-only viewer; Changes' list, diffs in `v_virtual_list`, and Commit (`tests/herdr/panels.test.ts`, `tests/e2e/iwa.ts`; *The panels*). On This computer, Files browses the pane's folder in the app's home, through the app's shell, with no git marks; Changes shows that git cannot start there (2, 9) |
 | `worktree` | Opened by others | Runs unchanged from the space menu and `new-menu`: New, Open and Remove, with `worktrees.directory` from `appHome()`'s `settings.json` (`tests/herdr/panels.test.ts`, `tests/e2e/iwa.ts`) |
@@ -476,3 +476,49 @@ they do not:
 | `workspace-chrome` | No (it holds the shared icons) | Its icons used by the others |
 | `spaces`, `tabs`, `pane`, `workspace-status`, `terminals-bar`, `terminals-pane` | No (other layouts) | Not supported (14) |
 | `win98` | Herdr 98 only | Not supported (14) |
+
+## Settings, row by row
+
+One row for each row of Settings in
+[parity/settings.md](parity/settings.md), *Sections and rows*, with the same
+Section and the Row's name (its text before a parenthesis or a full stop). *In the app* starts with **As herdr-app**, **Deviation N**
+(an agreed deviation above), or **Missing:** and what is missing.
+`tests/herdr/ledger.test.ts` checks that the two lists match, and that every
+function of herdr.d.ts that parity/api.md plans in TypeScript does something
+with its arguments (added 2026-12-18, after Play in Settings > Alerts had been
+silent since the first release).
+
+| Section | Row | In the app |
+| --- | --- | --- |
+| (nav) | Send feedback | Deviation 11: no Send feedback button (patch 0009) |
+| Look › Layout | Current layout tile, "In use" badge, title | As herdr-app, for the one layout |
+| Look › Other layouts | One tile per other layout | Deviation 14: no other layouts, so no group |
+| Look › *Layout* options | One row per `layout().options` entry of kind `switch` or `choice` | As herdr-app, over `main.json`'s options |
+| Look › Theme | Appearance: System / Light / Dark | As herdr-app: System follows ChromeOS's appearance |
+| Look › Theme | Dark | As herdr-app |
+| Look › Theme | Light | As herdr-app |
+| Look › Theme | caption | As herdr-app |
+| Look › Size and fonts | Zoom | As herdr-app |
+| Look › Size and fonts | Terminal font | Deviation 8 |
+| Look › Size and fonts | Terminal font weight | Missing: written to `settings.json`, but the terminal does not draw with it (*The window*) |
+| Look › Size and fonts | Terminal line height | As herdr-app |
+| Look › Size and fonts | Terminal cell width | Missing: written to `settings.json`, but the terminal does not draw with it (*The window*) |
+| Look › Size and fonts | Terminal scroll speed | As herdr-app |
+| Look › Size and fonts | Interface font | Deviation 8 |
+| Keyboard (macOS only) | Option key: Automatic | As herdr-app: hidden off macOS |
+| Machines | This computer | Deviation 2 |
+| Machines | WSL picker + Restart | As herdr-app: hidden off Windows |
+| Machines | One row per machine | As herdr-app |
+| Machines › row | ⚠ | As herdr-app: the in-app core reports the field |
+| Machines › row | Update | Deviation 6 |
+| Machines › row | Rename | As herdr-app |
+| Machines › row | Remove | As herdr-app |
+| Machines › row | needs_login | Deviation 3 |
+| Machines › row | busy/result | As herdr-app |
+| Machines | footer | As herdr-app |
+| Alerts › Sounds | Play sounds | As herdr-app: an alert plays herdr-app's bundled sound (`src/herdr/sound.ts`) |
+| Alerts › Sounds | An agent needs you / An agent finished | Missing: Play and alerts play the bundled sounds, but not an MP3 that `sounds.done` or `sounds.blocked` names, which the caption invites |
+| Updates › Herdr | `Herdr <version>` | Deviation 10 |
+| Updates › herdr-core | `herdr-core <version>` | Deviation 10: no herdr-core row |
+| Privacy › Usage data | Share anonymous usage data | Deviation 11: no Privacy section |
+| Privacy › Usage data | What we send | Deviation 11: no Privacy section |

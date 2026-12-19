@@ -34,7 +34,7 @@ const TYPES = {
   ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json",
   ".wasm": "application/wasm", ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon",
   ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".txt": "text/plain",
-  ".map": "application/json", ".pdf": "application/pdf",
+  ".map": "application/json", ".pdf": "application/pdf", ".mp3": "audio/mpeg",
 };
 
 // In an unprivileged container with no GPU, Chromium's SwiftShader GPU process

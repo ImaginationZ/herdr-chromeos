@@ -60,7 +60,7 @@ All functions are registered in `mods::module` (mods.rs:1353-1634). Every "Live"
 | `commands()` (325) | Static command list | mods.rs:1551-1560; `COMMANDS` commands.rs:30-116 | Static | **TS app state** | The same data as `herdr-app commands` (control.rs:74; commands.rs:165). |
 | `window()` (338) | Window state | mods.rs:1561; `window_json` window/titlebar.rs:76; visibility window.rs:697-700 | OS window | **TS app state** (`document.visibilityState`, `matchMedia`, and the IWA `window-controls-overlay`) | `platform` has no `"chromeos"`; use `"linux"`. `null` only during check. |
 | `setWindowTitle(title\|null)` (351) | OS window title | mods.rs:1529-1536 → window.rs:4440 | OS | **TS app state** (`document.title`) | `null` restores `"Herdr"`. Last call wins. |
-| `setBadge(text\|null)` (357) | Dock badge | mods.rs:1537-1544 → badge.rs:12 (macOS only) | OS | **TS app state** (`navigator.setAppBadge(n)` accepts only numbers: parse, else clear) | — |
+| `setBadge(text\|null)` (357) | Dock badge | mods.rs:1537-1544 → badge.rs:12 (macOS only) | OS | **TS app state** (`navigator.setAppBadge`, which takes a number or nothing: a number shows as itself, other text as a dot, null or blank clears it; `src/herdr/badge.ts`) | — |
 | `placement()` (362) | A floating mod's edge, alignment and hover | mods.rs:1592-1596; `float_placements` window/floats.rs:100 | App state | **TS app state** | `null` unless the props have `float`. |
 | `theme()` (375) | Resolved colors | mods.rs:1562 → settings.rs:715; `resolve` settings.rs:306 | Presets plus `themes/*.json` | **TS app state** | — |
 | `themes()` (379) | Every theme | mods.rs:1497-1500 → settings.rs:272 | Presets settings.rs:80 plus `themes/` | **TS app state** | — |

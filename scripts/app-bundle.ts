@@ -98,6 +98,9 @@ export async function bundle(o: BundleOptions): Promise<string[]> {
     const f = join(root, "upstream/herdr-app/assets/fonts", font);
     if (existsSync(f)) cpSync(f, join(o.out, "fonts", font));
   }
+  // The alert sounds, where src/herdr/sound.ts plays them.
+  mkdirSync(join(o.out, "sounds"), { recursive: true });
+  for (const sound of ["done.mp3", "request.mp3"]) cpSync(join(root, "upstream/herdr-app/assets/sounds", sound), join(o.out, "sounds", sound));
   // syntect's module (rust/syntax, `bun run build:syntax`), where src/kit/syntax.js loads it.
   const syntax = join(root, "dist/herdr-syntax.wasm");
   if (!existsSync(syntax)) throw new Error("dist/herdr-syntax.wasm is missing: bun run build:syntax");
@@ -140,7 +143,7 @@ export function licenses(out: string): void {
     "",
     "It carries files of herdr-app, by its authors, under the Apache License,",
     "version 2.0 (LICENSE-herdr-app): its defaults (mods, frames, layouts,",
-    "keys, icons), its icon, and its fonts. The defaults are changed by the",
+    "keys, icons), its icon, its fonts, and its two alert sounds. The defaults are changed by the",
     "patches below, each of which says what it changes and why; the source of",
     "each is in patches/herdr-app in this project's repository:",
     "",
