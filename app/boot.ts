@@ -158,6 +158,7 @@ function backupIn(home: AppHome, core: Kv) {
 
 async function main(): Promise<void> {
   await loadSsh(meta("herdr-ssh-wasm"));
+  performance.mark("boot:ssh");
   // The WebCrypto key 0.6.0 and before made, where there is one: offered after the device key's file (app/device-key.ts).
   const olderStore = indexedDbStore();
   const older = await olderKey(olderStore);
@@ -187,6 +188,7 @@ async function main(): Promise<void> {
   }
   await store.delete(PICKED_FOLDERS);
 
+  performance.mark("boot:keys");
   // A tailnet's hosts go through the app's own tailnet device once `tailscale up` joined it (app/tailnet.ts).
   // A test build logs tailscale's own lines with ?tailnetLog=1.
   const tailnetLog = HERDR_CARRIERS.includes("websocket-relay") && new URLSearchParams(location.search).has("tailnetLog");
@@ -205,6 +207,7 @@ async function main(): Promise<void> {
   // browser's fetch or WebSocket; its inbounds also on 127.0.0.1 for ChromeOS. ?xrayLog=1 logs it in a test build.
   const xrayLog = HERDR_CARRIERS.includes("websocket-relay") && new URLSearchParams(location.search).has("xrayLog");
   await startXray({ keys: kv(KEYS), readFile: (p) => home.readTextFile(p), dial: direct, listen: listenLoopback, ...(xrayLog ? { log: (line: string) => console.debug(`xray: ${line}`) } : {}) });
+  performance.mark("boot:networks");
   // A Host's ProxyCommand of nc's form goes to a proxy on the app's loopback (app/proxy.ts).
   const openCarrier = viaProxy(direct);
   const lines = new SshLines({
@@ -237,6 +240,7 @@ async function main(): Promise<void> {
   const shell = globalThis.crossOriginIsolated === true ? LINUX_SHELL : ["sh"];
   const core = await startCore({ storage: coreStorage(store), openLink: lines.openLink, name: CORE_NAME, spawn, shell, home: HOME, screens });
   inApp = core;
+  performance.mark("boot:core");
   const app = new AppCore(core, lines);
 
   // 0.3.0's one machine: added as it was (now a Host), its pin already in known_hosts.
@@ -272,6 +276,19 @@ async function main(): Promise<void> {
   }
   watchVisibility(app, win);
   document.body.dataset.ready = "1";
+  performance.mark("boot:window");
+  logBoot();
+}
+
+/**
+ * One console line with the start's steps, in ms since the page opened: the
+ * SSH module, the device key and stores, the network components, the core,
+ * and the window drawn. The in-app Linux logs its own start (app/linux/host.ts).
+ */
+function logBoot(): void {
+  const at = (name: string) => performance.getEntriesByName(`boot:${name}`)[0]?.startTime;
+  const steps = ["ssh", "keys", "networks", "core", "window"].map((n) => `${n} ${Math.round(at(n) ?? NaN)}`);
+  console.info(`herdr-chromeos: started in ms since the page opened: ${steps.join(", ")}`);
 }
 
 void main().catch((error: unknown) => {

@@ -160,7 +160,14 @@ export class InAppLinux {
     const ready = new Promise<number>((a, b) => ((started = a), (failed = b)));
     const r: Running = { worker, ready, programs: new Map(), runs: new Map(), carriers: new Map() };
     this.#running = r;
-    ready.then((ms) => (r.startMs = ms), () => this.#running === r && this.close());
+    const asked = performance.now();
+    ready.then(
+      (ms) => {
+        r.startMs = ms;
+        console.info(`herdr-chromeos: the in-app Linux started ${Math.round(asked)} ms after the page opened, ready in ${Math.round(performance.now() - asked)} ms`);
+      },
+      () => this.#running === r && this.close(),
+    );
     worker.onerror = (e) => failed(new Error(`the in-app Linux's worker failed: ${e.message}`));
     worker.onmessage = (e: MessageEvent<FromWorker>) => this.#onMessage(r, e.data, started, failed);
     this.#mounts = new Map([

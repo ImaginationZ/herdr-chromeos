@@ -12,6 +12,9 @@
     <link rel="stylesheet" href="/app/style.css" />
     <link rel="stylesheet" href="/terminal.css" />
     <style>
+      /* The page's color until the window is drawn: the default themes' background (paper, graphite), as the system's appearance picks. */
+      html { background: #ffffff; }
+      @media (prefers-color-scheme: dark) { html { background: #17191d; } }
       @font-face { font-family: "JetBrains Mono"; src: url("/fonts/JetBrainsMono-Variable.ttf"); font-weight: 100 800; }
       @font-face { font-family: "JetBrains Mono"; src: url("/fonts/JetBrainsMono-Italic-Variable.ttf"); font-weight: 100 800; font-style: italic; }
       @font-face { font-family: "Geist Mono"; src: url("/fonts/GeistMono-Variable.ttf"); font-weight: 100 900; }
