@@ -4,6 +4,12 @@ What each version of Herdr for ChromeOS brought, in herdr-app's format: the
 app's What's new and Settings > Updates show these notes
 (docs/herdr-parity.md, deviation 10; src/herdr/notes.ts). Newest first.
 
+## [0.9.5] - 2026-12-19
+
+### New
+
+- **System notifications.** Settings > Alerts > Show notifications can now be System: an agent's alert and the app's other notes show in ChromeOS's notification area, also while you are in another app, and a click goes back to them. Send a test notification shows one; ChromeOS asks for permission the first time. As in the Herdr app's next version.
+
 ## [0.9.4] - 2026-12-19
 
 ### Fixed

@@ -909,3 +909,20 @@ machine unreachable and requires the window within 3 s (563 ms here).
 For the owner, on the HP Chromebook: the time from a click on the app to
 the window, and the machine's space a moment later.
 
+## 0.9.5: system notifications
+
+The owner asked (2026-12-19) for alerts while away from the app. herdr-app
+at the pin has only toasts and sounds, but its main branch added system
+notifications after it (b0e6d7d, #634, in no release yet). 0.9.5
+backports them (docs/herdr-parity.md, *System notifications*): Settings >
+Alerts > Show notifications, In-app or System, and Send a test
+notification (patch 0014); with System every toast goes to ChromeOS's
+notification area through the Notification API, and a click runs its
+action. `tests/herdr/system-notify.test.ts` covers the delivery, the
+test notification and mods' tagged notifications; a probe in the test
+build drove Settings, Send and a toast's click.
+
+For the owner, on the HP Chromebook: Settings > Alerts > Show
+notifications: System, then Send (allow notifications when ChromeOS
+asks); then an agent's alert while in another app.
+
